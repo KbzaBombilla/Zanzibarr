@@ -60,7 +60,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
       'ä': 'a', 'ë': 'e', 'ï': 'i', 'ö': 'o',
     };
     accents.forEach((from, to) => result = result.replaceAll(from, to));
-    return result.replaceAll(RegExp(r'[._\\s]+'), ' ').trim();
+    return result.replaceAll(RegExp(r'[._\s]+'), ' ').trim();
   }
 
   String _movieKey(LocalLibraryItem item) => 'movie:${item.nzbPath}';
@@ -441,6 +441,17 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
     return false;
   }
 
+  Future<void> _openMovie(LocalLibraryItem item) async {
+    final metadata = _movieMeta(item);
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (context) => _MovieDetailsScreen(
+        item: item,
+        metadata: metadata,
+        onPlay: () => _play(item),
+      ),
+    ));
+  }
+
   Future<void> _openSeries(LocalSeries series) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -603,7 +614,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
                     fallbackTitle: item.title,
                     subtitle: (_resolved[_movieKey(item)]?.year ?? item.year)?.toString(),
                     icon: Icons.movie_outlined,
-                    onTap: () => _play(item),
+                    onTap: () => _openMovie(item),
                     onLongPress: () => _showActions(item),
                   );
                 },
@@ -730,6 +741,103 @@ class _PosterTile extends StatelessWidget {
   }
 }
 
+// Shared detail view: use available metadata without inventing fields.
+String _detailLabel(BuildContext context, String es, String en) =>
+    Localizations.localeOf(context).languageCode == 'es' ? es : en;
+
+class _MediaDetailsHeader extends StatelessWidget {
+  const _MediaDetailsHeader({required this.data, required this.title,
+    required this.icon, this.fallbackYear});
+
+  final MediaMetadata? data;
+  final String title;
+  final IconData icon;
+  final int? fallbackYear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final info = data;
+    final year = info?.year ?? fallbackYear;
+    final facts = <String>[
+      if (year != null) '$year',
+      if (info?.runtimeMinutes != null) '${info!.runtimeMinutes} min',
+      if (info?.tmdbRating != null) 'TMDB ${info!.tmdbRating!.toStringAsFixed(1)}/10',
+      if (info?.imdbRating != null) 'IMDb ${info!.imdbRating!.toStringAsFixed(1)}/10',
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 210),
+          child: AspectRatio(aspectRatio: 2 / 3, child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: CatalogPoster(path: info?.posterUrl(width: 500), icon: icon),
+          )),
+        )),
+        const SizedBox(height: 20),
+        Text(title, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        if (facts.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            for (final fact in facts) Chip(label: Text(fact)),
+          ]),
+        ],
+        if (info != null && info.genres.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(info.genres.join(' · '), style: theme.textTheme.bodyMedium),
+        ],
+        const SizedBox(height: 20),
+        Text(_detailLabel(context, 'Sinopsis', 'Overview'), style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Text(info?.overview ?? _detailLabel(context, 'Sinopsis no disponible.', 'Overview unavailable.')),
+        if (info?.director != null) ...[
+          const SizedBox(height: 16),
+          Text(_detailLabel(context, 'Dirección', 'Director'), style: theme.textTheme.titleMedium),
+          Text(info!.director!),
+        ],
+        if (info != null && info.cast.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(_detailLabel(context, 'Reparto', 'Cast'), style: theme.textTheme.titleMedium),
+          Text(info.cast.join(' · ')),
+        ],
+      ],
+    );
+  }
+}
+
+class _MovieDetailsScreen extends StatelessWidget {
+  const _MovieDetailsScreen({required this.item, required this.metadata, required this.onPlay});
+  final LocalLibraryItem item;
+  final Future<MediaMetadata?> metadata;
+  final Future<void> Function() onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<MediaMetadata?>(
+      future: metadata,
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        final title = data?.title ?? item.title;
+        return Scaffold(
+          appBar: AppBar(title: Text(title)),
+          body: ListView(padding: const EdgeInsets.all(20), children: [
+            if (snapshot.connectionState == ConnectionState.waiting)
+              const LinearProgressIndicator(),
+            _MediaDetailsHeader(data: data, title: title,
+              fallbackYear: item.year, icon: Icons.movie_outlined),
+            const SizedBox(height: 24),
+            FilledButton.icon(onPressed: onPlay,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: Text(AppLocalizations.of(context).play)),
+            const SizedBox(height: 20),
+          ]),
+        );
+      },
+    );
+  }
+}
+
 /// Bir dizinin bölümleri, sezonlara göre.
 class _SeriesScreen extends StatefulWidget {
   const _SeriesScreen({
@@ -750,12 +858,16 @@ class _SeriesScreen extends StatefulWidget {
 
 class _SeriesScreenState extends State<_SeriesScreen> {
   late List<LocalLibraryItem> _episodes = [...widget.series.episodes];
+  int? _selectedSeason;
 
   Future<void> _actions(LocalLibraryItem item) async {
     final removed = await widget.onActions(item);
     if (!removed || !mounted) return;
     setState(() {
       _episodes = _episodes.where((e) => e.nzbPath != item.nzbPath).toList();
+      if (!_episodes.any((e) => e.season == _selectedSeason)) {
+        _selectedSeason = null;
+      }
     });
     if (_episodes.isEmpty) Navigator.of(context).pop();
   }
@@ -766,7 +878,9 @@ class _SeriesScreenState extends State<_SeriesScreen> {
     final theme = Theme.of(context);
     final rows = <Widget>[];
     int? season;
+    final seasons = _episodes.map((e) => e.season).whereType<int>().toSet().toList()..sort();
     for (final item in _episodes) {
+      if (_selectedSeason != null && item.season != _selectedSeason) continue;
       if (item.season != season) {
         season = item.season;
         rows.add(
@@ -808,38 +922,28 @@ class _SeriesScreenState extends State<_SeriesScreen> {
           body: ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
-              if (data != null &&
-                  (data.posterPath != null || data.overview != null))
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 100,
-                        child: AspectRatio(
-                          aspectRatio: 2 / 3,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: CatalogPoster(
-                              path: data.posterUrl(width: 342),
-                              icon: Icons.tv_rounded,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Text(
-                          data.overview ?? '',
-                          maxLines: 8,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              if (snapshot.connectionState == ConnectionState.waiting)
+                const LinearProgressIndicator(),
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: _MediaDetailsHeader(data: data, title: title, icon: Icons.tv_rounded),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(l10n.libraryEpisodes('${_episodes.length}'), style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    ChoiceChip(label: Text(_detailLabel(context, 'Todas', 'All')),
+                      selected: _selectedSeason == null,
+                      onSelected: (_) => setState(() => _selectedSeason = null)),
+                    for (final number in seasons)
+                      ChoiceChip(label: Text(l10n.librarySeason('$number')),
+                        selected: _selectedSeason == number,
+                        onSelected: (_) => setState(() => _selectedSeason = number)),
+                  ]),
+                ]),
+              ),
               ...rows,
             ],
           ),

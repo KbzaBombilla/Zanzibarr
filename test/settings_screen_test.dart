@@ -64,12 +64,14 @@ class _FakeUiPreferencesStore extends UiPreferencesStore {
 class _FakeMetadataStore extends MetadataSettingsStore {
   MetadataSettings settings = const MetadataSettings();
   final writes = <MetadataSettings>[];
+  Object? error;
 
   @override
   Future<MetadataSettings> load() async => settings;
 
   @override
   Future<void> save(MetadataSettings next) async {
+    if (error != null) throw error!;
     settings = next;
     writes.add(next);
   }
@@ -286,5 +288,28 @@ void main() {
     expect(metadataStore.writes.single.omdbApiKey, 'omdb-test-key');
     expect(metadataStore.settings.isActive, isTrue);
     expect(find.text('Ayarlar güvenli depoya kaydedildi.'), findsOneWidget);
+  });
+
+  testWidgets('metadata yazma hatasında yanlış başarı mesajı gösterilmez', (
+    tester,
+  ) async {
+    final metadataStore = _FakeMetadataStore()
+      ..error = StateError('write_failed');
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), metadataStore: metadataStore),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'TMDB API anahtarı'),
+      'tmdb-test-key',
+    );
+    await tester.tap(find.text('Metadata ayarlarını kaydet'));
+    await tester.pumpAndSettle();
+
+    expect(metadataStore.writes, isEmpty);
+    expect(find.textContaining('Kaydedilemedi:'), findsOneWidget);
+    expect(find.text('Ayarlar güvenli depoya kaydedildi.'), findsNothing);
   });
 }

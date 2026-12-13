@@ -507,5 +507,21 @@
   "catalogCastTitle": "Cast",
   "catalogTrailerLoading": "Preparing trailer…",
   "catalogTrailerUnavailable": "Trailer could not be played here.",
-  "catalogOpenInBrowser": "Open in browser"
+  "catalogOpenInBrowser": "Open in browser",
+  "libraryCardTitle": "My NZB library",
+  "libraryCardHint": "Your NZBs with posters",
+  "libraryImport": "Import NZBs",
+  "libraryAddFolder": "Add folder",
+  "libraryRefresh": "Refresh",
+  "libraryEmpty": "Your NZB library is empty",
+  "libraryEmptyHint": "Import .nzb files (with their .manifest.json if you have them) to see them here.",
+  "libraryPostersHint": "Add a TMDB API key in Settings to show posters.",
+  "libraryRemove": "Remove",
+  "libraryRemoveFolder": "Stop scanning this folder",
+  "libraryImported": "NZBs imported: {count}",
+  "@libraryImported": {
+    "placeholders": {
+      "count": { "type": "String" }
+    }
+  }
 }

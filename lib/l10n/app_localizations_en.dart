@@ -1110,4 +1110,41 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get catalogOpenInBrowser => 'Open in browser';
+
+  @override
+  String get libraryCardTitle => 'My NZB library';
+
+  @override
+  String get libraryCardHint => 'Your NZBs with posters';
+
+  @override
+  String get libraryImport => 'Import NZBs';
+
+  @override
+  String get libraryAddFolder => 'Add folder';
+
+  @override
+  String get libraryRefresh => 'Refresh';
+
+  @override
+  String get libraryEmpty => 'Your NZB library is empty';
+
+  @override
+  String get libraryEmptyHint =>
+      'Import .nzb files (with their .manifest.json if you have them) to see them here.';
+
+  @override
+  String get libraryPostersHint =>
+      'Add a TMDB API key in Settings to show posters.';
+
+  @override
+  String get libraryRemove => 'Remove';
+
+  @override
+  String get libraryRemoveFolder => 'Stop scanning this folder';
+
+  @override
+  String libraryImported(String count) {
+    return 'NZBs imported: $count';
+  }
 }

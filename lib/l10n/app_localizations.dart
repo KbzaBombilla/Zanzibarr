@@ -2071,6 +2071,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open in browser'**
   String get catalogOpenInBrowser;
+
+  /// No description provided for @libraryCardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'My NZB library'**
+  String get libraryCardTitle;
+
+  /// No description provided for @libraryCardHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your NZBs with posters'**
+  String get libraryCardHint;
+
+  /// No description provided for @libraryImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Import NZBs'**
+  String get libraryImport;
+
+  /// No description provided for @libraryAddFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Add folder'**
+  String get libraryAddFolder;
+
+  /// No description provided for @libraryRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get libraryRefresh;
+
+  /// No description provided for @libraryEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Your NZB library is empty'**
+  String get libraryEmpty;
+
+  /// No description provided for @libraryEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Import .nzb files (with their .manifest.json if you have them) to see them here.'**
+  String get libraryEmptyHint;
+
+  /// No description provided for @libraryPostersHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a TMDB API key in Settings to show posters.'**
+  String get libraryPostersHint;
+
+  /// No description provided for @libraryRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get libraryRemove;
+
+  /// No description provided for @libraryRemoveFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop scanning this folder'**
+  String get libraryRemoveFolder;
+
+  /// No description provided for @libraryImported.
+  ///
+  /// In en, this message translates to:
+  /// **'NZBs imported: {count}'**
+  String libraryImported(String count);
 }
 
 class _AppLocalizationsDelegate

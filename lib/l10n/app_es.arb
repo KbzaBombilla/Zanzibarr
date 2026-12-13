@@ -273,5 +273,16 @@
   "settingsIndexerNew": "＋ New indexer…",
   "settingsIndexerJoinLabel": "Join searches",
   "settingsIndexerJoinHint": "Searches query every enabled indexer in parallel and merge the results.",
-  "settingsIndexerProxyHint": "Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key."
+  "settingsIndexerProxyHint": "Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.",
+  "libraryCardTitle": "Mi biblioteca NZB",
+  "libraryCardHint": "Tus NZB con carátula",
+  "libraryImport": "Importar NZB",
+  "libraryAddFolder": "Añadir carpeta",
+  "libraryRefresh": "Actualizar",
+  "libraryEmpty": "Tu biblioteca NZB está vacía",
+  "libraryEmptyHint": "Importa archivos .nzb (con su .manifest.json si lo tienes) para verlos aquí.",
+  "libraryPostersHint": "Añade una clave de API de TMDB en Ajustes para ver las carátulas.",
+  "libraryRemove": "Quitar",
+  "libraryRemoveFolder": "Dejar de leer esta carpeta",
+  "libraryImported": "NZB importados: {count}"
 }

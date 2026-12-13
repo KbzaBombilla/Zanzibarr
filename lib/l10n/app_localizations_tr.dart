@@ -1108,4 +1108,41 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get catalogOpenInBrowser => 'Tarayıcıda aç';
+
+  @override
+  String get libraryCardTitle => 'NZB kitaplığım';
+
+  @override
+  String get libraryCardHint => 'Afişleriyle NZB\'leriniz';
+
+  @override
+  String get libraryImport => 'NZB içe aktar';
+
+  @override
+  String get libraryAddFolder => 'Klasör ekle';
+
+  @override
+  String get libraryRefresh => 'Yenile';
+
+  @override
+  String get libraryEmpty => 'NZB kitaplığınız boş';
+
+  @override
+  String get libraryEmptyHint =>
+      '.nzb dosyalarını (varsa .manifest.json dosyalarıyla) içe aktarın; burada görünürler.';
+
+  @override
+  String get libraryPostersHint =>
+      'Afişleri görmek için Ayarlar\'a bir TMDB API anahtarı ekleyin.';
+
+  @override
+  String get libraryRemove => 'Kaldır';
+
+  @override
+  String get libraryRemoveFolder => 'Bu klasörü taramayı bırak';
+
+  @override
+  String libraryImported(String count) {
+    return 'İçe aktarılan NZB: $count';
+  }
 }

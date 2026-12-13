@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'catalog/catalog_screen.dart';
 import 'l10n/app_localizations.dart';
+import 'library/local_library_screen.dart';
 import 'player/player_format.dart';
 import 'player/playback_history.dart';
 import 'player/playback_tabs.dart';
@@ -638,6 +639,12 @@ class _HomeScreenState extends State<HomeScreen> {
     ).push(_fadeRoute(CatalogScreen(uiPreferences: widget.uiPreferences)));
   }
 
+  void _openLibrary(BuildContext context) {
+    Navigator.of(
+      context,
+    ).push(_fadeRoute(LocalLibraryScreen(onPlay: (path) => _openPath(path))));
+  }
+
   void _openSettings(BuildContext context) {
     Navigator.of(
       context,
@@ -732,6 +739,18 @@ class _HomeScreenState extends State<HomeScreen> {
                         subtitle: l10n.catalogCardHint,
                         onPressed: () => _openCatalog(context),
                       ),
+                      // NZB kitaplığı NZB'leri dosya seçiciyle alır; seçici
+                      // olmayan TV yapılarında gösterilmez.
+                      if (PlayerLauncher.supportsFileSelection) ...[
+                        const SizedBox(height: 12),
+                        _OpenMediaCard(
+                          busy: false,
+                          icon: Icons.video_library_rounded,
+                          title: l10n.libraryCardTitle,
+                          subtitle: l10n.libraryCardHint,
+                          onPressed: () => _openLibrary(context),
+                        ),
+                      ],
                       if (_history.isNotEmpty) ...[
                         const SizedBox(height: 28),
                         _ContinueWatchingSection(

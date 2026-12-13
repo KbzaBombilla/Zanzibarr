@@ -365,5 +365,16 @@
   "catalogCastTitle": "Oyuncular",
   "catalogTrailerLoading": "Fragman hazırlanıyor…",
   "catalogTrailerUnavailable": "Fragman burada oynatılamadı.",
-  "catalogOpenInBrowser": "Tarayıcıda aç"
+  "catalogOpenInBrowser": "Tarayıcıda aç",
+  "libraryCardTitle": "NZB kitaplığım",
+  "libraryCardHint": "Afişleriyle NZB'leriniz",
+  "libraryImport": "NZB içe aktar",
+  "libraryAddFolder": "Klasör ekle",
+  "libraryRefresh": "Yenile",
+  "libraryEmpty": "NZB kitaplığınız boş",
+  "libraryEmptyHint": ".nzb dosyalarını (varsa .manifest.json dosyalarıyla) içe aktarın; burada görünürler.",
+  "libraryPostersHint": "Afişleri görmek için Ayarlar'a bir TMDB API anahtarı ekleyin.",
+  "libraryRemove": "Kaldır",
+  "libraryRemoveFolder": "Bu klasörü taramayı bırak",
+  "libraryImported": "İçe aktarılan NZB: {count}"
 }

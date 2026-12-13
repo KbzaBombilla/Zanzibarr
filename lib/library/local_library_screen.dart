@@ -30,6 +30,8 @@ class LocalLibraryScreen extends StatefulWidget {
   State<LocalLibraryScreen> createState() => _LocalLibraryScreenState();
 }
 
+enum _LibrarySort { nameAsc, nameDesc, yearDesc, yearAsc, rating }
+
 class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
   late final LocalLibraryStore _store = widget.store ?? LocalLibraryStore();
   late final MetadataService _metadata = widget.metadata ?? MetadataService();
@@ -39,6 +41,180 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
   bool _loading = true;
   bool _busy = false;
   bool _postersAvailable = true;
+  final _searchController = TextEditingController();
+  final Map<String, MediaMetadata> _resolved = {};
+  Timer? _metadataRefresh;
+  int _generation = 0;
+  bool _indexing = false;
+  String _query = '';
+  _LibrarySort _sort = _LibrarySort.nameAsc;
+
+  bool get _spanish => Localizations.localeOf(context).languageCode == 'es';
+  String _label(String es, String en) => _spanish ? es : en;
+
+  String _normalizeTitle(String value) {
+    var result = value.toLowerCase();
+    const accents = {
+      'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u',
+      'ü': 'u', 'à': 'a', 'è': 'e', 'ì': 'i', 'ò': 'o', 'ù': 'u',
+      'ä': 'a', 'ë': 'e', 'ï': 'i', 'ö': 'o',
+    };
+    accents.forEach((from, to) => result = result.replaceAll(from, to));
+    return result.replaceAll(RegExp(r'[._\\s]+'), ' ').trim();
+  }
+
+  String _movieKey(LocalLibraryItem item) => 'movie:${item.nzbPath}';
+  String _seriesKey(LocalSeries series) => 'series:${series.key}';
+
+  String _seriesTitle(LocalSeries series) => series.title.isNotEmpty
+      ? series.title
+      : 'TMDB ${series.tmdbId ?? ''}';
+
+  bool _matches(String key, String fallback) {
+    final query = _normalizeTitle(_query);
+    if (query.isEmpty) return true;
+    final data = _resolved[key];
+    return _normalizeTitle(data?.title ?? fallback).contains(query) ||
+        _normalizeTitle(fallback).contains(query);
+  }
+
+  int _compare(String aKey, String aTitle, int? aYear,
+      String bKey, String bTitle, int? bYear) {
+    final a = _resolved[aKey];
+    final b = _resolved[bKey];
+    final titleOrder = _normalizeTitle(a?.title ?? aTitle)
+        .compareTo(_normalizeTitle(b?.title ?? bTitle));
+    final ay = a?.year ?? aYear;
+    final by = b?.year ?? bYear;
+    int order;
+    switch (_sort) {
+      case _LibrarySort.nameAsc:
+        order = titleOrder;
+        break;
+      case _LibrarySort.nameDesc:
+        order = -titleOrder;
+        break;
+      case _LibrarySort.yearDesc:
+      case _LibrarySort.yearAsc:
+        if (ay == null || by == null) {
+          order = ay == by ? 0 : (ay == null ? 1 : -1);
+        } else {
+          order = _sort == _LibrarySort.yearDesc
+              ? by.compareTo(ay)
+              : ay.compareTo(by);
+        }
+        break;
+      case _LibrarySort.rating:
+        final ar = a?.tmdbRating;
+        final br = b?.tmdbRating;
+        if (ar == null || br == null) {
+          order = ar == br ? 0 : (ar == null ? 1 : -1);
+        } else {
+          order = br.compareTo(ar);
+        }
+        break;
+    }
+    if (order != 0) return order;
+    if (titleOrder != 0) return titleOrder;
+    return aKey.compareTo(bKey);
+  }
+
+  // Resolve the complete catalog, not just visible cards, so search and sort
+  // can use the same official titles as the posters.
+  Future<void> _indexMetadata(int generation) async {
+    if (!mounted || generation != _generation || !_postersAvailable) return;
+    final movies = List<LocalLibraryItem>.of(_movies);
+    final series = List<LocalSeries>.of(_series);
+    final jobs = <Future<MediaMetadata?> Function()>[
+      for (final item in movies) () => _movieMeta(item),
+      for (final item in series) () => _seriesMeta(item),
+    ];
+    setState(() => _indexing = jobs.isNotEmpty);
+    var next = 0;
+    Future<void> worker() async {
+      while (mounted && generation == _generation && next < jobs.length) {
+        final job = jobs[next++];
+        await job();
+      }
+    }
+    await Future.wait(List.generate(3, (_) => worker()));
+    if (mounted && generation == _generation) {
+      setState(() => _indexing = false);
+    }
+  }
+
+  Future<MediaMetadata?> _trackMetadata(
+      String key, Future<MediaMetadata?> Function() load) async {
+    final generation = _generation;
+    final result = await load();
+    if (mounted && generation == _generation && result != null) {
+      _resolved[key] = result;
+      _metadataRefresh ??= Timer(const Duration(milliseconds: 200), () {
+        _metadataRefresh = null;
+        if (mounted && generation == _generation) setState(() {});
+      });
+    }
+    return result;
+  }
+
+  Widget _libraryControls(int movieCount, int seriesCount) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _searchController,
+            onChanged: (value) => setState(() => _query = value),
+            decoration: InputDecoration(
+              isDense: true,
+              prefixIcon: const Icon(Icons.search),
+              hintText: _label('Buscar por nombre...', 'Search by title...'),
+              border: const OutlineInputBorder(),
+              suffixIcon: _query.isEmpty ? null : IconButton(
+                icon: const Icon(Icons.clear),
+                tooltip: _label('Borrar búsqueda', 'Clear search'),
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _query = '');
+                },
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          DropdownButton<_LibrarySort>(
+            isExpanded: true,
+            value: _sort,
+            icon: const Icon(Icons.sort),
+            onChanged: (value) {
+              if (value != null) setState(() => _sort = value);
+            },
+            items: [
+              DropdownMenuItem(value: _LibrarySort.nameAsc,
+                  child: Text(_label('Nombre A-Z', 'Title A-Z'))),
+              DropdownMenuItem(value: _LibrarySort.nameDesc,
+                  child: Text(_label('Nombre Z-A', 'Title Z-A'))),
+              DropdownMenuItem(value: _LibrarySort.yearDesc,
+                  child: Text(_label('Estreno: más recientes', 'Release: newest'))),
+              DropdownMenuItem(value: _LibrarySort.yearAsc,
+                  child: Text(_label('Estreno: más antiguos', 'Release: oldest'))),
+              DropdownMenuItem(value: _LibrarySort.rating,
+                  child: Text(_label('Mejor valoradas', 'Highest rated'))),
+            ],
+          ),
+          if (_query.trim().isNotEmpty)
+            Text(_label('$movieCount películas · $seriesCount series',
+                '$movieCount movies · $seriesCount series')),
+          if (_indexing) ...[
+            const LinearProgressIndicator(),
+            Text(_label('Actualizando títulos y años...',
+                'Updating titles and years...'),
+                style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ],
+      ),
+    );
+  }
 
   /// Dış klasörü yerinde taramak yalnızca Windows/Linux'ta güvenilir:
   /// iOS/Android dosya erişimini kısıtlar, macOS uygulaması sandbox'lıdır
@@ -58,6 +234,9 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
   @override
   void dispose() {
     // Yalnızca kendi oluşturduğumuz servisi kapatırız.
+    _generation++;
+    _metadataRefresh?.cancel();
+    _searchController.dispose();
     if (widget.metadata == null) _metadata.dispose();
     super.dispose();
   }
@@ -65,7 +244,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
   /// Klasörleri yeniden tarar; TMDB anahtarı Ayarlar'da yeni girilmiş
   /// olabileceğinden ayarlar da yeniden okunur ve afişler yeniden sorulur.
   Future<void> _reload() async {
-    if (mounted) setState(() => _loading = true);
+    final generation = ++_generation;
+    _metadataRefresh?.cancel();
+    _metadataRefresh = null;
+    if (mounted) setState(() {
+      _loading = true;
+      _indexing = false;
+    });
     List<LocalLibraryItem> items;
     try {
       items = await _store.scan();
@@ -80,13 +265,19 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
     } catch (_) {
       // Ayarlar okunamazsa afişsiz devam edilir.
     }
-    if (!mounted) return;
+    if (!mounted || generation != _generation) return;
     setState(() {
       _meta.clear();
+      _resolved.clear();
       _movies = items.where((i) => !i.isEpisode).toList();
       _series = groupSeries(items);
       _loading = false;
       _postersAvailable = postersAvailable;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && generation == _generation) {
+        unawaited(_indexMetadata(generation));
+      }
     });
   }
 
@@ -95,7 +286,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
   Future<MediaMetadata?> _movieMeta(LocalLibraryItem item) {
     if (!_postersAvailable) return Future.value();
     final language = _language;
-    return _meta.putIfAbsent('movie:${item.nzbPath}', () async {
+    return _meta.putIfAbsent(_movieKey(item), () =>
+        _trackMetadata(_movieKey(item), () async {
       try {
         final id = item.tmdbId;
         if (id != null) {
@@ -113,13 +305,14 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
       } catch (_) {
         return null;
       }
-    });
+    }));
   }
 
   Future<MediaMetadata?> _seriesMeta(LocalSeries series) {
     if (!_postersAvailable) return Future.value();
     final language = _language;
-    return _meta.putIfAbsent('series:${series.key}', () async {
+    return _meta.putIfAbsent(_seriesKey(series), () =>
+        _trackMetadata(_seriesKey(series), () async {
       try {
         final id = series.tmdbId;
         if (id != null) {
@@ -139,7 +332,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
       } catch (_) {
         return null;
       }
-    });
+    }));
   }
 
   /// İçe aktarma filtreleri. iOS'ta file_selector uzantıları değil UTI'leri
@@ -360,8 +553,20 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
         ),
       );
     }
+    final movies = _movies.where((item) =>
+        _matches(_movieKey(item), item.title)).toList()
+      ..sort((a, b) => _compare(_movieKey(a), a.title, a.year,
+          _movieKey(b), b.title, b.year));
+    final seriesItems = _series.where((series) =>
+        _matches(_seriesKey(series), _seriesTitle(series))).toList()
+      ..sort((a, b) => _compare(_seriesKey(a), _seriesTitle(a), null,
+          _seriesKey(b), _seriesTitle(b), null));
+    final emptyText = _query.trim().isEmpty
+        ? l10n.libraryTabEmpty
+        : _label('No se encontraron resultados', 'No results found');
     return Column(
       children: [
+        _libraryControls(movies.length, seriesItems.length),
         if (!_postersAvailable)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -388,14 +593,15 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
           child: TabBarView(
             children: [
               _grid(
-                count: _movies.length,
-                emptyText: l10n.libraryTabEmpty,
+                count: movies.length,
+                emptyText: emptyText,
                 builder: (index) {
-                  final item = _movies[index];
+                  final item = movies[index];
                   return _PosterTile(
+                    key: ValueKey(_movieKey(item)),
                     metadata: _movieMeta(item),
                     fallbackTitle: item.title,
-                    subtitle: item.year?.toString(),
+                    subtitle: (_resolved[_movieKey(item)]?.year ?? item.year)?.toString(),
                     icon: Icons.movie_outlined,
                     onTap: () => _play(item),
                     onLongPress: () => _showActions(item),
@@ -403,11 +609,12 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
                 },
               ),
               _grid(
-                count: _series.length,
-                emptyText: l10n.libraryTabEmpty,
+                count: seriesItems.length,
+                emptyText: emptyText,
                 builder: (index) {
-                  final series = _series[index];
+                  final series = seriesItems[index];
                   return _PosterTile(
+                    key: ValueKey(_seriesKey(series)),
                     metadata: _seriesMeta(series),
                     fallbackTitle: series.title.isNotEmpty
                         ? series.title
@@ -459,6 +666,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
 /// Afiş + başlık kartı; başlık TMDB'den gelirse onun adı gösterilir.
 class _PosterTile extends StatelessWidget {
   const _PosterTile({
+    super.key,
     required this.metadata,
     required this.fallbackTitle,
     required this.subtitle,

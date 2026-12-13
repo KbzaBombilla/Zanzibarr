@@ -365,11 +365,52 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
       if (files.isEmpty || !mounted) return;
       final count = await _store.importFiles(files);
       if (!mounted) return;
-      _showMessage(AppLocalizations.of(context).libraryImported('$count'));
+      final skipped = _store.lastSkippedDuplicates;
+      _showMessage(_label('Importados: $count · Duplicados omitidos: $skipped',
+          'Imported: $count · Duplicates skipped: $skipped'));
       await _reload();
     } catch (error) {
       if (!mounted) return;
       _showMessage(AppLocalizations.of(context).errorOpenNzb('$error'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _cleanDuplicates() async {
+    if (_busy || _loading) return;
+    setState(() => _busy = true);
+    try {
+      final count = await _store.cleanDuplicates();
+      if (!mounted) return;
+      if (count == 0) {
+        _showMessage(_label('No hay duplicados idénticos.', 'No identical duplicates.'));
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(_label('Limpiar duplicados', 'Clean duplicates')),
+          content: Text(_label(
+            'Se encontraron $count copias idénticas. Se conservará una copia y las versiones distintas. ¿Eliminar las copias?',
+            'Found $count identical copies. One copy and distinct versions will be kept. Delete duplicates?')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(_label('Cancelar', 'Cancel'))),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(_label('Eliminar duplicados', 'Delete duplicates'))),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final removed = await _store.cleanDuplicates(preview: false);
+      if (!mounted) return;
+      _showMessage(_label('Duplicados eliminados: $removed', 'Duplicates removed: $removed'));
+      await _reload();
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage(_label('No se pudo completar la limpieza: $error', 'Cleanup failed: $error'));
+      await _reload();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -497,9 +538,14 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
                 onPressed: _busy ? null : _import,
               ),
             IconButton(
+              tooltip: _label('Limpiar duplicados', 'Clean duplicates'),
+              icon: const Icon(Icons.cleaning_services_outlined),
+              onPressed: _busy || _loading ? null : _cleanDuplicates,
+            ),
+            IconButton(
               tooltip: l10n.libraryRefresh,
               icon: const Icon(Icons.refresh_rounded),
-              onPressed: _loading ? null : _reload,
+              onPressed: _loading || _busy ? null : _reload,
             ),
           ],
           bottom: showTabs

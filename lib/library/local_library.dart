@@ -418,21 +418,136 @@ class LocalLibraryStore {
 
   /// Seçilen `.nzb` ve `.manifest.json` dosyalarını kitaplık klasörüne
   /// kopyalar; diğer dosyalar yok sayılır. Kopyalanan NZB sayısını döner.
+  int lastSkippedDuplicates = 0;
+
+  Future<List<File>> _importedNzbs(Directory dir) async {
+    final files = await dir.list(followLinks: false)
+        .where((entry) => entry is File && entry.path.toLowerCase().endsWith('.nzb'))
+        .cast<File>().toList();
+    files.sort((a, b) => a.path.compareTo(b.path));
+    return files;
+  }
+
+  // Compare every byte, not just the filename or TMDB ID.
+  Future<bool> _sameBytes(File a, File b) async {
+    if (await a.length() != await b.length()) return false;
+    RandomAccessFile? left;
+    RandomAccessFile? right;
+    try {
+      left = await a.open();
+      right = await b.open();
+      while (true) {
+        final x = await left.read(65536);
+        final y = await right.read(65536);
+        if (!listEquals(x, y)) return false;
+        if (x.isEmpty) return true;
+      }
+    } finally {
+      await left?.close();
+      await right?.close();
+    }
+  }
+
+  Future<Map<int, List<File>>> _sizeIndex(Directory dir) async {
+    final index = <int, List<File>>{};
+    for (final file in await _importedNzbs(dir)) {
+      index.putIfAbsent(await file.length(), () => []).add(file);
+    }
+    return index;
+  }
+
   Future<int> importFiles(List<XFile> files) async {
     final dir = await libraryDirectory();
+    final index = await _sizeIndex(dir);
+    final temp = await dir.createTemp('.import-');
+    lastSkippedDuplicates = 0;
     var nzbs = 0;
-    for (final file in files) {
-      final name = file.name.split(RegExp(r'[\\/]')).last.trim();
-      if (name.isEmpty || name == '.' || name == '..') continue;
-      final lower = name.toLowerCase();
-      final isNzb = lower.endsWith('.nzb');
-      final isManifest = lower.endsWith('.manifest.json');
-      if (!isNzb && !isManifest) continue;
-      if (lower == _foldersFile) continue;
-      await file.saveTo('${dir.path}${Platform.pathSeparator}$name');
-      if (isNzb) nzbs++;
+    final destinations = <String, File>{};
+    String nameOf(XFile file) => file.name.split(RegExp(r'[\\/]')).last.trim();
+    try {
+      for (final file in files) {
+        final name = nameOf(file);
+        if (!name.toLowerCase().endsWith('.nzb') || name.length <= 4) continue;
+        final staged = File('${temp.path}${Platform.pathSeparator}incoming.nzb');
+        await file.saveTo(staged.path);
+        final size = await staged.length();
+        final candidates = index.putIfAbsent(size, () => []);
+        File? match;
+        for (final candidate in candidates) {
+          if (await _sameBytes(staged, candidate)) { match = candidate; break; }
+        }
+        final stem = name.substring(0, name.length - 4);
+        if (match != null) {
+          lastSkippedDuplicates++;
+          destinations[stem.toLowerCase()] = match;
+          await staged.delete();
+          continue;
+        }
+        var target = File('${dir.path}${Platform.pathSeparator}$name');
+        var suffix = 2;
+        while (await target.exists() || await _sidecarFor(target.path).exists()) {
+          target = File('${dir.path}${Platform.pathSeparator}$stem ($suffix).nzb');
+          suffix++;
+        }
+        await staged.rename(target.path);
+        candidates.add(target);
+        destinations[stem.toLowerCase()] = target;
+        nzbs++;
+      }
+      for (final file in files) {
+        final name = nameOf(file);
+        if (!name.toLowerCase().endsWith('.manifest.json')) continue;
+        final stem = name.substring(0, name.length - '.manifest.json'.length);
+        final target = destinations[stem.toLowerCase()] ??
+            File('${dir.path}${Platform.pathSeparator}$stem.nzb');
+        if (!await target.exists()) continue;
+        final sidecar = _sidecarFor(target.path);
+        if (!await sidecar.exists()) await file.saveTo(sidecar.path);
+      }
+      return nzbs;
+    } finally {
+      await temp.delete(recursive: true);
     }
-    return nzbs;
+  }
+
+  // Only private imported files are candidates; external folders are untouched.
+  // Conflicting manifests are retained to avoid losing distinct metadata.
+  Future<int> cleanDuplicates({bool preview = true}) async {
+    final dir = await libraryDirectory();
+    final index = await _sizeIndex(dir);
+    var count = 0;
+    for (final files in index.values) {
+      final withManifest = <File>[];
+      final withoutManifest = <File>[];
+      for (final file in files) {
+        (await _sidecarFor(file.path).exists() ? withManifest : withoutManifest).add(file);
+      }
+      final keep = <File>[];
+      for (final file in [...withManifest, ...withoutManifest]) {
+        File? duplicateOf;
+        final sidecar = _sidecarFor(file.path);
+        for (final candidate in keep) {
+          if (!await _sameBytes(file, candidate)) continue;
+          final other = _sidecarFor(candidate.path);
+          if (await sidecar.exists() && await other.exists() &&
+              !await _sameBytes(sidecar, other)) continue;
+          // Prefer the file with a manifest. Never discard unique metadata.
+          if (await sidecar.exists() && !await other.exists()) continue;
+          duplicateOf = candidate;
+          break;
+        }
+        if (duplicateOf == null) {
+          keep.add(file);
+          continue;
+        }
+        if (!preview) {
+          await file.delete();
+          if (await sidecar.exists()) await sidecar.delete();
+        }
+        count++;
+      }
+    }
+    return count;
   }
 
   /// İçe aktarılmış bir öğeyi (ve yan dosyasını) siler. Dış klasörlerdeki

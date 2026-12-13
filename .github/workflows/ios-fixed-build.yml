@@ -1,0 +1,47 @@
+name: iOS build (Fixed)
+
+# Compilación manual del IPA sin firmar con el arreglo del selector de NZB en
+# iOS. Mismos pasos que ios-build.yml (runner macOS, Flutter 3.44.6, motor Rust
+# para aarch64-apple-ios, build release sin firmar), cambiando solo el nombre
+# del artefacto a Zanzibarr-iOS-Fixed.ipa. La firma se hace en tu equipo con
+# AltStore/Sideloadly; no requiere cuenta de Apple Developer de pago.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Mismo Flutter que el desarrollo local (coincide con pubspec.lock).
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.6"
+          channel: stable
+          cache: true
+
+      # cargokit compila el motor Rust para iOS.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: flutter pub get
+        run: flutter pub get
+
+      - name: flutter build ios (release, sin firmar)
+        run: flutter build ios --release --no-codesign
+
+      # Runner.app -> Payload/ -> .ipa (la firma la hace el usuario).
+      - name: Empaquetar (ipa)
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr Zanzibarr-iOS-Fixed.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zanzibarr-iOS-Fixed
+          path: Zanzibarr-iOS-Fixed.ipa
+          retention-days: 14

@@ -533,9 +533,15 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_pickingFile) return;
     setState(() => _pickingFile = true);
     try {
-      const typeGroup = XTypeGroup(label: 'NZB', extensions: ['nzb']);
-      final file = await openFile(acceptedTypeGroups: [typeGroup]);
+      final file = await openFile(acceptedTypeGroups: _nzbTypeGroups());
       if (file == null || !context.mounted) return;
+      // En iOS el selector puede devolver archivos cuya extensión iOS no
+      // reconoce como NZB (ver _nzbTypeGroups), así que validamos el contenido
+      // antes de arrancar el motor en lugar de dejar que falle más adelante.
+      if (!await _looksLikeNzb(file)) {
+        throw const FormatException('selected file is not a valid .nzb');
+      }
+      if (!context.mounted) return;
       await _openPath(file.path);
     } catch (error) {
       if (!context.mounted) return;
@@ -546,6 +552,48 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     } finally {
       if (mounted) setState(() => _pickingFile = false);
+    }
+  }
+
+  /// Filtros del selector de archivos por plataforma.
+  ///
+  /// En iOS, `file_selector_ios` usa `UIDocumentPickerViewController`, que
+  /// exige identificadores de tipo uniforme (UTI) y **ignora** `extensions`.
+  /// Como `.nzb` no es un UTI del sistema, declaramos uno propio
+  /// (`org.zanzibarr.nzb`, ver ios/Runner/Info.plist) y añadimos `public.xml`
+  /// y `public.data` como respaldo, de modo que el explorador siempre se abra
+  /// y permita elegir el archivo aunque iOS no reconozca la extensión. Lo
+  /// elegido se valida después con [_looksLikeNzb]. El resto de plataformas
+  /// conservan el filtro por extensión original.
+  List<XTypeGroup> _nzbTypeGroups() {
+    final isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    if (isIOS) {
+      return const [
+        XTypeGroup(
+          label: 'NZB',
+          uniformTypeIdentifiers: [
+            'org.zanzibarr.nzb',
+            'public.xml',
+            'public.data',
+          ],
+        ),
+      ];
+    }
+    return const [XTypeGroup(label: 'NZB', extensions: ['nzb'])];
+  }
+
+  /// Comprobación ligera de que el archivo elegido es un NZB: primero por
+  /// extensión y, si no, inspeccionando la cabecera en busca de la etiqueta
+  /// raíz `<nzb` o de la DTD de newzbin. No sustituye al análisis del motor.
+  Future<bool> _looksLikeNzb(XFile file) async {
+    if (file.name.toLowerCase().endsWith('.nzb')) return true;
+    try {
+      final bytes = await file.readAsBytes();
+      final head = bytes.length > 65536 ? bytes.sublist(0, 65536) : bytes;
+      final text = String.fromCharCodes(head).toLowerCase();
+      return text.contains('<nzb') || text.contains('newzbin.com/dtd/2003/nzb');
+    } catch (_) {
+      return false;
     }
   }
 

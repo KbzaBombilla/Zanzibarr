@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -165,6 +166,7 @@ class MediaMetadata {
   factory MediaMetadata.fromTmdb(
     Map<String, dynamic> json, {
     required String mediaType,
+    String language = 'en-US',
   }) {
     final external = json['external_ids'];
     final genresJson = json['genres'];
@@ -186,9 +188,10 @@ class MediaMetadata {
       imdbId: external is Map && external['imdb_id'] is String
           ? external['imdb_id'] as String
           : null,
-      title: _nonEmpty(json['title']) ?? _nonEmpty(json['name']),
+      title: _nonEmpty(json['title']) ?? _nonEmpty(json['name']) ??
+          _nonEmpty(json['original_title']) ?? _nonEmpty(json['original_name']),
       overview: _nonEmpty(json['overview']),
-      posterPath: _nonEmpty(json['poster_path']),
+      posterPath: _preferredPoster(json, language),
       year: _yearOf(json['release_date'] ?? json['first_air_date']),
       // Oy yoksa TMDB 0 döner; puan olarak gösterilmez.
       tmdbRating: rating == null || rating <= 0 ? null : rating,
@@ -322,6 +325,7 @@ class MetadataService {
   }) async {
     await ensureReady();
     if (!_settings.isActive) return null;
+    if (language.toLowerCase() == 'es') language = 'es-ES';
     final parsed = parseRelease(releaseTitle, year: year);
     if (parsed.title.isEmpty) return null;
     final type = _mediaTypeFor(mediaType, releaseTitle);
@@ -342,7 +346,8 @@ class MetadataService {
         );
         _remember(key, data);
         return data;
-      } catch (_) {
+      } catch (error) {
+        _logMetadataFailure(error);
         // Ağ/kota hatası önbelleğe yazılmaz: geçici bir 429/401 kartı bir gün
         // boyunca boş bırakmasın (anahtar düzeltilince hemen yeniden denenir).
         return null;
@@ -366,6 +371,7 @@ class MetadataService {
   }) async {
     await ensureReady();
     if (!_settings.isActive) return null;
+    if (language.toLowerCase() == 'es') language = 'es-ES';
     final type = mediaType == 'tv' ? 'tv' : 'movie';
     final key = 'id|$type|$tmdbId|$language';
     final cached = _memory[key];
@@ -375,14 +381,19 @@ class MetadataService {
     final future = () async {
       try {
         final details = await _semaphore.run(
-          () => _getJson(_tmdbUri('$type/$tmdbId', {'language': language})),
+          () => _getJson(_tmdbUri('$type/$tmdbId', {
+            'language': language,
+            'append_to_response': 'external_ids,images',
+            'include_image_language': '${language.split('-').first},null,en',
+          })),
         );
         final data = details == null
             ? null
-            : MediaMetadata.fromTmdb(details, mediaType: type);
+            : MediaMetadata.fromTmdb(details, mediaType: type, language: language);
         _remember(key, data);
         return data;
-      } catch (_) {
+      } catch (error) {
+        _logMetadataFailure(error);
         // [lookup] ile aynı: geçici hatalar önbelleğe yazılmaz.
         return null;
       }
@@ -552,12 +563,14 @@ class MetadataService {
     final details = await _getJson(
       _tmdbUri('$type/$id', {
         'language': language,
-        'append_to_response': 'external_ids',
+        'append_to_response': 'external_ids,images',
+        'include_image_language': '${language.split('-').first},null,en',
       }),
     );
     var metadata = MediaMetadata.fromTmdb(
       details ?? best,
       mediaType: type,
+      language: language,
     );
     if (!_settings.hasOmdb || metadata.imdbId == null) return metadata;
 
@@ -689,6 +702,7 @@ class MetadataService {
   // ---- Önbellek ---------------------------------------------------------
 
   void _remember(String key, MediaMetadata? data) {
+    if (data == null) return;
     _memory[key] = _CacheEntry(data, DateTime.now());
     if (_memory.length > _maxEntries) {
       final oldest = _memory.keys.first;
@@ -707,7 +721,9 @@ class MetadataService {
       decoded.forEach((key, value) {
         if (key is! String || value is! Map) return;
         final entry = _CacheEntry.fromJson(value);
-        if (entry != null) _memory[key] = entry;
+        if (entry != null && entry.data != null && !entry.isStale) {
+          _memory[key] = entry;
+        }
       });
     } catch (_) {
       // Bozuk/okunamayan önbellek sessizce yok sayılır.
@@ -739,7 +755,7 @@ class MetadataService {
         cacheDir ??
         Directory('${(await getApplicationSupportDirectory()).path}/metadata');
     if (!await dir.exists()) await dir.create(recursive: true);
-    return File('${dir.path}/tmdb_cache.json');
+    return File('${dir.path}/tmdb_cache_v2.json');
   }
 
   /// Önbellek anahtarı: medya tipi + normalize başlık + yıl + dil.
@@ -772,6 +788,7 @@ class MetadataService {
     String mediaType = 'movie',
     String language = 'en-US',
   }) async {
+    if (language.toLowerCase() == 'es') language = 'es-ES';
     final parsed = parseRelease(releaseTitle, year: year);
     _memory.remove(
       _cacheKey(
@@ -837,8 +854,9 @@ class _Semaphore {
       final completer = Completer<void>();
       _queue.add(completer);
       await completer.future;
+    } else {
+      _active++;
     }
-    _active++;
     try {
       return await task();
     } finally {
@@ -899,3 +917,38 @@ String _normalize(String value) => value
     .toLowerCase()
     .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
     .trim();
+
+// Select localized artwork explicitly, rather than relying on API order.
+String? _preferredPoster(Map<String, dynamic> json, String language) {
+  final images = json['images'];
+  final posters = images is Map ? images['posters'] : null;
+  if (posters is! List) return _nonEmpty(json['poster_path']);
+  final preferred = language.split(RegExp('[-_]')).first.toLowerCase();
+  String? best;
+  var bestPriority = 4;
+  var bestRating = -1.0;
+  for (final poster in posters) {
+    if (poster is! Map) continue;
+    final path = _nonEmpty(poster['file_path']);
+    if (path == null) continue;
+    final lang = poster['iso_639_1'];
+    final priority = lang == preferred ? 0 : lang == null ? 1 : lang == 'en' ? 2 : 3;
+    if (priority == 3) continue;
+    final rating = _toDouble(poster['vote_average']) ?? 0.0;
+    if (priority < bestPriority ||
+        (priority == bestPriority && rating > bestRating)) {
+      best = path;
+      bestPriority = priority;
+      bestRating = rating;
+    }
+  }
+  return best ?? _nonEmpty(json['poster_path']);
+}
+
+void _logMetadataFailure(Object error) {
+  final reason = error is _HttpFailure
+      ? 'HTTP ${error.statusCode}'
+      : error.runtimeType.toString();
+  // Never log request URLs, headers, API keys or tokens.
+  developer.log('Metadata lookup failed: $reason', name: 'zanzibarr.metadata');
+}

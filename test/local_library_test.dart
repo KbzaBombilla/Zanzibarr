@@ -57,6 +57,75 @@ void main() {
     });
   });
 
+  group('parseLibraryRelease', () {
+    test('Reborn episode: 01x04 with tmdbid and episode title', () {
+      final info = parseLibraryRelease(
+        '01x04 - Episodio 4 [tmdbid=285636] 1080p [lat, eng] [Atmos, EAC3] '
+        '[6ch, 6ch] (h264) (1,69 G).mkv',
+      );
+      expect(info.tmdbId, 285636);
+      expect(info.season, 1);
+      expect(info.episode, 4);
+      expect(info.seriesTitle, isNull);
+      expect(info.episodeTitle, 'Episodio 4');
+    });
+
+    test('scene episode: S02E10 with series title', () {
+      final info = parseLibraryRelease('Some.Show.S02E10.1080p.WEB-DL-GRP.mkv');
+      expect(info.season, 2);
+      expect(info.episode, 10);
+      expect(info.seriesTitle, 'Some Show');
+      expect(info.episodeTitle, isNull);
+    });
+
+    test('movie: tmdbid but no episode; resolutions are not episodes', () {
+      final info = parseLibraryRelease(
+        'Oso vicioso (2023) [tmdbid=804150] 1920x1080 [spa] (h264).mkv',
+      );
+      expect(info.tmdbId, 804150);
+      expect(info.season, isNull);
+      expect(info.episode, isNull);
+    });
+  });
+
+  group('groupSeries', () {
+    LocalLibraryItem ep(String path, int? id, int s, int e, [String t = '']) =>
+        LocalLibraryItem(
+          nzbPath: path,
+          releaseName: path,
+          title: t,
+          year: null,
+          imported: true,
+          tmdbId: id,
+          season: s,
+          episode: e,
+        );
+
+    test('groups by tmdbid, sorts episodes, ignores movies', () {
+      final movie = LocalLibraryItem(
+        nzbPath: 'm',
+        releaseName: 'm',
+        title: 'Movie',
+        year: 2020,
+        imported: true,
+      );
+      final series = groupSeries([
+        ep('a2', 1, 2, 1),
+        movie,
+        ep('a1', 1, 1, 3),
+        ep('b1', null, 1, 1, 'Named Show'),
+        ep('a0', 1, 1, 1),
+      ]);
+      expect(series, hasLength(2));
+      // Adı olan önce, adsız (TMDB'den gelecek) sonra.
+      expect(series.first.title, 'Named Show');
+      final first = series.last;
+      expect(first.tmdbId, 1);
+      expect(first.episodes.map((e) => e.nzbPath), ['a0', 'a1', 'a2']);
+      expect(first.seasons, [1, 2]);
+    });
+  });
+
   group('LocalLibraryStore', () {
     late Directory root;
 
@@ -105,6 +174,21 @@ void main() {
       expect(nzb.existsSync(), isFalse);
       expect(sidecar.existsSync(), isFalse);
       expect(await store.scan(), isEmpty);
+    });
+
+    test('scan marks Reborn episodes with series info', () async {
+      final store = LocalLibraryStore(directory: root);
+      final library = await store.libraryDirectory();
+      File('${library.path}/e1.nzb').writeAsStringSync('<nzb/>');
+      File('${library.path}/e1.manifest.json').writeAsStringSync(
+        '{"files":[{"original_name":"01x02 - El billete [tmdbid=263346] '
+        '1080p [spa] (h264) (1,97 G).mkv","size":5}]}',
+      );
+      final item = (await store.scan()).single;
+      expect(item.isEpisode, isTrue);
+      expect(item.tmdbId, 263346);
+      expect(item.episodeTitle, 'El billete');
+      expect(item.title, '');
     });
 
     test('a missing added folder is skipped', () async {

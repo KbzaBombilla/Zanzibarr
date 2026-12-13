@@ -523,5 +523,20 @@
     "placeholders": {
       "count": { "type": "String" }
     }
+  },
+  "libraryMovies": "Movies",
+  "librarySeries": "Series",
+  "libraryTabEmpty": "Nothing here yet",
+  "libraryEpisodes": "{count} episodes",
+  "@libraryEpisodes": {
+    "placeholders": {
+      "count": { "type": "String" }
+    }
+  },
+  "librarySeason": "Season {season}",
+  "@librarySeason": {
+    "placeholders": {
+      "season": { "type": "String" }
+    }
   }
 }

@@ -238,3 +238,22 @@ una pantalla nuevas.
 
 También está `ZANZIBARR_CAMBIOS.patch` (todos los cambios frente al original)
 por si prefieres `git apply`.
+
+---
+
+# Mejora 3 — Películas y series separadas
+
+- La biblioteca tiene dos pestañas: **Películas** y **Series**. Los capítulos
+  (`01x04 - …` de Reborn o `S01E04` de nombres tipo escena) ya no salen
+  sueltos: se agrupan en una carta por serie y, al tocarla, se ven sus
+  capítulos ordenados por temporada, con sinopsis y carátula.
+- Los capítulos de Reborn no llevan el nombre de la serie; se agrupan por su
+  `[tmdbid=…]` y el nombre y la carátula salen de TMDB (nuevo
+  `MetadataService.lookupById`). Las películas también usan su `tmdbid`
+  cuando lo traen, así la carátula acierta siempre, en el idioma de la app.
+- El botón ⟳ vuelve a leer la clave de TMDB (antes había que salir y entrar).
+- Probado en Windows con Flutter 3.44.6: `flutter analyze` limpio, 13 tests
+  de la biblioteca y 1 test de pantalla (pestañas → serie → capítulo) en
+  verde. Con los 271 manifests reales: 144 películas y 130 capítulos en 104
+  series, todos con tmdbid. La suite completa solo tiene los 8 fallos de
+  entorno que ya existían en el código original.

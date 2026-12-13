@@ -376,5 +376,10 @@
   "libraryPostersHint": "Afişleri görmek için Ayarlar'a bir TMDB API anahtarı ekleyin.",
   "libraryRemove": "Kaldır",
   "libraryRemoveFolder": "Bu klasörü taramayı bırak",
-  "libraryImported": "İçe aktarılan NZB: {count}"
+  "libraryImported": "İçe aktarılan NZB: {count}",
+  "libraryMovies": "Filmler",
+  "librarySeries": "Diziler",
+  "libraryTabEmpty": "Burada henüz bir şey yok",
+  "libraryEpisodes": "{count} bölüm",
+  "librarySeason": "{season}. sezon"
 }

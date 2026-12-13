@@ -2137,6 +2137,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'NZBs imported: {count}'**
   String libraryImported(String count);
+
+  /// No description provided for @libraryMovies.
+  ///
+  /// In en, this message translates to:
+  /// **'Movies'**
+  String get libraryMovies;
+
+  /// No description provided for @librarySeries.
+  ///
+  /// In en, this message translates to:
+  /// **'Series'**
+  String get librarySeries;
+
+  /// No description provided for @libraryTabEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing here yet'**
+  String get libraryTabEmpty;
+
+  /// No description provided for @libraryEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} episodes'**
+  String libraryEpisodes(String count);
+
+  /// No description provided for @librarySeason.
+  ///
+  /// In en, this message translates to:
+  /// **'Season {season}'**
+  String librarySeason(String season);
 }
 
 class _AppLocalizationsDelegate

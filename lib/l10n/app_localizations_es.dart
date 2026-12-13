@@ -1149,4 +1149,23 @@ class AppLocalizationsEs extends AppLocalizations {
   String libraryImported(String count) {
     return 'NZB importados: $count';
   }
+
+  @override
+  String get libraryMovies => 'Películas';
+
+  @override
+  String get librarySeries => 'Series';
+
+  @override
+  String get libraryTabEmpty => 'Aquí no hay nada todavía';
+
+  @override
+  String libraryEpisodes(String count) {
+    return '$count capítulos';
+  }
+
+  @override
+  String librarySeason(String season) {
+    return 'Temporada $season';
+  }
 }

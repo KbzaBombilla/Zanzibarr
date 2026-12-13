@@ -356,6 +356,45 @@ class MetadataService {
     }
   }
 
+  /// TMDB kimliği zaten bilinen kayıt (ör. Reborn adlarındaki
+  /// `[tmdbid=…]`): arama yapılmaz, doğrudan ayrıntı uç noktası sorulur.
+  /// Önbellek ve eşzamanlılık sınırı [lookup] ile ortaktır.
+  Future<MediaMetadata?> lookupById({
+    required int tmdbId,
+    String mediaType = 'movie',
+    String language = 'en-US',
+  }) async {
+    await ensureReady();
+    if (!_settings.isActive) return null;
+    final type = mediaType == 'tv' ? 'tv' : 'movie';
+    final key = 'id|$type|$tmdbId|$language';
+    final cached = _memory[key];
+    if (cached != null && !cached.isStale) return cached.data;
+    final pending = _inflight[key];
+    if (pending != null) return pending;
+    final future = () async {
+      try {
+        final details = await _semaphore.run(
+          () => _getJson(_tmdbUri('$type/$tmdbId', {'language': language})),
+        );
+        final data = details == null
+            ? null
+            : MediaMetadata.fromTmdb(details, mediaType: type);
+        _remember(key, data);
+        return data;
+      } catch (_) {
+        // [lookup] ile aynı: geçici hatalar önbelleğe yazılmaz.
+        return null;
+      }
+    }();
+    _inflight[key] = future;
+    try {
+      return await future;
+    } finally {
+      _inflight.remove(key);
+    }
+  }
+
   // ---- Release adı ayrıştırma ------------------------------------------
 
   /// Sahne etiketleri: başlık buralarda biter.

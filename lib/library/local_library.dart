@@ -17,6 +17,10 @@ class LocalLibraryItem {
     required this.year,
     required this.imported,
     this.folder,
+    this.tmdbId,
+    this.season,
+    this.episode,
+    this.episodeTitle,
   });
 
   /// Oynatıcıya verilen yol.
@@ -33,6 +37,130 @@ class LocalLibraryItem {
 
   /// Masaüstünde "Klasör ekle" ile eklenen dış klasör; yoksa null.
   final String? folder;
+
+  /// Addaki `[tmdbid=…]`: filmde filmin, bölümde dizinin TMDB kimliği.
+  final int? tmdbId;
+
+  final int? season;
+  final int? episode;
+
+  /// "01x04 - Bölüm adı [...]" biçimindeki bölüm adı.
+  final String? episodeTitle;
+
+  bool get isEpisode => season != null && episode != null;
+}
+
+/// Aynı diziye ait bölümler (TMDB kimliğine, yoksa dizi adına göre).
+@immutable
+class LocalSeries {
+  const LocalSeries({
+    required this.key,
+    required this.title,
+    required this.tmdbId,
+    required this.episodes,
+  });
+
+  final String key;
+
+  /// Addan çıkarılan dizi adı; Reborn bölüm adlarında yoktur (boş kalır),
+  /// o zaman ad TMDB'den gelir.
+  final String title;
+  final int? tmdbId;
+
+  /// Sezon ve bölüm numarasına göre sıralı.
+  final List<LocalLibraryItem> episodes;
+
+  List<int> get seasons =>
+      episodes.map((e) => e.season!).toSet().toList()..sort();
+}
+
+/// Bölümleri dizilere toplar; dizi sırası addır (adsızlar sonda).
+List<LocalSeries> groupSeries(Iterable<LocalLibraryItem> items) {
+  final groups = <String, List<LocalLibraryItem>>{};
+  for (final item in items.where((i) => i.isEpisode)) {
+    final key = item.tmdbId != null
+        ? 'tmdb:${item.tmdbId}'
+        : 'title:${item.title.toLowerCase()}';
+    groups.putIfAbsent(key, () => []).add(item);
+  }
+  final series = [
+    for (final entry in groups.entries)
+      LocalSeries(
+        key: entry.key,
+        title: entry.value.first.title,
+        tmdbId: entry.value.first.tmdbId,
+        episodes: entry.value
+          ..sort((a, b) {
+            final bySeason = a.season!.compareTo(b.season!);
+            return bySeason != 0 ? bySeason : a.episode!.compareTo(b.episode!);
+          }),
+      ),
+  ];
+  series.sort((a, b) {
+    if (a.title.isEmpty != b.title.isEmpty) return a.title.isEmpty ? 1 : -1;
+    return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+  });
+  return series;
+}
+
+final _tmdbIdPattern = RegExp(r'tmdb(?:id)?[=:-](\d+)', caseSensitive: false);
+
+/// "S01E04" ya da "01x04"; önünde harf/rakam olmamalı ("1920x1080" değil).
+final _episodePattern = RegExp(
+  r'(?:^|[^0-9a-z])(?:s(\d{1,2})[ ._-]?e(\d{1,3})|(\d{1,2})x(\d{2,3}))'
+  r'(?![0-9])',
+  caseSensitive: false,
+);
+
+/// Sürüm adındaki TMDB kimliği ve bölüm bilgisi (yan etkisiz).
+({
+  int? tmdbId,
+  int? season,
+  int? episode,
+  String? seriesTitle,
+  String? episodeTitle,
+})
+parseLibraryRelease(String release) {
+  final tmdbId = int.tryParse(
+    _tmdbIdPattern.firstMatch(release)?.group(1) ?? '',
+  );
+  final match = _episodePattern.firstMatch(release);
+  if (match == null) {
+    return (
+      tmdbId: tmdbId,
+      season: null,
+      episode: null,
+      seriesTitle: null,
+      episodeTitle: null,
+    );
+  }
+  final season = int.parse(match.group(1) ?? match.group(3)!);
+  final episode = int.parse(match.group(2) ?? match.group(4)!);
+  final before = release.substring(0, match.start);
+  var seriesTitle = MetadataService.parseRelease(before).title;
+  seriesTitle = seriesTitle.replaceAll(RegExp(r'[\s\-]+$'), '').trim();
+  // Bölüm adı yalnızca "01x04 - Ad [..]" biçiminde güvenilir; sahne
+  // adlarında (S01E04.1080p.WEB) eşleşmeden sonrası teknik etikettir.
+  String? episodeTitle;
+  final after = release.substring(match.end);
+  final named = RegExp(r'^\s+-\s+([^\[\(]+)').firstMatch(after);
+  if (named != null) {
+    final text = named
+        .group(1)!
+        .replaceAll(
+          RegExp(r'\.(mkv|mp4|avi|m4v|ts)$', caseSensitive: false),
+          '',
+        )
+        .trim();
+    if (text.isNotEmpty) episodeTitle = text;
+  }
+  return (
+    tmdbId: tmdbId,
+    season: season,
+    episode: episode,
+    seriesTitle: seriesTitle.isEmpty ? null : seriesTitle,
+    episodeTitle: episodeTitle,
+  );
 }
 
 const _videoExtensions = {
@@ -254,13 +382,20 @@ class LocalLibraryStore {
       manifestJson: manifest,
       nzbHead: head,
     );
+    final info = parseLibraryRelease(resolved.releaseName);
+    final isEpisode = info.season != null;
     return LocalLibraryItem(
       nzbPath: nzb.path,
       releaseName: resolved.releaseName,
-      title: resolved.title,
+      // Bölümde başlık dizinin adıdır (Reborn adlarında yok → boş).
+      title: isEpisode ? (info.seriesTitle ?? '') : resolved.title,
       year: resolved.year,
       imported: imported,
       folder: folder,
+      tmdbId: info.tmdbId,
+      season: info.season,
+      episode: info.episode,
+      episodeTitle: info.episodeTitle,
     );
   }
 

@@ -1145,4 +1145,23 @@ class AppLocalizationsTr extends AppLocalizations {
   String libraryImported(String count) {
     return 'İçe aktarılan NZB: $count';
   }
+
+  @override
+  String get libraryMovies => 'Filmler';
+
+  @override
+  String get librarySeries => 'Diziler';
+
+  @override
+  String get libraryTabEmpty => 'Burada henüz bir şey yok';
+
+  @override
+  String libraryEpisodes(String count) {
+    return '$count bölüm';
+  }
+
+  @override
+  String librarySeason(String season) {
+    return '$season. sezon';
+  }
 }

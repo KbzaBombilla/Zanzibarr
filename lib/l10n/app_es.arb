@@ -284,5 +284,10 @@
   "libraryPostersHint": "Añade una clave de API de TMDB en Ajustes para ver las carátulas.",
   "libraryRemove": "Quitar",
   "libraryRemoveFolder": "Dejar de leer esta carpeta",
-  "libraryImported": "NZB importados: {count}"
+  "libraryImported": "NZB importados: {count}",
+  "libraryMovies": "Películas",
+  "librarySeries": "Series",
+  "libraryTabEmpty": "Aquí no hay nada todavía",
+  "libraryEpisodes": "{count} capítulos",
+  "librarySeason": "Temporada {season}"
 }

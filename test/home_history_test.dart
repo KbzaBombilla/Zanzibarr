@@ -48,6 +48,9 @@ void main() {
     // 3600 - 600 = 3000 sn = 50:00 kalan süre.
     expect(find.textContaining('50:00'), findsWidgets);
 
+    // Ana ekran kaydırılabilir; buton test yüzeyinin dışında kalabilir.
+    await tester.ensureVisible(find.byTooltip('Geçmişten kaldır'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Geçmişten kaldır'));
     await tester.pumpAndSettle();
 

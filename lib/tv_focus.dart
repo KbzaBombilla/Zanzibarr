@@ -2,6 +2,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
+
+/// Native TV profiles identify as Linux in Dart, so TargetPlatform alone is
+/// insufficient. The explicit build define also enables remote-first IME and
+/// focus behavior on Tizen/webOS. Optional input keeps the rule unit-testable.
+bool isNativeTvBuild([String? tvOs]) => (tvOs ?? _nativeTvOs).trim().isNotEmpty;
+
 /// TV (D-pad) gezintisi için metin alanı odak düğümü üretir.
 ///
 /// Tek satırlı metin alanlarında yukarı/aşağı oklar varsayılan olarak alanın
@@ -112,8 +119,7 @@ KeyEventResult _handleDpadArrow(
 /// Gezintiyle odaklanılan alanda seçim henüz yoktur (-1); kenar kabul edilir.
 bool _caretAtStart(TextEditingController controller) {
   final selection = controller.selection;
-  return !selection.isValid ||
-      (selection.isCollapsed && selection.start <= 0);
+  return !selection.isValid || (selection.isCollapsed && selection.start <= 0);
 }
 
 bool _caretAtEnd(TextEditingController controller) {
@@ -135,7 +141,9 @@ class TvDpadSliderScope extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (defaultTargetPlatform != TargetPlatform.android) return child;
+    if (!isNativeTvBuild() && defaultTargetPlatform != TargetPlatform.android) {
+      return child;
+    }
     final data = MediaQuery.of(context);
     if (data.navigationMode == NavigationMode.directional) return child;
     return MediaQuery(
@@ -216,6 +224,9 @@ class _TvDpadTextFieldState extends State<TvDpadTextField> {
     if (MediaQuery.navigationModeOf(context) == NavigationMode.directional) {
       return true;
     }
+    // Tizen/webOS report a desktop TargetPlatform. Native TV profiles always
+    // start read-only; only explicit OK/tap may open the IME.
+    if (isNativeTvBuild()) return true;
     // Android TV does not consistently publish NavigationMode.directional.
     // A D-pad key switches Flutter to traditional highlights before dispatch;
     // screens and lazily-built fields then start in read-only navigation mode.

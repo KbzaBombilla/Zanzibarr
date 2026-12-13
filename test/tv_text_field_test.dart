@@ -5,6 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/tv_focus.dart';
 
 void main() {
+  test('native TV build define enables remote-first fields on Tizen/webOS', () {
+    expect(isNativeTvBuild('tizen'), isTrue);
+    expect(isNativeTvBuild(' webos '), isTrue);
+    expect(isNativeTvBuild(''), isFalse);
+    expect(isNativeTvBuild(), isFalse);
+  });
+
   testWidgets('TV text field opens editing only with OK and closes on exit', (
     tester,
   ) async {

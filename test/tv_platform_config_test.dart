@@ -112,7 +112,7 @@ void main() {
       'vendor/flutter_secure_storage_tizen/tizen/src/secure_storage.cc',
     ).readAsStringSync();
     expect(source, contains('SecureStorage::SecureStorage() {}'));
-    final write = source.indexOf('void SecureStorage::Write(');
+    final write = source.indexOf('bool SecureStorage::Write(');
     final create = source.indexOf('CreateAesKeyOnce();', write);
     final encrypt = source.indexOf('Encrypt(value);', write);
     expect(write, greaterThanOrEqualTo(0));
@@ -124,6 +124,18 @@ void main() {
     );
     expect(source, contains('result != CKMC_ERROR_NONE'));
     expect(source, contains('if (value.has_value())'));
+    expect(source, contains('Delete(key);'));
+    expect(
+      source,
+      contains(
+        'ckmc_save_data(key.c_str(), write_buffer, policy) == CKMC_ERROR_NONE',
+      ),
+    );
+    final plugin = File(
+      'vendor/flutter_secure_storage_tizen/tizen/src/flutter_secure_storage_tizen_plugin.cc',
+    ).readAsStringSync();
+    expect(plugin, contains('if (!storage_.Write(key, value))'));
+    expect(plugin, contains('"write_failed"'));
   });
 
   test('webOS native player configuration enables the video plane', () {

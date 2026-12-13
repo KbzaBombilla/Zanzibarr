@@ -21,13 +21,13 @@ SecureStorage::SecureStorage() {}
 
 SecureStorage::~SecureStorage() {}
 
-void SecureStorage::Write(const std::string &key, const std::string &value) {
+bool SecureStorage::Write(const std::string &key, const std::string &value) {
   // Zanzibarr: lazy creation preserves secure writes while keeping all CKMC
   // setup out of the native plugin constructor and application cold start.
   CreateAesKeyOnce();
   std::vector<uint8_t> encrypted = Encrypt(value);
   if (encrypted.empty()) {
-    return;
+    return false;
   }
 
   ckmc_raw_buffer_s write_buffer;
@@ -39,7 +39,10 @@ void SecureStorage::Write(const std::string &key, const std::string &value) {
       .extractable = true,
   };
 
-  ckmc_save_data(key.c_str(), write_buffer, policy);
+  // Replace the alias even when its previous ciphertext cannot be decrypted.
+  // Otherwise a corrupt/orphaned record makes every subsequent save fail.
+  Delete(key);
+  return ckmc_save_data(key.c_str(), write_buffer, policy) == CKMC_ERROR_NONE;
 }
 
 std::optional<std::string> SecureStorage::Read(const std::string &key) {

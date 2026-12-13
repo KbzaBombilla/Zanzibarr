@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zanzibarr/metadata/metadata_service.dart';
 import 'package:zanzibarr/player/media_preferences.dart';
 import 'package:zanzibarr/settings/provider_settings.dart';
 import 'package:zanzibarr/settings/settings_screen.dart';
@@ -56,6 +57,20 @@ class _FakeUiPreferencesStore extends UiPreferencesStore {
   @override
   Future<void> savePlaybackDefaults(PlaybackDefaults next) async {
     value = next;
+    writes.add(next);
+  }
+}
+
+class _FakeMetadataStore extends MetadataSettingsStore {
+  MetadataSettings settings = const MetadataSettings();
+  final writes = <MetadataSettings>[];
+
+  @override
+  Future<MetadataSettings> load() async => settings;
+
+  @override
+  Future<void> save(MetadataSettings next) async {
+    settings = next;
     writes.add(next);
   }
 }
@@ -245,4 +260,31 @@ void main() {
       expect(uiStore.writes, isNotEmpty);
     },
   );
+
+  testWidgets('TMDB ve OMDb anahtarları metadata deposuna kaydedilir', (
+    tester,
+  ) async {
+    final metadataStore = _FakeMetadataStore();
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), metadataStore: metadataStore),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'TMDB API anahtarı'),
+      'tmdb-test-key',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'OMDb API anahtarı (isteğe bağlı)'),
+      'omdb-test-key',
+    );
+    await tester.tap(find.text('Metadata ayarlarını kaydet'));
+    await tester.pumpAndSettle();
+
+    expect(metadataStore.writes.single.tmdbApiKey, 'tmdb-test-key');
+    expect(metadataStore.writes.single.omdbApiKey, 'omdb-test-key');
+    expect(metadataStore.settings.isActive, isTrue);
+    expect(find.text('Ayarlar güvenli depoya kaydedildi.'), findsOneWidget);
+  });
 }

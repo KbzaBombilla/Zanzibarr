@@ -77,12 +77,10 @@ class FlutterSecureStorageTizenPlugin : public flutter::Plugin {
         return;
       }
 
-      std::optional<std::string> old_value = storage_.Read(key);
-      if (old_value.has_value()) {
-        // Delete previous data.
-        storage_.Delete(key);
+      if (!storage_.Write(key, value)) {
+        result->Error("write_failed", "Tizen Key Manager rejected the write.");
+        return;
       }
-      storage_.Write(key, value);
       result->Success();
     } else if (method_name == "read") {
       if (!arguments) {

@@ -256,6 +256,44 @@ String? _releaseFromNzbHead(String head) {
       .trim();
 }
 
+/// A preview is non-destructive; only an explicitly confirmed plan is applied.
+class LibraryDuplicatePlan {
+  LibraryDuplicatePlan._(this.analyzed, this.protectedHistory, this._choices);
+
+  final int analyzed;
+  final int protectedHistory;
+  final List<_DuplicateChoice> _choices;
+  int get exactCount => _choices.where((c) => c.exact).length;
+  int get probableCount => _choices.where((c) => !c.exact).length;
+  int get externalCount => _choices.where((c) => !c.copy.item.imported).length;
+}
+
+class LibraryCleanupResult {
+  const LibraryCleanupResult({required this.moved, required this.hidden,
+    required this.skipped});
+  final int moved;
+  final int hidden;
+  final int skipped;
+}
+
+class _CleanupSnapshot {
+  const _CleanupSnapshot(this.item, this.reference, this.signature,
+      this.manifestKey, this.videoSize, this.technicalKey);
+  final LocalLibraryItem item;
+  final String reference;
+  final String signature;
+  final String? manifestKey;
+  final int? videoSize;
+  final String? technicalKey;
+}
+
+class _DuplicateChoice {
+  const _DuplicateChoice(this.copy, this.keeper, {required this.exact});
+  final _CleanupSnapshot copy;
+  final _CleanupSnapshot keeper;
+  final bool exact;
+}
+
 /// NZB kitaplığı: uygulamanın kendi klasörüne içe aktarılan NZB'ler ve
 /// (Windows/Linux'ta) kullanıcının eklediği dış klasörler.
 ///
@@ -374,7 +412,7 @@ class LocalLibraryStore {
     await temp.rename(file.path);
   }
 
-  Future<List<LocalLibraryItem>> scan() async {
+  Future<List<LocalLibraryItem>> _scanAll() async {
     final seen = <String>{};
     final items = <LocalLibraryItem>[
       ...await _scanDirectory(
@@ -398,9 +436,12 @@ class LocalLibraryStore {
         await _scanDirectory(dir, imported: false, folder: folder, seen: seen),
       );
     }
-    items.sort(
-      (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
-    );
+    final hidden = await _hiddenCopies();
+    return items.where((item) => !hidden.contains(item.nzbPath)).toList();
+  }
+
+  Future<List<LocalLibraryItem>> scan() async {
+    final items = await _scanAll();
     final unique = <LocalLibraryItem>[];
     final groups = <String, List<LocalLibraryItem>>{};
     // Imported paths take precedence to keep existing playback history valid.
@@ -574,25 +615,29 @@ class LocalLibraryStore {
     return !hasLeft || await _sameManifest(left, right);
   }
 
-  Future<Map<int, List<File>>> _sizeIndex(Directory dir) async {
-    final index = <int, List<File>>{};
+  Future<Map<String, List<File>>> _referenceIndex(Directory dir) async {
+    final index = <String, List<File>>{};
+    Future<void> add(File file) async {
+      try {
+        final key = await _nzbFingerprint(file);
+        index.putIfAbsent(key, () => []).add(file);
+      } catch (_) { /* Preserve unreadable files. */ }
+    }
     for (final file in await _importedNzbs(dir)) {
-      index.putIfAbsent(await file.length(), () => []).add(file);
+      await add(file);
+    }
+    if (supportsSyncFolder) {
+      await for (final entity in (await syncFolder()).list(recursive: true, followLinks: false)) {
+        if (entity is File && entity.path.toLowerCase().endsWith('.nzb') &&
+            await _completeNzb(entity)) await add(entity);
+      }
     }
     return index;
   }
 
   Future<int> importFiles(List<XFile> files) async {
     final dir = await libraryDirectory();
-    final index = await _sizeIndex(dir);
-    if (supportsSyncFolder) {
-      await for (final entity in (await syncFolder()).list(recursive: true, followLinks: false)) {
-        if (entity is File && entity.path.toLowerCase().endsWith('.nzb') &&
-            await _completeNzb(entity)) {
-          index.putIfAbsent(await entity.length(), () => []).add(entity);
-        }
-      }
-    }
+    final index = await _referenceIndex(dir);
     final temp = await dir.createTemp('.import-');
     lastSkippedDuplicates = 0;
     var nzbs = 0;
@@ -604,8 +649,8 @@ class LocalLibraryStore {
         if (!name.toLowerCase().endsWith('.nzb') || name.length <= 4) continue;
         final staged = File('${temp.path}${Platform.pathSeparator}incoming.nzb');
         await file.saveTo(staged.path);
-        final size = await staged.length();
-        final candidates = index.putIfAbsent(size, () => []);
+        final reference = await _nzbFingerprint(staged);
+        final candidates = index.putIfAbsent(reference, () => []);
         File? match;
         final expectedManifest = '${name.substring(0, name.length - 4)}.manifest.json'.toLowerCase();
         final manifests = files.where((entry) => nameOf(entry).toLowerCase() ==
@@ -616,8 +661,9 @@ class LocalLibraryStore {
           await manifests.single.saveTo(incomingSidecar.path);
         }
         for (final candidate in candidates) {
-          if (!await _sameBytes(staged, candidate)) continue;
-          if (manifests.isEmpty &&
+          // Same segment references are sufficient when neither copy has a
+          // manifest; otherwise preserve edition metadata and avoid guessing.
+          if (manifests.isEmpty && await _sidecarFor(candidate.path).exists() &&
               candidate.path.split(Platform.pathSeparator).last != name) continue;
           if (manifests.isNotEmpty) {
             final existing = _sidecarFor(candidate.path);
@@ -662,11 +708,8 @@ class LocalLibraryStore {
     }
   }
 
-  // Only private imported files are candidates; external folders are untouched.
-  // Conflicting manifests are retained to avoid losing distinct metadata.
-  // A structural fingerprint ignores XML formatting and the optional NZB
-  // head, but preserves all file elements, attributes and segment references.
-  // Never identify a duplicate solely by title, resolution or rounded size.
+  // Compare complete segment references, not XML formatting, subjects or dates.
+  // File boundaries, segment numbers, byte counts and message IDs are retained.
   Future<String> _nzbFingerprint(File file) async {
     try {
       final doc = XmlDocument.parse(await file.readAsString());
@@ -674,75 +717,309 @@ class LocalLibraryStore {
       if (root.name.local != 'nzb') throw const FormatException('Not NZB');
       final files = root.childElements.where((e) => e.name.local == 'file').toList();
       if (files.isEmpty) throw const FormatException('No files');
-      Object canonical(XmlElement e) {
-        final attributes = e.attributes.toList()
-          ..sort((a, b) => a.name.qualified.compareTo(b.name.qualified));
-        final children = e.childElements.toList();
-        return [
-          e.name.qualified,
-          [for (final a in attributes) [a.name.qualified, a.value]],
-          if (children.isEmpty) e.innerText.trim()
-          else [for (final child in children) canonical(child)],
-        ];
-      }
+      final fileKeys = <String>[];
       for (final element in files) {
-        final segments = element.childElements.where((e) => e.name.local == 'segments');
-        if (segments.length != 1 ||
-            segments.single.childElements.isEmpty ||
-            segments.single.childElements.any((e) =>
-                e.name.local != 'segment' || e.innerText.trim().isEmpty)) {
-          throw const FormatException('Incomplete segments');
+        final containers = element.childElements.where((e) => e.name.local == 'segments').toList();
+        if (containers.length != 1) throw const FormatException('Incomplete segments');
+        final parts = <int, List<Object>>{};
+        for (final part in containers.single.childElements) {
+          final number = int.tryParse(part.getAttribute('number') ?? '');
+          final bytes = int.tryParse(part.getAttribute('bytes') ?? '');
+          var message = part.innerText.trim();
+          if (message.startsWith('<') && message.endsWith('>')) {
+            message = message.substring(1, message.length - 1);
+          }
+          if (part.name.local != 'segment' || number == null || number <= 0 ||
+              bytes == null || bytes <= 0 || message.isEmpty || parts.containsKey(number)) {
+            throw const FormatException('Incomplete segments');
+          }
+          parts[number] = [number, bytes, message];
         }
+        if (parts.isEmpty) throw const FormatException('No segments');
+        final numbers = parts.keys.toList()..sort();
+        fileKeys.add(jsonEncode([for (final number in numbers) parts[number]]));
       }
-      return 'xml:${sha256.convert(utf8.encode(jsonEncode(
-        [for (final element in files) canonical(element)])))}';
+      fileKeys.sort();
+      return 'segments:${sha256.convert(utf8.encode(jsonEncode(fileKeys)))}';
     } catch (_) {
-      // Invalid/unsupported XML: only an exact byte match is eligible.
+      // Unsupported or invalid XML: only an identical byte stream matches.
       return 'raw:${await sha256.bind(file.openRead()).first}';
     }
   }
 
-  Future<int> cleanDuplicates({bool preview = true}) async {
-    final dir = await libraryDirectory();
-    final index = <String, List<File>>{};
-    for (final file in await _importedNzbs(dir)) {
-      final fingerprint = await _nzbFingerprint(file);
-      index.putIfAbsent(fingerprint, () => []).add(file);
+  Future<String> _snapshotSignature(File file) async {
+    final sidecar = _sidecarFor(file.path);
+    final nzb = await sha256.bind(file.openRead()).first;
+    final manifest = await sidecar.exists()
+        ? (await sha256.bind(sidecar.openRead()).first).toString() : '-';
+    return '$nzb|$manifest';
+  }
+
+  int? _manifestVideoSize(Object? value, String releaseName) {
+    if (value is! Map || value['files'] is! List) return null;
+    int? size;
+    for (final entry in value['files'] as List) {
+      if (entry is! Map) continue;
+      final raw = (entry['original_name'] ?? entry['publish_name'] ?? entry['path'])?.toString();
+      if (raw == null) continue;
+      final name = raw.split(RegExp(r'[\\/]')).last.trim();
+      if (name != releaseName) continue;
+      final n = entry['size'];
+      if (n is! num || !n.isFinite || n <= 0) continue;
+      if (size == null || n.toInt() > size) size = n.toInt();
     }
-    var count = 0;
-    for (final files in index.values) {
-      final withManifest = <File>[];
-      final withoutManifest = <File>[];
-      for (final file in files) {
-        (await _sidecarFor(file.path).exists() ? withManifest : withoutManifest).add(file);
+    return size;
+  }
+
+  // A probable duplicate must have the complete original video name, including
+  // edition/technical tags. Never compare only a title, TMDB ID or resolution.
+  // Different exact byte sizes (when known) are protected separately below.
+  String? _technicalKey(LocalLibraryItem item, int? size) {
+    final name = item.releaseName.trim();
+    final lower = name.toLowerCase();
+    if (item.tmdbId == null && (item.title.trim().isEmpty || item.year == null)) return null;
+    if (!RegExp(r'\b(2160p|4k|uhd|1080[pi]|720p|480p|576p)\b').hasMatch(lower) ||
+        !RegExp(r'\b(hevc|avc|[xh][ ._-]?26[45]|av1|vp9)\b').hasMatch(lower) ||
+        !RegExp(r'\b(eac3|ac3|aac|dts|truehd|flac|opus|ddp)\b').hasMatch(lower) ||
+        !RegExp(r'\b\d+ch\b').hasMatch(lower) ||
+        !RegExp(r'\[(?:[a-z]{2,3})(?:\s*,\s*[a-z]{2,3})*\]').hasMatch(lower) ||
+        (size == null && !RegExp(r'\(\d+(?:[.,]\d+)?\s*(?:[gmk]b?|[gmk]ib)\)', caseSensitive: false).hasMatch(lower))) {
+      return null;
+    }
+    final id = item.tmdbId?.toString() ?? '${item.title.toLowerCase()}|${item.year}';
+    return jsonEncode([item.isEpisode ? 'tv' : 'movie', id, item.season,
+      item.episode, lower.replaceAll(RegExp(r'\s+'), ' ')]);
+  }
+
+  Future<_CleanupSnapshot> _cleanupSnapshot(LocalLibraryItem item) async {
+    final file = File(item.nzbPath);
+    final sidecar = _sidecarFor(file.path);
+    String? manifestKey;
+    int? size;
+    if (await sidecar.exists()) {
+      final bytes = await sidecar.readAsBytes();
+      manifestKey = 'raw:${sha256.convert(bytes)}';
+      try {
+        final decoded = jsonDecode(utf8.decode(bytes));
+        manifestKey = 'json:${sha256.convert(utf8.encode(jsonEncode(_canonicalJson(decoded))))}';
+        size = _manifestVideoSize(decoded, item.releaseName);
+      } catch (_) { /* Unreadable metadata is not inferred. */ }
+    }
+    return _CleanupSnapshot(item, await _nzbFingerprint(file),
+      await _snapshotSignature(file), manifestKey, size, _technicalKey(item, size));
+  }
+
+  bool _exactCompatible(_CleanupSnapshot keeper, _CleanupSnapshot copy) {
+    final a = keeper.item;
+    final b = copy.item;
+    if (a.isEpisode != b.isEpisode || a.season != b.season || a.episode != b.episode ||
+        (a.tmdbId != null && b.tmdbId != null && a.tmdbId != b.tmdbId)) return false;
+    if (keeper.manifestKey == copy.manifestKey) return true;
+    // Keep richer metadata when only one copy has a manifest.
+    return keeper.manifestKey != null && copy.manifestKey == null &&
+        a.releaseName == b.releaseName;
+  }
+
+  Future<LibraryDuplicatePlan> analyzeDuplicates({Set<String> preferredPaths = const {}}) async {
+    final items = await _scanAll();
+    final snapshots = <_CleanupSnapshot>[];
+    for (final item in items) {
+      try { snapshots.add(await _cleanupSnapshot(item)); }
+      catch (_) { /* A file that cannot be read is never a cleanup candidate. */ }
+    }
+    snapshots.sort((a, b) {
+      final ah = preferredPaths.contains(a.item.nzbPath);
+      final bh = preferredPaths.contains(b.item.nzbPath);
+      if (ah != bh) return ah ? -1 : 1;
+      if ((a.manifestKey != null) != (b.manifestKey != null)) return a.manifestKey != null ? -1 : 1;
+      if (a.item.imported != b.item.imported) return a.item.imported ? -1 : 1;
+      return a.item.nzbPath.compareTo(b.item.nzbPath);
+    });
+    final exactGroups = <String, List<_CleanupSnapshot>>{};
+    final survivors = <_CleanupSnapshot>[];
+    final choices = <_DuplicateChoice>[];
+    var protectedHistory = 0;
+    for (final candidate in snapshots) {
+      final group = exactGroups.putIfAbsent(candidate.reference, () => []);
+      _CleanupSnapshot? keeper;
+      for (final other in group) {
+        if (_exactCompatible(other, candidate)) { keeper = other; break; }
       }
-      final keep = <File>[];
-      for (final file in [...withManifest, ...withoutManifest]) {
-        File? duplicateOf;
-        final sidecar = _sidecarFor(file.path);
-        for (final candidate in keep) {
-          final other = _sidecarFor(candidate.path);
-          final hasSidecar = await sidecar.exists();
-          if (hasSidecar != await other.exists()) continue;
-          if (hasSidecar && !await _sameManifest(sidecar, other)) continue;
-          final first = await _itemFor(file, imported: true);
-          final second = await _itemFor(candidate, imported: true);
-          if (first.releaseName != second.releaseName) continue;
-          duplicateOf = candidate;
-          break;
-        }
-        if (duplicateOf == null) {
-          keep.add(file);
+      if (keeper != null && !preferredPaths.contains(candidate.item.nzbPath)) {
+        choices.add(_DuplicateChoice(candidate, keeper, exact: true));
+      } else {
+        if (keeper != null) protectedHistory++;
+        group.add(candidate);
+        survivors.add(candidate);
+      }
+    }
+    final technical = <String, List<_CleanupSnapshot>>{};
+    for (final candidate in survivors) {
+      final key = candidate.technicalKey;
+      if (key != null) technical.putIfAbsent(key, () => []).add(candidate);
+    }
+    for (final group in technical.values) {
+      if (group.length < 2) continue;
+      // A rounded filename size must never bridge two distinct known byte sizes.
+      if (group.map((c) => c.videoSize).whereType<int>().toSet().length > 1) continue;
+      final keeper = group.first;
+      for (final candidate in group.skip(1)) {
+        if (preferredPaths.contains(candidate.item.nzbPath)) {
+          protectedHistory++;
           continue;
         }
-        if (!preview) {
-          await file.delete();
-          if (await sidecar.exists()) await sidecar.delete();
-        }
-        count++;
+        choices.add(_DuplicateChoice(candidate, keeper, exact: false));
       }
     }
-    return count;
+    return LibraryDuplicatePlan._(snapshots.length, protectedHistory, choices);
+  }
+
+  Future<Directory> _cleanupTrash() async {
+    final dir = Directory('${(await libraryDirectory()).path}${Platform.pathSeparator}cleanup_trash');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  Future<List<({Directory dir, Map<String, dynamic> data})>> _trashRecords() async {
+    final result = <({Directory dir, Map<String, dynamic> data})>[];
+    await for (final entity in (await _cleanupTrash()).list(followLinks: false)) {
+      if (entity is! Directory) continue;
+      try {
+        final data = jsonDecode(await File('${entity.path}${Platform.pathSeparator}record.json').readAsString());
+        if (data is Map<String, dynamic> && data['original'] is String &&
+            data['signature'] is String && data['imported'] is bool) {
+          result.add((dir: entity, data: data));
+        }
+      } catch (_) { /* Never delete unknown trash records. */ }
+    }
+    return result;
+  }
+
+  Future<int> cleanupTrashCount() async => (await _trashRecords()).length;
+
+  Future<Set<String>> _hiddenCopies() async {
+    final hidden = <String>{};
+    for (final record in await _trashRecords()) {
+      final data = record.data;
+      if (data['imported'] != false || data['keeper'] is! String || data['keeperSignature'] is! String) continue;
+      try {
+        final original = File(data['original'] as String);
+        final keeper = File(data['keeper'] as String);
+        // If either source changes or the kept copy disappears, show it again.
+        if (await _snapshotSignature(original) == data['signature'] &&
+            await _snapshotSignature(keeper) == data['keeperSignature']) {
+          hidden.add(original.path);
+        }
+      } catch (_) { /* A missing/replaced source must not stay hidden. */ }
+    }
+    return hidden;
+  }
+
+  Future<LibraryCleanupResult> applyDuplicateCleanup(LibraryDuplicatePlan plan,
+      {required bool exact, required bool probable}) async {
+    final selected = <String, _DuplicateChoice>{
+      for (final choice in plan._choices)
+        if (choice.exact ? exact : probable) choice.copy.item.nzbPath: choice,
+    };
+    var moved = 0;
+    var hidden = 0;
+    var skipped = 0;
+    final trash = await _cleanupTrash();
+    final library = await libraryDirectory();
+    for (final choice in selected.values) {
+      final copy = choice.copy;
+      var keeper = choice.keeper;
+      final visited = <String>{copy.item.nzbPath};
+      while (selected.containsKey(keeper.item.nzbPath) && visited.add(keeper.item.nzbPath)) {
+        keeper = selected[keeper.item.nzbPath]!.keeper;
+      }
+      if (visited.contains(keeper.item.nzbPath)) { skipped++; continue; }
+      final source = File(copy.item.nzbPath);
+      final sidecar = _sidecarFor(source.path);
+      Directory? entry;
+      var recordWritten = false;
+      try {
+        if (await _snapshotSignature(source) != copy.signature ||
+            await _snapshotSignature(File(keeper.item.nzbPath)) != keeper.signature) {
+          skipped++; continue;
+        }
+        if (copy.item.imported && source.parent.path != library.path) {
+          skipped++; continue;
+        }
+        entry = await trash.createTemp('copy-');
+        final path = entry.path;
+        await File('$path${Platform.pathSeparator}record.json').writeAsString(jsonEncode({
+          'original': source.path, 'keeper': keeper.item.nzbPath,
+          'signature': copy.signature, 'keeperSignature': keeper.signature,
+          'imported': copy.item.imported, 'createdAt': DateTime.now().toIso8601String(),
+          'exact': choice.exact,
+        }), flush: true);
+        recordWritten = true;
+        if (!copy.item.imported) {
+          // Never modify an external/synchronized original. Only hide it.
+          hidden++;
+          continue;
+        }
+        if (await sidecar.exists()) {
+          await sidecar.rename('$path${Platform.pathSeparator}content.manifest.json');
+        }
+        await source.rename('$path${Platform.pathSeparator}content.nzb');
+        moved++;
+      } catch (_) {
+        skipped++;
+        // Preserve the record and any already moved files for recovery.
+        if (entry != null && !recordWritten) {
+          try { await entry.delete(recursive: true); } catch (_) {}
+        } else if (entry != null && recordWritten && copy.item.imported) {
+          try {
+            final saved = File('${entry.path}${Platform.pathSeparator}content.manifest.json');
+            final savedNzb = File('${entry.path}${Platform.pathSeparator}content.nzb');
+            if (!await savedNzb.exists() && await source.exists()) {
+              if (await saved.exists() && !await sidecar.exists()) await saved.rename(sidecar.path);
+              if (!await saved.exists()) await entry.delete(recursive: true);
+            }
+          } catch (_) { /* Leave recoverable files in trash. */ }
+        }
+      }
+    }
+    return LibraryCleanupResult(moved: moved, hidden: hidden, skipped: skipped);
+  }
+
+  // Restore every recoverable copy without overwriting existing files.
+  Future<int> restoreCleanupTrash() async {
+    final library = await libraryDirectory();
+    var restored = 0;
+    for (final record in await _trashRecords()) {
+      try {
+        final data = record.data;
+        if (data['imported'] == false) {
+          await record.dir.delete(recursive: true);
+          restored++;
+          continue;
+        }
+        final original = File(data['original'] as String);
+        if (original.parent.path != library.path || !original.path.toLowerCase().endsWith('.nzb')) continue;
+        final sidecar = _sidecarFor(original.path);
+        final nzb = File('${record.dir.path}${Platform.pathSeparator}content.nzb');
+        final manifest = File('${record.dir.path}${Platform.pathSeparator}content.manifest.json');
+        if (await nzb.exists() && await FileSystemEntity.type(original.path, followLinks: false) != FileSystemEntityType.notFound) continue;
+        if (await manifest.exists() && await FileSystemEntity.type(sidecar.path, followLinks: false) != FileSystemEntityType.notFound) continue;
+        if (!await nzb.exists() && !await original.exists()) continue;
+        if (await manifest.exists()) await manifest.rename(sidecar.path);
+        if (await nzb.exists()) await nzb.rename(original.path);
+        await record.dir.delete(recursive: true);
+        restored++;
+      } catch (_) { /* Keep unresolved conflicts recoverable. */ }
+    }
+    return restored;
+  }
+
+  // Backward-compatible exact cleanup API; now reversible as well.
+  Future<int> cleanDuplicates({bool preview = true}) async {
+    final plan = await analyzeDuplicates();
+    if (preview) return plan.exactCount;
+    final result = await applyDuplicateCleanup(plan, exact: true, probable: false);
+    return result.moved + result.hidden;
   }
 
   /// İçe aktarılmış bir öğeyi (ve yan dosyasını) siler. Dış klasörlerdeki

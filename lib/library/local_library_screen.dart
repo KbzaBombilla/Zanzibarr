@@ -8,6 +8,7 @@ import '../catalog/catalog_widgets.dart';
 import '../l10n/app_localizations.dart';
 import '../metadata/metadata_service.dart';
 import '../player/player_launcher.dart';
+import '../player/playback_history.dart';
 import 'local_library.dart';
 
 /// "NZB kitaplığım": kitaplık klasöründeki (ve Windows/Linux'ta eklenen
@@ -474,36 +475,113 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     if (_busy || _loading) return;
     setState(() => _busy = true);
     try {
-      final count = await _store.cleanDuplicates();
+      _showMessage(_label('Analizando toda la biblioteca...', 'Analyzing entire library...'));
+      // Do not move an NZB that holds a playback or watched-episode record.
+      final history = await PlaybackHistoryStore().load();
+      final watched = await WatchedEpisodeStore().load();
+      final plan = await _store.analyzeDuplicates(preferredPaths: {
+        for (final entry in history) entry.nzbPath,
+        for (final entry in watched) entry.nzbPath,
+      });
       if (!mounted) return;
-      if (count == 0) {
-        _showMessage(_label('No hay duplicados idénticos.', 'No identical duplicates.'));
+      if (plan.exactCount + plan.probableCount == 0) {
+        _showMessage(_label(
+          'Sin copias retirables. ${plan.analyzed} archivos analizados; ${plan.protectedHistory} copias protegidas por historial.',
+          'No removable copies. ${plan.analyzed} files checked; ${plan.protectedHistory} copies protected by history.'));
         return;
       }
-      final confirmed = await showDialog<bool>(
+      var exact = plan.exactCount > 0;
+      var probable = plan.probableCount > 0;
+      final selection = await showDialog<({bool exact, bool probable})>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(_label('Limpiar duplicados', 'Clean duplicates')),
-          content: Text(_label(
-            'Se encontraron $count copias con referencias coincidentes y metadatos compatibles. Se conservará una copia. ¿Eliminar las copias?',
-            'Found $count copies with matching references and compatible metadata. Keep one copy and delete the others?')),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(_label('Cancelar', 'Cancel'))),
-            FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(_label('Eliminar duplicados', 'Delete duplicates'))),
-          ],
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, update) {
+            final total = (exact ? plan.exactCount : 0) + (probable ? plan.probableCount : 0);
+            return AlertDialog(
+              title: Text(_label('Limpieza inteligente', 'Smart cleanup')),
+              content: SingleChildScrollView(child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(_label('${plan.analyzed} archivos analizados', '${plan.analyzed} files checked')),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: exact,
+                    onChanged: plan.exactCount == 0 ? null : (v) => update(() => exact = v ?? false),
+                    title: Text(_label('Copias verificadas (${plan.exactCount})', 'Verified copies (${plan.exactCount})')),
+                    subtitle: Text(_label('Mismas referencias NZB y metadatos compatibles.', 'Matching NZB references and compatible metadata.')),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: probable,
+                    onChanged: plan.probableCount == 0 ? null : (v) => update(() => probable = v ?? false),
+                    title: Text(_label('Copias probables (${plan.probableCount})', 'Probable copies (${plan.probableCount})')),
+                    subtitle: Text(_label('Mismo nombre técnico completo y tamaños compatibles. No se ha comprobado el vídeo real.', 'Same full technical filename and compatible sizes. Video content is not verified.')),
+                  ),
+                  const Divider(),
+                  Text(_label('Se conserva una versión por grupo seleccionado. Las calidades y audios diferentes no se mezclan en la detección técnica.', 'One copy per selected group is kept. Different quality and audio labels are not merged by technical matching.')),
+                  if (plan.protectedHistory > 0) ...[
+                    const SizedBox(height: 8),
+                    Text(_label('${plan.protectedHistory} copias adicionales protegidas por el historial.', '${plan.protectedHistory} additional copies protected by history.')),
+                  ],
+                  const SizedBox(height: 12),
+                  Text(_label('Los NZB importados se mueven a la papelera recuperable. Las copias externas solo se ocultan del catálogo. No se elimina nada de la carpeta sincronizada.', 'Imported NZBs move to recoverable trash. External copies are hidden only. Nothing is deleted from the synced folder.')),
+                ],
+              )),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(_label('Cancelar', 'Cancel'))),
+                FilledButton(onPressed: total == 0 ? null : () => Navigator.pop(dialogContext, (exact: exact, probable: probable)),
+                  child: Text(_label('Retirar $total copias', 'Remove $total copies'))),
+              ],
+            );
+          },
         ),
       );
-      if (confirmed != true || !mounted) return;
-      final removed = await _store.cleanDuplicates(preview: false);
+      if (selection == null || !mounted) return;
+      final result = await _store.applyDuplicateCleanup(plan, exact: selection.exact, probable: selection.probable);
       if (!mounted) return;
-      _showMessage(_label('Duplicados eliminados: $removed', 'Duplicates removed: $removed'));
+      _showMessage(_label(
+        'A papelera: ${result.moved} · Ocultas: ${result.hidden} · Omitidas: ${result.skipped}',
+        'Trashed: ${result.moved} · Hidden: ${result.hidden} · Skipped: ${result.skipped}'));
       await _reload();
     } catch (error) {
       if (!mounted) return;
       _showMessage(_label('No se pudo completar la limpieza: $error', 'Cleanup failed: $error'));
       await _reload();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _restoreCleanupTrash() async {
+    if (_busy || _loading) return;
+    setState(() => _busy = true);
+    try {
+      final count = await _store.cleanupTrashCount();
+      if (!mounted) return;
+      if (count == 0) {
+        _showMessage(_label('La papelera está vacía.', 'Trash is empty.'));
+        return;
+      }
+      final confirmed = await showDialog<bool>(context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(_label('Papelera de limpieza', 'Cleanup trash')),
+          content: Text(_label('Hay $count registros recuperables. ¿Restaurar todos? No se sobrescribirá ningún archivo existente.', 'There are $count recoverable records. Restore all? Existing files will never be overwritten.')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(_label('Cancelar', 'Cancel'))),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(_label('Restaurar todo', 'Restore all'))),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final restored = await _store.restoreCleanupTrash();
+      final remaining = await _store.cleanupTrashCount();
+      if (!mounted) return;
+      _showMessage(_label('Restaurados: $restored · Pendientes: $remaining', 'Restored: $restored · Remaining: $remaining'));
+      await _reload();
+    } catch (error) {
+      if (mounted) _showMessage(_label('No se pudo restaurar: $error', 'Restore failed: $error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -686,9 +764,15 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           ),
           ListTile(
             leading: const Icon(Icons.cleaning_services_outlined),
-            title: Text(_label('Limpiar copias idénticas', 'Clean identical copies')),
-            subtitle: Text(_label('Solo copias verificadas; conserva otras versiones.', 'Verified copies only; other versions are kept.')),
+            title: Text(_label('Limpieza inteligente', 'Smart cleanup')),
+            subtitle: Text(_label('Analiza toda la biblioteca: copias verificadas y probables.', 'Scan the entire library for verified and probable copies.')),
             onTap: _busy || _loading ? null : _cleanDuplicates,
+          ),
+          ListTile(
+            leading: const Icon(Icons.restore_from_trash_outlined),
+            title: Text(_label('Papelera de limpieza', 'Cleanup trash')),
+            subtitle: Text(_label('Recuperar todas las copias retiradas.', 'Recover all removed copies.')),
+            onTap: _busy || _loading ? null : _restoreCleanupTrash,
           ),
           Text(_label('${_movieGroups().length} películas · ${_series.length} series',
             '${_movieGroups().length} movies · ${_series.length} series')),
@@ -721,7 +805,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                 onPressed: _busy ? null : _import,
               ),
             IconButton(
-              tooltip: _label('Limpiar duplicados', 'Clean duplicates'),
+              tooltip: _label('Limpieza inteligente', 'Smart cleanup'),
               icon: const Icon(Icons.cleaning_services_outlined),
               onPressed: _busy || _loading ? null : _cleanDuplicates,
             ),

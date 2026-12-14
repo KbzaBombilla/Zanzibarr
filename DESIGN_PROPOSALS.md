@@ -54,7 +54,24 @@ Recomendado: **Marea** (identidad de la propuesta E). Alternativas: Faro, Fotogr
 
 Prioridad alta (mejoran el uso diario): filtros por género/año/calidad, búsqueda instantánea, marcado de visto por temporada, lista de pendientes, configuración de secciones de Inicio, densidad de carátulas, vaciar caché sin tocar datos, exportar/importar favoritos y copia de seguridad de configuración. Prioridad media: colecciones automáticas (por saga/género/calidad), recomendaciones locales basadas en géneros vistos, estadísticas personales con datos reales. Descartadas por ahora: funciones sociales o de popularidad (no hay datos reales que las respalden).
 
-## Qué necesito de ti
+## Decisión (2026-12-14)
 
-1. La propuesta elegida (A–E) o una combinación concreta (p. ej. «E con la ficha de D»).
-2. El nombre (o «mantener Zanzibarr»).
+Elegido: **propuesta E** y nombre **Marea**.
+
+### Aplicado en la app (fase 1)
+- `lib/theme/marea_theme.dart`: sistema de diseño completo en un solo sitio. Coral `#FF8A5C` (acción), laguna `#3FC7C2` (estado: progreso, foco de TV, campos activos), fondo `#0B0F14`, superficies `#121922`/`#1A2430`, texto `#F2EFE8`; variante clara arena `#F6F2EA`. Botones en píldora, radios 14/22, títulos 800 con tracking negativo, barra inferior, pestañas, chips, deslizadores, interruptores, diálogos, hojas inferiores, avisos y tooltips.
+- Esquina «gota» asimétrica en todas las carátulas de la biblioteca (`MareaShapes.drop`).
+- Logotipo vectorial (`MareaMark`, `MareaLockup`) en la cabecera del catálogo, en la pantalla de arranque y en el inicio de escritorio/TV; divisor de onda (`MareaWaveDivider`).
+- Iconos de app regenerados para iOS, macOS y Android (`design_previews/branding/tools/make_icons.py`, maestro en `design_previews/branding/marea-icon-1024.png`).
+- Nombre visible «Marea»: `CFBundleDisplayName` (iOS, macOS), `android:label`, título de la app, `appTitle` en los 15 idiomas, ruta de Archivos en Ajustes de biblioteca.
+- Capturas reales de Flutter (no del prototipo): `design_previews/marea_app/` (catálogo oscuro y claro, ficha de serie), generadas con `test/marea_screenshots_test.dart`.
+
+### Sin cambiar, a propósito
+Bundle ID, App Group, nombres del llavero, carpetas de datos (`nzb_library`, cachés), `CFBundleName`, nombre del paquete Dart (`zanzibarr`), fuentes de subtítulos «Zanzibarr Sans/Serif/Mono» (los ajustes guardados del usuario las referencian) y el copyright MIT original. Cambiar cualquiera de ellos haría perder la biblioteca, el historial o las credenciales al actualizar.
+
+### Pendiente (fase 2, no implementado)
+- Inicio «Tu corriente de hoy» con tarjeta destacada de Seguir viendo y carriles (hoy la pestaña inicial sigue siendo la rejilla del catálogo).
+- Barra de navegación tipo dock con botón central del logotipo.
+- Ficha con fondo a sangre, selector de calidades en hoja inferior y controles del reproductor con el estilo E.
+- Animación de marea (240 ms con rebote) en transiciones.
+- Comprobación de marca «Marea» (OEPM/EUIPO/App Store): **no realizada**.

@@ -21,6 +21,7 @@ import 'settings/indexer_settings.dart';
 import 'settings/settings_screen.dart';
 import 'settings/ui_preferences.dart';
 import 'engine/native_engine_loader.dart';
+import 'theme/marea_theme.dart';
 
 const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
 const _startupBuildLabel = String.fromEnvironment('ZANZIBARR_BUILD_LABEL');
@@ -157,15 +158,13 @@ class ZanzibarrApp extends StatelessWidget {
   final Widget? home;
   final UiPreferencesController? uiPreferences;
 
-  static const _accent = Color(0xFFFF453A);
-
   @override
   Widget build(BuildContext context) {
     final controller = uiPreferences;
     return ListenableBuilder(
       listenable: controller ?? UiPreferencesController(UiPreferencesStore()),
       builder: (context, _) => MaterialApp(
-        title: 'Zanzibarr',
+        title: kAppName,
         debugShowCheckedModeBanner: false,
         localizationsDelegates: const [
           AppLocalizations.delegate,
@@ -178,168 +177,12 @@ class ZanzibarrApp extends StatelessWidget {
         ],
         locale: controller?.locale,
         themeMode: controller?.themeMode ?? ThemeMode.dark,
-        theme: _buildLightTheme(),
-        darkTheme: _buildDarkTheme(),
+        theme: MareaTheme.light(),
+        darkTheme: MareaTheme.dark(),
         home: home ?? HomeScreen(uiPreferences: controller),
       ),
     );
   }
-
-  ThemeData _buildDarkTheme() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: _accent,
-      brightness: Brightness.dark,
-      surface: const Color(0xFF141416),
-    );
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      colorScheme: scheme,
-      scaffoldBackgroundColor: const Color(0xFF09090B),
-      canvasColor: const Color(0xFF17171A),
-      dividerColor: Colors.white.withValues(alpha: 0.08),
-      appBarTheme: const AppBarTheme(
-        elevation: 0,
-        centerTitle: false,
-        backgroundColor: Colors.transparent,
-        foregroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-      ),
-      inputDecorationTheme: _inputTheme(
-        fill: Colors.white.withValues(alpha: 0.055),
-        border: Colors.white.withValues(alpha: 0.1),
-      ),
-      filledButtonTheme: _filledButtonTheme(
-        background: Colors.white,
-        foreground: Colors.black,
-      ),
-      snackBarTheme: _snackBarTheme(const Color(0xF228282C)),
-      tooltipTheme: _tooltipTheme(const Color(0xF22A2A2D), Colors.white),
-      focusColor: _accent.withValues(alpha: 0.24),
-      outlinedButtonTheme: _outlinedButtonTheme(),
-      textButtonTheme: _textButtonTheme(),
-      iconButtonTheme: _iconButtonTheme(),
-      segmentedButtonTheme: _segmentedButtonTheme(),
-    );
-  }
-
-  ThemeData _buildLightTheme() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: _accent,
-      brightness: Brightness.light,
-      surface: const Color(0xFFFFFFFF),
-    );
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.light,
-      colorScheme: scheme,
-      scaffoldBackgroundColor: const Color(0xFFF5F5F7),
-      canvasColor: Colors.white,
-      dividerColor: Colors.black.withValues(alpha: 0.08),
-      appBarTheme: const AppBarTheme(
-        elevation: 0,
-        centerTitle: false,
-        backgroundColor: Colors.transparent,
-        foregroundColor: Colors.black,
-        surfaceTintColor: Colors.transparent,
-      ),
-      inputDecorationTheme: _inputTheme(
-        fill: Colors.black.withValues(alpha: 0.045),
-        border: Colors.black.withValues(alpha: 0.14),
-      ),
-      filledButtonTheme: _filledButtonTheme(
-        background: Colors.black,
-        foreground: Colors.white,
-      ),
-      snackBarTheme: _snackBarTheme(const Color(0xF2323236)),
-      tooltipTheme: _tooltipTheme(const Color(0xF2323236), Colors.white),
-      focusColor: _accent.withValues(alpha: 0.18),
-      outlinedButtonTheme: _outlinedButtonTheme(),
-      textButtonTheme: _textButtonTheme(),
-      iconButtonTheme: _iconButtonTheme(),
-      segmentedButtonTheme: _segmentedButtonTheme(),
-    );
-  }
-
-  InputDecorationTheme _inputTheme({
-    required Color fill,
-    required Color border,
-  }) => InputDecorationTheme(
-    filled: true,
-    fillColor: fill,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: border),
-    ),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: border),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: _accent, width: 1.2),
-    ),
-  );
-
-  /// TV (D-pad) odak göstergesi: odaklanan kontrol accent çerçeve ve hafif
-  /// dolguyla belirginleşir. `null` dönen durumlar alt katman stiline düşer;
-  /// fare/dokunma davranışı değişmez.
-  static ButtonStyle _tvFocusStyle(ButtonStyle base) => base.copyWith(
-    overlayColor: WidgetStateProperty.resolveWith(
-      (states) => states.contains(WidgetState.focused)
-          ? _accent.withValues(alpha: 0.22)
-          : null,
-    ),
-    side: WidgetStateProperty.resolveWith(
-      (states) => states.contains(WidgetState.focused)
-          ? const BorderSide(color: _accent, width: 1.8)
-          : null,
-    ),
-  );
-
-  FilledButtonThemeData _filledButtonTheme({
-    required Color background,
-    required Color foreground,
-  }) => FilledButtonThemeData(
-    style: _tvFocusStyle(
-      FilledButton.styleFrom(
-        backgroundColor: background,
-        foregroundColor: foreground,
-        minimumSize: const Size(0, 44),
-        padding: const EdgeInsets.symmetric(horizontal: 18),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-      ),
-    ),
-  );
-
-  OutlinedButtonThemeData _outlinedButtonTheme() =>
-      OutlinedButtonThemeData(style: _tvFocusStyle(const ButtonStyle()));
-
-  TextButtonThemeData _textButtonTheme() =>
-      TextButtonThemeData(style: _tvFocusStyle(const ButtonStyle()));
-
-  IconButtonThemeData _iconButtonTheme() =>
-      IconButtonThemeData(style: _tvFocusStyle(const ButtonStyle()));
-
-  SegmentedButtonThemeData _segmentedButtonTheme() =>
-      SegmentedButtonThemeData(style: _tvFocusStyle(const ButtonStyle()));
-
-  SnackBarThemeData _snackBarTheme(Color background) => SnackBarThemeData(
-    behavior: SnackBarBehavior.floating,
-    backgroundColor: background,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-  );
-
-  TooltipThemeData _tooltipTheme(Color background, Color foreground) =>
-      TooltipThemeData(
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(7),
-        ),
-        textStyle: TextStyle(color: foreground, fontSize: 11),
-        waitDuration: const Duration(milliseconds: 450),
-      );
 }
 
 class _EngineStartupView extends StatelessWidget {
@@ -360,12 +203,8 @@ class _EngineStartupView extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     return Scaffold(
       body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0, -0.2),
-            radius: 1.1,
-            colors: [Color(0xFF17191D), Color(0xFF09090B)],
-          ),
+        decoration: BoxDecoration(
+          gradient: MareaTheme.backdrop(Brightness.dark),
         ),
         child: Center(
           child: Padding(
@@ -379,14 +218,17 @@ class _EngineStartupView extends StatelessWidget {
                     size: 34,
                     color: Colors.white54,
                   )
-                else
+                else ...[
+                  const MareaMark(size: 64),
+                  const SizedBox(height: 18),
                   const SizedBox.square(
                     dimension: 22,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white70,
+                      color: MareaColors.lagoon,
                     ),
                   ),
+                ],
                 const SizedBox(height: 16),
                 Text(
                   failed ? l10n.engineStartFailed : l10n.engineStarting,
@@ -426,7 +268,7 @@ class _EngineStartupView extends StatelessWidget {
                         maxLines: 6,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: Color(0xFFFF9F0A),
+                          color: MareaColors.coral,
                           fontSize: 11,
                           fontFamily: 'monospace',
                         ),
@@ -741,15 +583,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       body: DecoratedBox(
         decoration: BoxDecoration(
-          // Koyu modda logo zeminiyle aynı lacivert aile (logo: #0B0E17);
-          // açık modda aynı ailenin aydınlık karşılığı.
-          gradient: RadialGradient(
-            center: const Alignment(0, -0.35),
-            radius: 1.15,
-            colors: isDark
-                ? const [Color(0xFF161D33), Color(0xFF05070D)]
-                : const [Color(0xFFFFFFFF), Color(0xFFDDE3F2)],
-          ),
+          gradient: MareaTheme.backdrop(Theme.of(context).brightness),
         ),
         child: Stack(
           fit: StackFit.expand,
@@ -778,19 +612,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const _AppLogoMark(),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 18),
                       Text(
-                        'Zanzibarr',
+                        kAppName.toLowerCase(),
                         textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleMedium
+                        style: Theme.of(context).textTheme.headlineMedium
                             ?.copyWith(
                               color: foreground.withValues(
-                                alpha: isDark ? 0.9 : 0.75,
+                                alpha: isDark ? 0.95 : 0.85,
                               ),
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 5.2,
                             ),
                       ),
+                      const SizedBox(height: 8),
+                      const MareaWaveDivider(height: 14),
                       const SizedBox(height: 34),
                       if (PlayerLauncher.supportsFileSelection) ...[
                         _OpenMediaCard(
@@ -874,8 +708,14 @@ class _AppLogoMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: Container(
-      decoration: const BoxDecoration(
-        boxShadow: [
+      width: 92,
+      height: 92,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: MareaColors.abyss,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: MareaColors.line),
+        boxShadow: const [
           BoxShadow(
             color: Colors.black54,
             blurRadius: 32,
@@ -883,10 +723,7 @@ class _AppLogoMark extends StatelessWidget {
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: Image.asset('assets/zanzibarr-logo.png', width: 92, height: 92),
-      ),
+      child: const MareaMark(size: 64),
     ),
   );
 }

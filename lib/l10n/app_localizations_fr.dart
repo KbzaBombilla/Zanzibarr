@@ -9,7 +9,7 @@ class AppLocalizationsFr extends AppLocalizations {
   AppLocalizationsFr([String locale = 'fr']) : super(locale);
 
   @override
-  String get appTitle => 'Zanzibarr';
+  String get appTitle => 'Marea';
 
   @override
   String get settingsTitle => 'Paramètres';

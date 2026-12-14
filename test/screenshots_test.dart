@@ -21,6 +21,7 @@ import 'package:zanzibarr/settings/settings_screen.dart';
 import 'package:zanzibarr/settings/ui_preferences.dart';
 import 'package:zanzibarr/src/rust/api/health.dart';
 import 'package:zanzibarr/src/rust/api/search.dart';
+import 'package:zanzibarr/theme/marea_theme.dart';
 
 /// README için gerçek UI ekran görüntüleri üreten golden-test harness'ı.
 ///
@@ -30,89 +31,18 @@ import 'package:zanzibarr/src/rust/api/search.dart';
 /// logical).
 final _skipScreenshots = Platform.environment['GENERATE_SCREENSHOTS'] != '1';
 
-const _accent = Color(0xFFFF453A);
 const _fontFamily = 'AppScreenshotFont';
 
-/// ZanzibarrApp'in private tema builder'larının eşdeğeri; tek farkı tofu'yu
-/// önlemek için yüklenen gerçek font ailesi.
+/// ZanzibarrApp's Marea theme; the only difference is the real font family
+/// loaded to avoid tofu in goldens.
 ThemeData _screenshotTheme(Brightness brightness) {
-  final isDark = brightness == Brightness.dark;
-  final scheme = ColorScheme.fromSeed(
-    seedColor: _accent,
-    brightness: brightness,
-    surface: isDark ? const Color(0xFF141416) : const Color(0xFFFFFFFF),
-  );
-  final foreground = isDark ? Colors.white : Colors.black;
-  InputDecorationTheme inputTheme({
-    required Color fill,
-    required Color border,
-  }) => InputDecorationTheme(
-    filled: true,
-    fillColor: fill,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: border),
-    ),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: border),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: _accent, width: 1.2),
-    ),
-  );
-  return ThemeData(
-    useMaterial3: true,
-    brightness: brightness,
-    fontFamily: _fontFamily,
-    colorScheme: scheme,
-    scaffoldBackgroundColor: isDark
-        ? const Color(0xFF09090B)
-        : const Color(0xFFF5F5F7),
-    canvasColor: isDark ? const Color(0xFF17171A) : Colors.white,
-    dividerColor: foreground.withValues(alpha: 0.08),
-    appBarTheme: AppBarTheme(
-      elevation: 0,
-      centerTitle: false,
-      backgroundColor: Colors.transparent,
-      foregroundColor: foreground,
-      surfaceTintColor: Colors.transparent,
-    ),
-    inputDecorationTheme: inputTheme(
-      fill: foreground.withValues(alpha: isDark ? 0.055 : 0.045),
-      border: foreground.withValues(alpha: isDark ? 0.1 : 0.14),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        backgroundColor: foreground,
-        foregroundColor: isDark ? Colors.black : Colors.white,
-        minimumSize: const Size(0, 44),
-        padding: const EdgeInsets.symmetric(horizontal: 18),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-      ),
-    ),
-    snackBarTheme: SnackBarThemeData(
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: isDark
-          ? const Color(0xF228282C)
-          : const Color(0xF2323236),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    ),
-    tooltipTheme: TooltipThemeData(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xF22A2A2D) : const Color(0xF2323236),
-        borderRadius: BorderRadius.circular(7),
-      ),
-      textStyle: const TextStyle(color: Colors.white, fontSize: 11),
-      waitDuration: const Duration(milliseconds: 450),
-    ),
-  );
+  return brightness == Brightness.dark
+      ? MareaTheme.dark(fontFamily: _fontFamily)
+      : MareaTheme.light(fontFamily: _fontFamily);
 }
 
 Widget _screenshotApp(Widget home, ThemeMode themeMode) => MaterialApp(
-  title: 'Zanzibarr',
+  title: kAppName,
   debugShowCheckedModeBanner: false,
   localizationsDelegates: const [
     AppLocalizations.delegate,

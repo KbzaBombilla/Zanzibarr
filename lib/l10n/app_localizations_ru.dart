@@ -9,7 +9,7 @@ class AppLocalizationsRu extends AppLocalizations {
   AppLocalizationsRu([String locale = 'ru']) : super(locale);
 
   @override
-  String get appTitle => 'Zanzibarr';
+  String get appTitle => 'Marea';
 
   @override
   String get settingsTitle => 'Настройки';

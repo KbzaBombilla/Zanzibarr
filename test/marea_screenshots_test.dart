@@ -1,0 +1,194 @@
+// Real Flutter renders of the Marea design (proposal E) for review.
+//
+// Opt-in, writes PNGs to design_previews/marea_app/:
+//   $env:GENERATE_MAREA_SCREENSHOTS='1'
+//   flutter test --no-pub test/marea_screenshots_test.dart --update-goldens
+// Needs a real TTF to avoid tofu: MAREA_FONT_DIR (default C:/Windows/Fonts,
+// Segoe UI). Sample data only: synthetic NZB names, no network, no keys.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zanzibarr/l10n/app_localizations.dart';
+import 'package:zanzibarr/library/local_library.dart';
+import 'package:zanzibarr/library/local_library_screen.dart';
+import 'package:zanzibarr/metadata/metadata_service.dart';
+import 'package:zanzibarr/theme/marea_theme.dart';
+
+final _enabled = Platform.environment['GENERATE_MAREA_SCREENSHOTS'] == '1';
+const _font = 'MareaShotFont';
+
+ThemeData _theme(Brightness b) {
+  return b == Brightness.dark
+      ? MareaTheme.dark(fontFamily: _font)
+      : MareaTheme.light(fontFamily: _font);
+}
+
+Widget _app(Widget home, {ThemeMode mode = ThemeMode.dark}) => MaterialApp(
+  title: kAppName,
+  debugShowCheckedModeBanner: false,
+  localizationsDelegates: const [
+    AppLocalizations.delegate,
+    GlobalMaterialLocalizations.delegate,
+    GlobalWidgetsLocalizations.delegate,
+    GlobalCupertinoLocalizations.delegate,
+  ],
+  supportedLocales: AppLocalizations.supportedLocales,
+  locale: const Locale('es'),
+  themeMode: mode,
+  theme: _theme(Brightness.light),
+  darkTheme: _theme(Brightness.dark),
+  home: home,
+);
+
+File _materialIcons() {
+  var dir = File(Platform.resolvedExecutable).parent;
+  for (var i = 0; i < 8; i++) {
+    for (final prefix in ['artifacts/material_fonts', 'material_fonts']) {
+      final f = File('${dir.path}/$prefix/MaterialIcons-Regular.otf');
+      if (f.existsSync()) return f;
+    }
+    if (dir.parent.path == dir.path) break;
+    dir = dir.parent;
+  }
+  throw StateError('MaterialIcons-Regular.otf not found');
+}
+
+Future<ByteData> _bytes(File f) async =>
+    (await f.readAsBytes()).buffer.asByteData();
+
+void _sample(Directory library) {
+  void write(String name, String original) {
+    File('${library.path}/$name.nzb').writeAsStringSync('<nzb/>');
+    File(
+      '${library.path}/$name.manifest.json',
+    ).writeAsStringSync('{"files":[{"original_name":"$original","size":1}]}');
+  }
+
+  const movies = [
+    'Horizonte de sal (2024) 2160p.mkv',
+    'La ultima ola (2023) 1080p.mkv',
+    'Faro norte (2022) 1080p.mkv',
+    'Coral (2024) 2160p.mkv',
+    'Bajamar (2021) 1080p.mkv',
+    'Mareas vivas (2020) 720p.mkv',
+    'Laguna azul profunda (2019) 1080p.mkv',
+    'Resaca (2024) 1080p.mkv',
+    'Puerto viejo (2018) 1080p.mkv',
+  ];
+  for (var i = 0; i < movies.length; i++) {
+    write('m$i', movies[i]);
+  }
+  for (var e = 1; e <= 6; e++) {
+    write('s1e$e', 'Corrientes S01E0$e 1080p.mkv');
+  }
+  for (var e = 1; e <= 3; e++) {
+    write('s2e$e', 'Corrientes S02E0$e 1080p.mkv');
+  }
+}
+
+Future<void> _pumpLibrary(WidgetTester tester, Widget app) async {
+  await tester.runAsync(() async {
+    await tester.pumpWidget(app);
+    for (var i = 0; i < 40; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      await tester.pump();
+      if (find.byType(TabBar).evaluate().isNotEmpty) break;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+  });
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
+void main() {
+  late Directory root;
+
+  setUpAll(() async {
+    if (!_enabled) return;
+    final dir = Platform.environment['MAREA_FONT_DIR'] ?? 'C:/Windows/Fonts';
+    final loader = FontLoader(_font)
+      ..addFont(_bytes(File('$dir/segoeui.ttf')))
+      ..addFont(_bytes(File('$dir/segoeuib.ttf')));
+    await loader.load();
+    await (FontLoader(
+      'MaterialIcons',
+    )..addFont(_bytes(_materialIcons()))).load();
+  });
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync('marea_shots_');
+    _sample(Directory('${root.path}/nzb_library')..createSync());
+  });
+
+  tearDown(() async {
+    for (var i = 0; i < 20; i++) {
+      try {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+        return;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+  });
+
+  void phone(WidgetTester tester) {
+    // iPhone 17 Pro Max logical size at 2x.
+    tester.view.physicalSize = const Size(880, 1912);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+  }
+
+  for (final mode in [ThemeMode.dark, ThemeMode.light]) {
+    final name = mode == ThemeMode.dark ? 'dark' : 'light';
+    testWidgets('iphone catalog $name', (tester) async {
+      phone(tester);
+      await _pumpLibrary(
+        tester,
+        _app(
+          LocalLibraryScreen(
+            catalogHome: true,
+            store: LocalLibraryStore(directory: root),
+            metadata: MetadataService(persistCache: false),
+            onPlay: (_) async {},
+            onSettings: () async {},
+          ),
+          mode: mode,
+        ),
+      );
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          '../design_previews/marea_app/iphone-catalog-$name.png',
+        ),
+      );
+    }, skip: !_enabled);
+  }
+
+  testWidgets('iphone series detail', (tester) async {
+    phone(tester);
+    await _pumpLibrary(
+      tester,
+      _app(
+        LocalLibraryScreen(
+          catalogHome: true,
+          store: LocalLibraryStore(directory: root),
+          metadata: MetadataService(persistCache: false),
+          onPlay: (_) async {},
+        ),
+      ),
+    );
+    await tester.tap(find.byType(Tab).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Corrientes').first);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 400)),
+    );
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../design_previews/marea_app/iphone-series.png'),
+    );
+  }, skip: !_enabled);
+}

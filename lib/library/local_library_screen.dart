@@ -9,6 +9,7 @@ import '../l10n/app_localizations.dart';
 import '../metadata/metadata_service.dart';
 import '../player/player_launcher.dart';
 import '../player/playback_history.dart';
+import '../theme/marea_theme.dart';
 import 'local_library.dart';
 
 /// "NZB kitaplığım": kitaplık klasöründeki (ve Windows/Linux'ta eklenen
@@ -841,8 +842,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             leading: const Icon(Icons.folder_open_outlined),
             title: Text(_label('Carpeta sincronizada', 'Synced folder')),
             subtitle: Text(_label(
-              'Archivos > En mi iPhone > Zanzibarr > NZB. Incluye subcarpetas. No se eliminan archivos originales.',
-              'Files > On My iPhone > Zanzibarr > NZB. Includes subfolders. Source files are not deleted.')),
+              'Archivos > En mi iPhone > Marea > NZB. Incluye subcarpetas. No se eliminan archivos originales.',
+              'Files > On My iPhone > Marea > NZB. Includes subfolders. Source files are not deleted.')),
           ),
           ListTile(
             leading: const Icon(Icons.refresh_rounded),
@@ -873,10 +874,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       key: ValueKey(_movies.isEmpty && _series.isNotEmpty),
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.catalogHome
-              ? (_destination == 1 ? _label('Seguir viendo', 'Continue watching')
-                  : _destination == 2 ? _label('Mi lista', 'My list') : 'Zanzibarr')
-              : l10n.libraryCardTitle),
+          title: widget.catalogHome && _destination == 0
+              ? const MareaLockup()
+              : Text(widget.catalogHome
+                  ? (_destination == 1
+                      ? _label('Seguir viendo', 'Continue watching')
+                      : _label('Mi lista', 'My list'))
+                  : l10n.libraryCardTitle),
           actions: [
             if (!widget.catalogHome) ...[
             if (canImport && _canAddFolder)
@@ -1164,7 +1168,7 @@ class _PosterTile extends StatelessWidget {
       builder: (context, snapshot) {
         final data = snapshot.data;
         return InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: MareaShapes.drop,
           onTap: onTap,
           onLongPress: onLongPress,
           child: Column(
@@ -1173,7 +1177,7 @@ class _PosterTile extends StatelessWidget {
               AspectRatio(
                 aspectRatio: 2 / 3,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: MareaShapes.drop,
                   child: CatalogPoster(
                     path: data?.posterUrl(width: 342),
                     icon: icon,

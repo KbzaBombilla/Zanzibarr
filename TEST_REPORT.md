@@ -7,7 +7,7 @@ Entorno: Windows 11, Flutter 3.44.6 / Dart 3.12.2, Rust estable. `flutter pub ge
 | Comprobación | Versión inicial | Rama de auditoría |
 |---|---|---|
 | `flutter analyze lib test` | 15 avisos `info` | **Sin incidencias** |
-| `flutter test` | 382 pasan · 11 fallan | 398 pasan · 9 fallan en la ejecución completa (8 de entorno + 1 intermitente de Windows, ya estabilizado: 6/6 en verde por separado) |
+| `flutter test` | 382 pasan · 11 fallan | **399 pasan · 8 fallan** (solo los 8 de entorno), tras aplicar el diseño Marea |
 | `cargo test` (motor Rust, sin cambios) | — | 350 pasan · 0 fallan |
 | `cargo clippy` | — | **No ejecutado** |
 | Compilación iOS / IPA | — | **No ejecutada** (requiere macOS; workflow `iOS build (Fixed)`) |
@@ -30,6 +30,7 @@ Entorno: Windows 11, Flutter 3.44.6 / Dart 3.12.2, Rust estable. `flutter pub ge
 
 ## Archivos modificados respecto a `baseline/pre-audit-2026-12-14`
 
+Diseño Marea: nuevo `lib/theme/marea_theme.dart`; `lib/l10n/*` (`appTitle`), `ios/Runner/Info.plist`, `macos/Runner/Info.plist`, `android/app/src/main/AndroidManifest.xml` (nombre visible), iconos en `ios/…/AppIcon.appiconset`, `macos/…/AppIcon.appiconset`, `android/…/mipmap-*`; `test/screenshots_test.dart`, nuevo `test/marea_screenshots_test.dart`.
 Código: `lib/app_shell.dart`, `lib/main.dart`, `lib/library/local_library.dart`, `lib/library/local_library_screen.dart`, `lib/metadata/metadata_service.dart`, `lib/player/playback_history.dart`, `lib/player/player_screen.dart`, `lib/search/search_screen.dart`; nuevos `lib/storage/container_paths.dart`, `lib/storage/off_thread.dart`.
 Tests: `test/home_history_test.dart`, `test/local_library_screen_test.dart`; nuevos `test/container_paths_test.dart`, `test/large_library_isolate_test.dart`, `test/perf/library_scale_benchmark_test.dart`, `test/perf/snapshot_benchmark_test.dart`.
 Otros: `pubspec.lock` (crypto/xml marcados como dependencia directa, ya declarados en `pubspec.yaml`), documentación `*.md`, `design_previews/`.

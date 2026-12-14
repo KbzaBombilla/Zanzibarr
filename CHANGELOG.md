@@ -2,6 +2,13 @@
 
 ## [Sin publicar] — rama `audit/optimizacion-y-rediseno` (2026-12-14)
 
+### Diseño e identidad (propuesta E, nombre Marea)
+- Nuevo sistema de diseño `lib/theme/marea_theme.dart` (oscuro por defecto y claro) aplicado a toda la app vía `ThemeData`.
+- Carátulas con esquina «gota», logotipo vectorial en catálogo, arranque e inicio; divisor de onda.
+- Nombre visible «Marea» en iOS, macOS, Android y en la app; iconos regenerados. Identificadores y datos sin cambios.
+- Arnés de capturas (`test/screenshots_test.dart`) usa el tema Marea; nuevo `test/marea_screenshots_test.dart` (opcional).
+- Trabajo en segundo plano: corregido fallo silencioso con bibliotecas >2 000 títulos (`lib/storage/off_thread.dart`).
+
 ### Corregido
 - Rutas guardadas (historial, episodios vistos, favoritos, papelera, fotogramas) siguen funcionando cuando iOS mueve el contenedor de la app al actualizar (`lib/storage/container_paths.dart`).
 - Los «no encontrado» de TMDB vuelven a cachearse 1 día (regresión reciente que repetía consultas en cada apertura).

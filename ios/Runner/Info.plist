@@ -4,8 +4,6 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
-	<!-- media_kit, Rust'ın localhost HTTP Range server'ından (http://127.0.0.1)
-	     okur; ATS'nin yerel ağ istisnası olmadan iOS bunu engeller. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
@@ -73,7 +71,6 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<!-- Cast (TV'ye yansıtma): LAN cihaz keşfi için yerel ağ erişimi. -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Zanzibarr discovers Chromecast and AirPlay devices on your local network to cast video to your TV.</string>
 	<key>NSBonjourServices</key>
@@ -81,9 +78,6 @@
 		<string>_googlecast._tcp</string>
 		<string>_airplay._tcp</string>
 	</array>
-	<!-- .nzb'nin kendi UTI'si: file_selector_ios (UIDocumentPicker) uzantı
-	     yerine UTI ister; bunu bildirmek seçiciyi açar ve Dosyalar'dan
-	     "Zanzibarr'da aç" paylaşımını da etkinleştirir. -->
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
@@ -123,6 +117,8 @@
 		</dict>
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<key>UIFileSharingEnabled</key>
 	<true/>
 </dict>
 </plist>

@@ -646,6 +646,61 @@ class _HomeScreenState extends State<HomeScreen> {
     ).push(_fadeRoute(LocalLibraryScreen(onPlay: (path) => _openPath(path))));
   }
 
+  Future<void> _openMobileSettings() async {
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.folder_open_rounded),
+            title: Text(es ? 'Gestionar biblioteca NZB' : 'Manage NZB library'),
+            onTap: () => Navigator.pop(sheetContext, 'library'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.play_circle_outline),
+            title: Text(es ? 'Abrir un NZB' : 'Open an NZB'),
+            onTap: () => Navigator.pop(sheetContext, 'play'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.settings_rounded),
+            title: Text(es ? 'Proveedor y reproductor' : 'Provider and player'),
+            onTap: () => Navigator.pop(sheetContext, 'settings'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.travel_explore_rounded),
+            title: Text(AppLocalizations.of(context).searchIndexerCard),
+            onTap: () => Navigator.pop(sheetContext, 'indexer'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.movie_filter_outlined),
+            title: Text(AppLocalizations.of(context).catalogCardTitle),
+            onTap: () => Navigator.pop(sheetContext, 'catalog'),
+          ),
+        ]),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'library') {
+      await Navigator.of(context).push(_fadeRoute(LocalLibraryScreen(
+        onPlay: (path) => _openPath(path), managementOnly: true,
+      )));
+    } else if (choice == 'play') {
+      await _pickAndPlay(context);
+    } else if (choice == 'settings') {
+      await Navigator.of(context).push(_fadeRoute(
+        SettingsScreen(uiPreferences: widget.uiPreferences),
+      ));
+    } else if (choice == 'indexer') {
+      await _openIndexerSearch(context);
+    } else if (choice == 'catalog') {
+      await Navigator.of(context).push(_fadeRoute(
+        CatalogScreen(uiPreferences: widget.uiPreferences),
+      ));
+    }
+  }
+
   void _openSettings(BuildContext context) {
     Navigator.of(
       context,
@@ -655,6 +710,27 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS &&
+        PlayerLauncher.supportsFileSelection && _nativeTvOs.isEmpty) {
+      final es = Localizations.localeOf(context).languageCode == 'es';
+      return LocalLibraryScreen(
+        catalogHome: true,
+        onPlay: (path) => _openPath(path),
+        onSettings: _openMobileSettings,
+        historyContent: _history.isEmpty
+            ? Center(child: Text(es ? 'No tienes contenido empezado.' : 'Nothing in progress.'))
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  _ContinueWatchingSection(
+                    entries: _history,
+                    onOpen: (entry) => _openPath(entry.nzbPath, entryKey: entry.entryKey),
+                    onRemove: _removeHistoryEntry,
+                  ),
+                ],
+              ),
+      );
+    }
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final foreground = isDark ? Colors.white : Colors.black;
     return Scaffold(

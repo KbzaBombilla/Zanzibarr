@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
@@ -9,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../metadata/metadata_service.dart';
+import '../storage/off_thread.dart';
 import '../storage/container_paths.dart';
 
 /// Bir `.nzb` dosyasının "NZB kitaplığım" ekranındaki karşılığı.
@@ -342,7 +342,7 @@ class LocalLibraryStore {
     try {
       final text = await (await _cacheFile()).readAsString();
       final value = text.length > 256 * 1024
-          ? await Isolate.run(() => jsonDecode(text))
+          ? await jsonDecodeOffThread(text)
           : jsonDecode(text);
       if (value is Map<String, dynamic>) _readCache.addAll(value);
     } catch (_) {}
@@ -356,7 +356,7 @@ class LocalLibraryStore {
       );
       final snapshot = Map<String, dynamic>.of(_readCache);
       final text = snapshot.length > 2000
-          ? await Isolate.run(() => jsonEncode(snapshot))
+          ? await jsonEncodeOffThread(snapshot)
           : jsonEncode(snapshot);
       await temp.writeAsString(text, flush: true);
       await temp.rename(file.path);
@@ -613,7 +613,7 @@ class LocalLibraryStore {
       if (!await file.exists()) return const [];
       final text = await file.readAsString();
       final decoded = text.length > 256 * 1024
-          ? await Isolate.run(() => jsonDecode(text))
+          ? await jsonDecodeOffThread(text)
           : jsonDecode(text);
       if (decoded is! Map ||
           decoded['version'] != 1 ||
@@ -678,7 +678,7 @@ class LocalLibraryStore {
         ],
       };
       final text = items.length > 2000
-          ? await Isolate.run(() => jsonEncode(payload))
+          ? await jsonEncodeOffThread(payload)
           : jsonEncode(payload);
       final temp = File(
         '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
@@ -1070,7 +1070,7 @@ class LocalLibraryStore {
     }
     // Season packs can be several MB of XML: parse them off the UI isolate.
     final segments = text.length > 64 * 1024
-        ? await Isolate.run(() => nzbSegmentFingerprint(text))
+        ? await runOffThread(nzbSegmentFingerprint, text)
         : nzbSegmentFingerprint(text);
     return segments ?? 'raw:${await sha256.bind(file.openRead()).first}';
   }
@@ -1108,7 +1108,8 @@ class LocalLibraryStore {
   String? _technicalKey(LocalLibraryItem item, int? size) {
     final name = item.releaseName.trim();
     final lower = name.toLowerCase();
-    if (item.tmdbId == null && (item.title.trim().isEmpty || item.year == null)) {
+    if (item.tmdbId == null &&
+        (item.title.trim().isEmpty || item.year == null)) {
       return null;
     }
     if (!RegExp(

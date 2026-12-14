@@ -131,7 +131,8 @@ class _SearchScreenState extends State<SearchScreen> {
 
   /// TMDB + OMDb metadata katmanı: kart afişi, puanı ve ayrıntı sayfası.
   /// Anahtar girilmemişse hiç ağ isteği atmaz (kontrol servis içinde).
-  final MetadataService _metadataService = MetadataService();
+  // Shared: a private instance would overwrite the same disk cache file.
+  final MetadataService _metadataService = MetadataService.shared;
 
   /// Ayarlardan dönüldüğünde artar; kartlar metadata'yı yeniden çözer.
   int _metadataRefresh = 0;
@@ -287,7 +288,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _queryController.dispose();
     _queryFocusNode.dispose();
     _firstResultFocusNode.dispose();
-    _metadataService.dispose();
+    // The shared MetadataService is never disposed.
     super.dispose();
   }
 
@@ -932,10 +933,7 @@ class _SearchResultCardState extends State<_SearchResultCard> {
   Widget _leadingVisual(SearchItemDto item, Color foreground) {
     final url = _metadata?.posterUrl();
     if (url != null) {
-      return MetadataPoster(
-        url: url,
-        fallbackIcon: _mediaIcon(item.mediaKind),
-      );
+      return MetadataPoster(url: url, fallbackIcon: _mediaIcon(item.mediaKind));
     }
     return Icon(
       _mediaIcon(item.mediaKind),

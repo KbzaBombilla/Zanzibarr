@@ -2,11 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+
+import '../storage/off_thread.dart';
 
 /// TMDB + OMDb metadata ayarları.
 ///
@@ -188,8 +189,7 @@ class MediaMetadata {
     final genres = <String>[
       if (genresJson is List)
         for (final genre in genresJson)
-          if (genre is Map && genre['name'] is String)
-            genre['name'] as String,
+          if (genre is Map && genre['name'] is String) genre['name'] as String,
     ];
     final episodeRuntimes = json['episode_run_time'];
     final runtime =
@@ -203,8 +203,11 @@ class MediaMetadata {
       imdbId: external is Map && external['imdb_id'] is String
           ? external['imdb_id'] as String
           : null,
-      title: _nonEmpty(json['title']) ?? _nonEmpty(json['name']) ??
-          _nonEmpty(json['original_title']) ?? _nonEmpty(json['original_name']),
+      title:
+          _nonEmpty(json['title']) ??
+          _nonEmpty(json['name']) ??
+          _nonEmpty(json['original_title']) ??
+          _nonEmpty(json['original_name']),
       overview: _nonEmpty(json['overview']),
       posterPath: _preferredPoster(json, language),
       backdropPath: _nonEmpty(json['backdrop_path']),
@@ -257,12 +260,18 @@ class MediaMetadata {
       imdbVotes: _toInt(map['imdbVotes']),
       metascore: _toInt(map['metascore']),
       genres: genres is List
-          ? [for (final genre in genres) if (genre is String) genre]
+          ? [
+              for (final genre in genres)
+                if (genre is String) genre,
+            ]
           : const [],
       runtimeMinutes: _toInt(map['runtimeMinutes']),
       director: _nonEmpty(map['director']),
       cast: cast is List
-          ? [for (final name in cast) if (name is String) name]
+          ? [
+              for (final name in cast)
+                if (name is String) name,
+            ]
           : const [],
       mediaType: _nonEmpty(map['mediaType']) ?? 'movie',
     );
@@ -406,15 +415,21 @@ class MetadataService {
     final future = () async {
       try {
         final details = await _semaphore.run(
-          () => _getJson(_tmdbUri('$type/$tmdbId', {
-            'language': language,
-            'append_to_response': 'external_ids,images',
-            'include_image_language': '${language.split('-').first},null,en',
-          })),
+          () => _getJson(
+            _tmdbUri('$type/$tmdbId', {
+              'language': language,
+              'append_to_response': 'external_ids,images',
+              'include_image_language': '${language.split('-').first},null,en',
+            }),
+          ),
         );
         final data = details == null
             ? null
-            : MediaMetadata.fromTmdb(details, mediaType: type, language: language);
+            : MediaMetadata.fromTmdb(
+                details,
+                mediaType: type,
+                language: language,
+              );
         _remember(key, data);
         return data;
       } catch (error) {
@@ -508,10 +523,7 @@ class MetadataService {
   ///
   /// [year] verilirse ayrıştırılan yıl yerine o kullanılır (Rust tarafı
   /// sonucun yılını zaten biliyorsa).
-  static ({String title, int? year}) parseRelease(
-    String release, {
-    int? year,
-  }) {
+  static ({String title, int? year}) parseRelease(String release, {int? year}) {
     var text = release.trim();
     if (text.isEmpty) return (title: '', year: year);
     text = text.replaceAll(_extensionPattern, '');
@@ -575,7 +587,8 @@ class MetadataService {
         'query': title,
         'language': language,
         'include_adult': 'false',
-        if (year != null) (type == 'tv' ? 'first_air_date_year' : 'year'): '$year',
+        if (year != null)
+          (type == 'tv' ? 'first_air_date_year' : 'year'): '$year',
       }),
     );
     final results = search?['results'];
@@ -748,7 +761,7 @@ class MetadataService {
       // Large caches (tens of MB for big libraries) are decoded off the UI
       // isolate to avoid a frozen first frame.
       final decoded = text.length > 256 * 1024
-          ? await Isolate.run(() => jsonDecode(text))
+          ? await jsonDecodeOffThread(text)
           : jsonDecode(text);
       if (decoded is! Map) return;
       decoded.forEach((key, value) {
@@ -776,10 +789,12 @@ class MetadataService {
           if (!entry.value.isStale) entry.key: entry.value.toJson(),
       };
       final text = payload.length > 500
-          ? await Isolate.run(() => jsonEncode(payload))
+          ? await jsonEncodeOffThread(payload)
           : jsonEncode(payload);
       // Atomic replace: a crash mid-write must not destroy the whole cache.
-      final temp = File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+      final temp = File(
+        '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+      );
       await temp.writeAsString(text, flush: true);
       await temp.rename(file.path);
     } catch (_) {
@@ -855,7 +870,9 @@ class _CacheEntry {
   /// sonradan TMDB'ye eklenmiş olabilir.
   bool get isStale {
     final age = DateTime.now().difference(storedAt);
-    final ttl = data == null ? const Duration(days: 1) : const Duration(days: 30);
+    final ttl = data == null
+        ? const Duration(days: 1)
+        : const Duration(days: 30);
     return age > ttl;
   }
 
@@ -969,7 +986,13 @@ String? _preferredPoster(Map<String, dynamic> json, String language) {
     final path = _nonEmpty(poster['file_path']);
     if (path == null) continue;
     final lang = poster['iso_639_1'];
-    final priority = lang == preferred ? 0 : lang == null ? 1 : lang == 'en' ? 2 : 3;
+    final priority = lang == preferred
+        ? 0
+        : lang == null
+        ? 1
+        : lang == 'en'
+        ? 2
+        : 3;
     if (priority == 3) continue;
     final rating = _toDouble(poster['vote_average']) ?? 0.0;
     if (priority < bestPriority ||

@@ -1,0 +1,31 @@
+# CHANGELOG
+
+## [Sin publicar] — rama `audit/optimizacion-y-rediseno` (2026-12-14)
+
+### Corregido
+- Rutas guardadas (historial, episodios vistos, favoritos, papelera, fotogramas) siguen funcionando cuando iOS mueve el contenedor de la app al actualizar (`lib/storage/container_paths.dart`).
+- Los «no encontrado» de TMDB vuelven a cachearse 1 día (regresión reciente que repetía consultas en cada apertura).
+- Una sola instancia de `MetadataService` y `LocalLibraryStore`: evita que varias copias sobrescriban la caché de metadatos.
+- La recarga de la biblioteca ya no se pierde si llega mientras otra está en curso.
+- `favorites.json` dañado se conserva para recuperación en vez de sobrescribirse.
+- Al quitar un elemento de «Seguir viendo» se borra su fotograma.
+- Cerrar el reproductor espera como máximo 0,9 s a la captura del fotograma.
+- Tests de historial y biblioteca actualizados al nuevo diseño (fallaban en la versión inicial).
+- `flutter analyze`: de 15 avisos a 0.
+
+### Rendimiento
+- Instantánea persistente del catálogo: la biblioteca se muestra al instante y se actualiza en segundo plano.
+- Filtro/orden del catálogo memorizados y normalización de títulos cacheada.
+- Huella de NZB y JSON grandes procesados en isolates.
+- Caché de lectura podada; comprobación de NZB completos cacheada.
+- Caché de metadatos: hasta 60 000 entradas, escritura atómica en isolate.
+
+### Añadido
+- `backdropPath` en metadatos y jerarquía de imagen en «Seguir viendo»: fotograma → fondo oficial → carátula → marcador.
+- Benchmarks sintéticos opcionales (`test/perf/`, `ZANZIBARR_BENCH=1`).
+- Prototipo navegable con cinco propuestas de diseño, 15 pantallas cada una, comparador y capturas (`design_previews/`).
+- Seis propuestas de nombre y logotipo (`design_previews/branding/`).
+- Informes: AUDIT_REPORT, PERFORMANCE_REPORT, TEST_REPORT, DESIGN_PROPOSALS, ARCHITECTURE, INSTALLATION.
+
+### Sin cambios deliberados
+- Bundle ID, firma, almacenamiento seguro, workflow `ios-fixed-build.yml`, motor Rust.

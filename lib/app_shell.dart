@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -1101,28 +1102,39 @@ class _HistoryCardState extends State<_HistoryCard> {
   bool _focused = false;
   final _metadata = MetadataService();
   Future<MediaMetadata?>? _media;
+  Future<Uint8List?>? _thumbnail;
+  LocalLibraryItem? _libraryItem;
   String? _locale;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final lang = Localizations.localeOf(context).toLanguageTag();
     if (_locale != lang) { _locale = lang; _media = _resolve(lang); }
+    _thumbnail ??= PlaybackThumbnailStore.load(widget.entry.nzbPath, widget.entry.entryKey);
   }
   @override
   void didUpdateWidget(covariant _HistoryCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.entry.title != widget.entry.title || oldWidget.entry.nzbPath != widget.entry.nzbPath) {
+    if (oldWidget.entry != widget.entry) {
+      _thumbnail = PlaybackThumbnailStore.load(widget.entry.nzbPath, widget.entry.entryKey);
+    }
+    if (oldWidget.entry.title != widget.entry.title || oldWidget.entry.nzbPath != widget.entry.nzbPath || oldWidget.entry.entryKey != widget.entry.entryKey) {
+      _libraryItem = null;
       _media = _resolve(_locale ?? 'es-ES');
     }
   }
   Future<MediaMetadata?> _resolve(String language) async {
     try {
       final entry = widget.entry;
-      final info = parseLibraryRelease(entry.title);
-      final id = info.tmdbId;
+      final item = await LocalLibraryStore().itemAtPath(entry.nzbPath);
+      if (!mounted || widget.entry.nzbPath != entry.nzbPath || widget.entry.entryKey != entry.entryKey) return null;
+      _libraryItem = item;
+      final release = item?.releaseName ?? entry.title;
+      final info = parseLibraryRelease(release);
+      final id = item?.tmdbId ?? info.tmdbId;
       if (id != null) return await _metadata.lookupById(tmdbId: id,
         mediaType: info.season != null ? 'tv' : 'movie', language: language);
-      final title = info.season != null ? info.seriesTitle : MetadataService.parseRelease(entry.title).title;
+      final title = info.season != null ? info.seriesTitle : MetadataService.parseRelease(release).title;
       if (title == null || title.isEmpty || RegExp(r'^[a-fA-F0-9]{24,}$').hasMatch(title)) return null;
       return await _metadata.lookup(releaseTitle: title,
         mediaType: info.season != null ? 'tv' : 'movie', language: language);
@@ -1134,118 +1146,57 @@ class _HistoryCardState extends State<_HistoryCard> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final foreground = isDark ? Colors.white : Colors.black;
-    final accent = Theme.of(context).colorScheme.primary;
     final entry = widget.entry;
-    final remaining = Duration(
-      milliseconds: ((entry.durationSeconds - entry.positionSeconds) * 1000)
-          .round(),
-    );
-    return Material(
-      color: foreground.withValues(
-        alpha: _focused ? (isDark ? 0.09 : 0.07) : (isDark ? 0.045 : 0.035),
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: _focused ? accent : foreground.withValues(alpha: 0.07),
-          width: _focused ? 1.8 : 1,
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    final remaining = Duration(milliseconds: ((entry.durationSeconds - entry.positionSeconds) * 1000).round());
+    return FutureBuilder<MediaMetadata?>(future: _media, builder: (context, metadata) {
+      final item = _libraryItem;
+      final release = item?.releaseName ?? entry.title;
+      final info = parseLibraryRelease(release);
+      final fallback = (item?.title ?? (info.season != null ? info.seriesTitle : MetadataService.parseRelease(release).title) ?? '').trim();
+      final invalid = fallback.isEmpty || !fallback.contains(RegExp(r'\s')) && fallback.length > 22 ||
+          fallback.contains('://') || fallback.contains('/') || RegExp(r'^[a-fA-F0-9]{16,}$').hasMatch(fallback);
+      final title = metadata.data?.title ?? (invalid ? (es ? 'Contenido en progreso' : 'In progress') : fallback);
+      final episode = info.season != null ? ' · T${info.season} E${info.episode}' : '';
+      final poster = metadata.data?.posterUrl(width: 342);
+      return Material(
+        color: theme.colorScheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: _focused ? theme.colorScheme.primary : theme.dividerColor)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(onTap: widget.onOpen, onFocusChange: (value) => setState(() => _focused = value),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            AspectRatio(aspectRatio: 16 / 9, child: Stack(fit: StackFit.expand, children: [
+              FutureBuilder<Uint8List?>(future: _thumbnail, builder: (context, frame) {
+                Widget cover() => ColoredBox(color: theme.colorScheme.surfaceContainerHighest,
+                  child: Center(child: AspectRatio(aspectRatio: 2 / 3,
+                    child: CatalogPoster(path: poster, icon: Icons.movie_outlined))));
+                if (frame.data == null) return cover();
+                return Image.memory(frame.data!, fit: BoxFit.cover, gaplessPlayback: true,
+                  errorBuilder: (_, __, ___) => cover());
+              }),
+              const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter,
+                end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xB8000000)]))),
+              const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 52)),
+              Positioned(top: 6, right: 6, child: IconButton(tooltip: l10n.historyRemoveTooltip,
+                style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                onPressed: widget.onRemove, icon: const Icon(Icons.close_rounded))),
+              Positioned(left: 12, right: 12, bottom: 10, child: ClipRRect(borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(value: entry.progress, minHeight: 5, backgroundColor: Colors.white30))),
+            ])),
+            Padding(padding: const EdgeInsets.fromLTRB(14,12,14,14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('$title$episode', maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 5),
+              Text(entry.durationSeconds > 0 && remaining > Duration.zero
+                ? l10n.historyRemaining(formatPlayerDuration(remaining)) : formatPlayerDuration(entry.position),
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary)),
+            ])),
+          ]),
         ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: widget.onOpen,
-        hoverColor: foreground.withValues(alpha: 0.04),
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  FutureBuilder<MediaMetadata?>(future: _media, builder: (context, snapshot) =>
-                    SizedBox(width: 56, height: 84, child: ClipRRect(borderRadius: BorderRadius.circular(8),
-                      child: CatalogPoster(path: snapshot.data?.posterUrl(width: 342), icon: Icons.movie_outlined)))),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FutureBuilder<MediaMetadata?>(future: _media, builder: (context, snapshot) {
-                      final info = parseLibraryRelease(entry.title);
-                      final fallback = (info.season != null ? info.seriesTitle : MetadataService.parseRelease(entry.title).title) ?? '';
-                      final clean = fallback.isEmpty || RegExp(r'^[a-fA-F0-9]{24,}$').hasMatch(fallback) || fallback.contains('://') || fallback.contains('/')
-                          ? (Localizations.localeOf(context).languageCode == 'es' ? 'Contenido en progreso' : 'In progress') : fallback;
-                      final title = snapshot.data?.title ?? clean;
-                      return Text(
-                      info.season != null ? '$title · T${info.season} E${info.episode}' : title,
-                      // Sezon paketi bölüm adları uzundur; tek satır + kesme
-                      // bölüm numarasını yuttuğu için iki satıra izin verilir.
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: foreground.withValues(alpha: 0.9),
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ); }),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    entry.durationSeconds > 0
-                        ? '${formatPlayerDuration(entry.position)} / '
-                              '${formatPlayerDuration(Duration(milliseconds: (entry.durationSeconds * 1000).round()))}'
-                        : formatPlayerDuration(entry.position),
-                    style: TextStyle(
-                      color: foreground.withValues(alpha: 0.45),
-                      fontSize: 10.5,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  SizedBox(
-                    width: 26,
-                    height: 26,
-                    child: IconButton(
-                      tooltip: l10n.historyRemoveTooltip,
-                      padding: EdgeInsets.zero,
-                      iconSize: 15,
-                      icon: Icon(
-                        Icons.close_rounded,
-                        color: foreground.withValues(alpha: 0.4),
-                      ),
-                      onPressed: widget.onRemove,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 7),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: LinearProgressIndicator(
-                  value: entry.progress.clamp(0.0, 1.0),
-                  minHeight: 3,
-                  backgroundColor: foreground.withValues(alpha: 0.1),
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    Theme.of(context).colorScheme.primary,
-                  ),
-                ),
-              ),
-              if (entry.durationSeconds > 0 && remaining > Duration.zero) ...[
-                const SizedBox(height: 5),
-                Text(
-                  l10n.historyRemaining(formatPlayerDuration(remaining)),
-                  style: TextStyle(
-                    color: foreground.withValues(alpha: 0.38),
-                    fontSize: 10.5,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
+      );
+    });
   }
 }
 

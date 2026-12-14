@@ -1244,12 +1244,16 @@ class PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _captureResumeFrame({bool force = false}) async {
     if (_disposing || !_playbackReady || _casting || _scrubbing || _capturingResumeFrame ||
-        _position <= const Duration(seconds: 3)) return;
+        _position <= const Duration(seconds: 3)) {
+      return;
+    }
     if (_duration > Duration.zero && _position.inMilliseconds >= _duration.inMilliseconds * 0.97) return;
     final now = DateTime.now();
     final key = _resolvedEntryKey;
     if (!force && _lastResumeFrame != null && _lastResumeFrameKey == key &&
-        now.difference(_lastResumeFrame!) < const Duration(seconds: 30)) return;
+        now.difference(_lastResumeFrame!) < const Duration(seconds: 30)) {
+      return;
+    }
     _capturingResumeFrame = true;
     try {
       final image = await _player.screenshot(format: 'image/jpeg', includeLibassSubtitles: false)

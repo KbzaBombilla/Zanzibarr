@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
@@ -8,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../metadata/metadata_service.dart';
+import '../storage/container_paths.dart';
 
 /// Bir `.nzb` dosyasının "NZB kitaplığım" ekranındaki karşılığı.
 @immutable
@@ -264,22 +266,32 @@ class LibraryDuplicatePlan {
   final int protectedHistory;
   final List<_DuplicateChoice> _choices;
   int get exactCount => _choices.where((c) => c.exact).length;
-  int get probableCount => _choices.where((c) => !c.exact && !c.differentSize).length;
+  int get probableCount =>
+      _choices.where((c) => !c.exact && !c.differentSize).length;
   int get differentSizeCount => _choices.where((c) => c.differentSize).length;
   int get externalCount => _choices.where((c) => !c.copy.item.imported).length;
 }
 
 class LibraryCleanupResult {
-  const LibraryCleanupResult({required this.moved, required this.hidden,
-    required this.skipped});
+  const LibraryCleanupResult({
+    required this.moved,
+    required this.hidden,
+    required this.skipped,
+  });
   final int moved;
   final int hidden;
   final int skipped;
 }
 
 class _CleanupSnapshot {
-  const _CleanupSnapshot(this.item, this.reference, this.signature,
-      this.manifestKey, this.videoSize, this.technicalKey);
+  const _CleanupSnapshot(
+    this.item,
+    this.reference,
+    this.signature,
+    this.manifestKey,
+    this.videoSize,
+    this.technicalKey,
+  );
   final LocalLibraryItem item;
   final String reference;
   final String signature;
@@ -289,7 +301,12 @@ class _CleanupSnapshot {
 }
 
 class _DuplicateChoice {
-  const _DuplicateChoice(this.copy, this.keeper, {required this.exact, this.differentSize = false});
+  const _DuplicateChoice(
+    this.copy,
+    this.keeper, {
+    required this.exact,
+    this.differentSize = false,
+  });
   final _CleanupSnapshot copy;
   final _CleanupSnapshot keeper;
   final bool exact;
@@ -304,6 +321,10 @@ class _DuplicateChoice {
 class LocalLibraryStore {
   LocalLibraryStore({this.directory});
 
+  /// Process-wide store for the app (history cards, library screens). Its
+  /// read cache is loaded once instead of once per widget.
+  static final LocalLibraryStore shared = LocalLibraryStore();
+
   /// Testlerde geçici kök; null ise uygulama destek dizini.
   final Directory? directory;
 
@@ -314,10 +335,15 @@ class LocalLibraryStore {
   Future<void>? _cacheReady;
   bool _cacheDirty = false;
 
-  Future<File> _cacheFile() async => File('${(await libraryDirectory()).path}${Platform.pathSeparator}read_cache_v4.json');
+  Future<File> _cacheFile() async => File(
+    '${(await libraryDirectory()).path}${Platform.pathSeparator}read_cache_v4.json',
+  );
   Future<void> _ensureReadCache() => _cacheReady ??= () async {
     try {
-      final value = jsonDecode(await (await _cacheFile()).readAsString());
+      final text = await (await _cacheFile()).readAsString();
+      final value = text.length > 256 * 1024
+          ? await Isolate.run(() => jsonDecode(text))
+          : jsonDecode(text);
       if (value is Map<String, dynamic>) _readCache.addAll(value);
     } catch (_) {}
   }();
@@ -325,18 +351,27 @@ class LocalLibraryStore {
     if (!_cacheDirty) return;
     try {
       final file = await _cacheFile();
-      final temp = File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
-      await temp.writeAsString(jsonEncode(_readCache), flush: true);
+      final temp = File(
+        '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+      );
+      final snapshot = Map<String, dynamic>.of(_readCache);
+      final text = snapshot.length > 2000
+          ? await Isolate.run(() => jsonEncode(snapshot))
+          : jsonEncode(snapshot);
+      await temp.writeAsString(text, flush: true);
       await temp.rename(file.path);
       _cacheDirty = false;
     } catch (_) {}
   }
+
   Future<String> _stamp(File file) async {
     final st = await file.stat();
     if (st.type != FileSystemEntityType.file) return '-';
     return '${st.size}:${st.modified.microsecondsSinceEpoch}:${st.changed.microsecondsSinceEpoch}';
   }
-  Future<String> _pairStamp(File file) async => '${await _stamp(file)}|${await _stamp(_sidecarFor(file.path))}';
+
+  Future<String> _pairStamp(File file) async =>
+      '${await _stamp(file)}|${await _stamp(_sidecarFor(file.path))}';
   Future<Map<String, dynamic>> _cacheRecord(File file) async {
     await _ensureReadCache();
     final stamp = await _pairStamp(file);
@@ -347,6 +382,7 @@ class LocalLibraryStore {
     _cacheDirty = true;
     return record;
   }
+
   Future<String> _cachedFingerprint(File file) async {
     final record = await _cacheRecord(file);
     if (record['fingerprint'] is String) return record['fingerprint'] as String;
@@ -355,6 +391,7 @@ class LocalLibraryStore {
     _cacheDirty = true;
     return value;
   }
+
   Future<String> _cachedSignature(File file) async {
     final record = await _cacheRecord(file);
     if (record['signature'] is String) return record['signature'] as String;
@@ -363,15 +400,20 @@ class LocalLibraryStore {
     _cacheDirty = true;
     return value;
   }
+
   // Read a known library item directly; history never needs a complete scan.
   Future<LocalLibraryItem?> itemAtPath(String path) async {
     try {
+      path = await ContainerPaths.current.resolveExisting(path);
       final file = File(path);
-      if (!path.toLowerCase().endsWith('.nzb') || !await file.exists()) return null;
+      if (!path.toLowerCase().endsWith('.nzb') || !await file.exists()) {
+        return null;
+      }
       return await _itemFor(file, imported: false);
-    } catch (_) { return null; }
+    } catch (_) {
+      return null;
+    }
   }
-
 
   Future<Directory> libraryDirectory() async {
     final root = directory ?? await getApplicationSupportDirectory();
@@ -399,7 +441,11 @@ class LocalLibraryStore {
 
   Future<void> _saveFolders(List<String> folders) async {
     final file = await _foldersFileHandle();
-    await file.writeAsString(jsonEncode(folders), flush: true);
+    final temp = File(
+      '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
+    await temp.writeAsString(jsonEncode(folders), flush: true);
+    await temp.rename(file.path);
   }
 
   Future<void> addFolder(String path) async {
@@ -415,8 +461,10 @@ class LocalLibraryStore {
 
   /// Kitaplık klasörünü ve eklenen dış klasörleri tarar; başlığa göre sıralı.
   // Private iOS Documents inbox. Never delete or overwrite its source files.
-  bool get supportsSyncFolder => !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.iOS && directory == null;
+  bool get supportsSyncFolder =>
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.iOS &&
+      directory == null;
 
   Future<Directory> syncFolder() async {
     final root = await getApplicationDocumentsDirectory();
@@ -430,13 +478,25 @@ class LocalLibraryStore {
     try {
       final stat = await file.stat();
       if (DateTime.now().difference(stat.modified).inSeconds < 3) return false;
+      // A file whose size/dates did not change since it was last seen
+      // complete is still complete: avoid re-reading thousands of tails on
+      // every foreground poll of the synced folder.
+      final record = await _cacheRecord(file);
+      if (record['complete'] == true) return true;
       handle = await file.open();
       final size = await handle.length();
       if (size == 0) return false;
       await handle.setPosition(size > 4096 ? size - 4096 : 0);
       final tail = utf8.decode(await handle.read(4096), allowMalformed: true);
-      return RegExp(r'</(?:[a-zA-Z0-9_]+:)?nzb\s*>', caseSensitive: false)
-          .hasMatch(tail);
+      final complete = RegExp(
+        r'</(?:[a-zA-Z0-9_]+:)?nzb\s*>',
+        caseSensitive: false,
+      ).hasMatch(tail);
+      if (complete) {
+        record['complete'] = true;
+        _cacheDirty = true;
+      }
+      return complete;
     } catch (_) {
       return false;
     } finally {
@@ -454,7 +514,9 @@ class LocalLibraryStore {
       if (!path.endsWith('.nzb') && !path.endsWith('.manifest.json')) continue;
       if (path.endsWith('.nzb') && !await _completeNzb(entity)) continue;
       final stat = await entity.stat();
-      signatures.add('${entity.path}|${stat.size}|${stat.modified.microsecondsSinceEpoch}');
+      signatures.add(
+        '${entity.path}|${stat.size}|${stat.modified.microsecondsSinceEpoch}',
+      );
     }
     signatures.sort();
     return jsonEncode(signatures);
@@ -464,14 +526,38 @@ class LocalLibraryStore {
     final dir = await libraryDirectory();
     final file = File('${dir.path}${Platform.pathSeparator}favorites.json');
     if (!await file.exists()) return <String>{};
-    final value = jsonDecode(await file.readAsString());
-    return value is List ? value.whereType<String>().toSet() : <String>{};
+    Object? value;
+    try {
+      value = jsonDecode(await file.readAsString());
+    } catch (_) {
+      // Keep the unreadable file for manual recovery instead of silently
+      // overwriting it with an empty list on the next toggle.
+      try {
+        await file.copy(
+          '${file.path}.corrupt-${DateTime.now().millisecondsSinceEpoch}',
+        );
+      } catch (_) {}
+      return <String>{};
+    }
+    if (value is! List) return <String>{};
+    // Path-based keys (`favorite:movie:<path>`) follow an iOS container move.
+    final paths = ContainerPaths.current;
+    const prefix = 'favorite:movie:';
+    return {
+      for (final key in value.whereType<String>())
+        if (key.startsWith(prefix))
+          '$prefix${paths.rebase(key.substring(prefix.length)) ?? key.substring(prefix.length)}'
+        else
+          key,
+    };
   }
 
   Future<void> saveFavorites(Set<String> keys) async {
     final dir = await libraryDirectory();
     final file = File('${dir.path}${Platform.pathSeparator}favorites.json');
-    final temp = File('${file.path}.tmp');
+    final temp = File(
+      '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
     await temp.writeAsString(jsonEncode(keys.toList()), flush: true);
     await temp.rename(file.path);
   }
@@ -487,8 +573,15 @@ class LocalLibraryStore {
     ];
     if (supportsSyncFolder) {
       try {
-        items.addAll(await _scanDirectory(await syncFolder(),
-            imported: false, seen: seen, recursive: true, stableOnly: true));
+        items.addAll(
+          await _scanDirectory(
+            await syncFolder(),
+            imported: false,
+            seen: seen,
+            recursive: true,
+            stableOnly: true,
+          ),
+        );
       } catch (_) {
         // A temporary inbox failure must not hide the imported library.
       }
@@ -500,8 +593,101 @@ class LocalLibraryStore {
         await _scanDirectory(dir, imported: false, folder: folder, seen: seen),
       );
     }
+    _lastSeenPaths = seen;
     final hidden = await _hiddenCopies();
     return items.where((item) => !hidden.contains(item.nzbPath)).toList();
+  }
+
+  Set<String>? _lastSeenPaths;
+
+  static const _snapshotFile = 'catalog_snapshot_v1.json';
+
+  /// Last successfully scanned catalog, for an instant first frame. Returns
+  /// an empty list when there is none or it cannot be read. The caller must
+  /// still run [scan] to pick up changes.
+  Future<List<LocalLibraryItem>> loadSnapshot() async {
+    try {
+      final file = File(
+        '${(await libraryDirectory()).path}${Platform.pathSeparator}$_snapshotFile',
+      );
+      if (!await file.exists()) return const [];
+      final text = await file.readAsString();
+      final decoded = text.length > 256 * 1024
+          ? await Isolate.run(() => jsonDecode(text))
+          : jsonDecode(text);
+      if (decoded is! Map ||
+          decoded['version'] != 1 ||
+          decoded['items'] is! List) {
+        return const [];
+      }
+      final paths = ContainerPaths.current;
+      final items = <LocalLibraryItem>[];
+      for (final raw in decoded['items'] as List) {
+        if (raw is! Map ||
+            raw['nzbPath'] is! String ||
+            raw['releaseName'] is! String ||
+            raw['title'] is! String ||
+            raw['imported'] is! bool) {
+          continue;
+        }
+        final path = raw['nzbPath'] as String;
+        items.add(
+          LocalLibraryItem(
+            nzbPath: paths.rebase(path) ?? path,
+            releaseName: raw['releaseName'] as String,
+            title: raw['title'] as String,
+            year: raw['year'] is int ? raw['year'] as int : null,
+            imported: raw['imported'] as bool,
+            folder: raw['folder'] is String ? raw['folder'] as String : null,
+            tmdbId: raw['tmdbId'] is int ? raw['tmdbId'] as int : null,
+            season: raw['season'] is int ? raw['season'] as int : null,
+            episode: raw['episode'] is int ? raw['episode'] as int : null,
+            episodeTitle: raw['episodeTitle'] is String
+                ? raw['episodeTitle'] as String
+                : null,
+          ),
+        );
+      }
+      return items;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _saveSnapshot(List<LocalLibraryItem> items) async {
+    try {
+      final file = File(
+        '${(await libraryDirectory()).path}${Platform.pathSeparator}$_snapshotFile',
+      );
+      final payload = {
+        'version': 1,
+        'items': [
+          for (final i in items)
+            {
+              'nzbPath': i.nzbPath,
+              'releaseName': i.releaseName,
+              'title': i.title,
+              'year': i.year,
+              'imported': i.imported,
+              'folder': i.folder,
+              'tmdbId': i.tmdbId,
+              'season': i.season,
+              'episode': i.episode,
+              'episodeTitle': i.episodeTitle,
+            },
+        ],
+      };
+      final text = items.length > 2000
+          ? await Isolate.run(() => jsonEncode(payload))
+          : jsonEncode(payload);
+      final temp = File(
+        '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+      );
+      await temp.writeAsString(text, flush: true);
+      await temp.rename(file.path);
+    } catch (_) {
+      // The snapshot is an optimisation only.
+    }
   }
 
   Future<List<LocalLibraryItem>> scan() async {
@@ -509,8 +695,11 @@ class LocalLibraryStore {
     final unique = <LocalLibraryItem>[];
     final groups = <String, List<LocalLibraryItem>>{};
     // Imported paths take precedence to keep existing playback history valid.
-    items.sort((a, b) => a.imported == b.imported
-        ? a.nzbPath.compareTo(b.nzbPath) : (a.imported ? -1 : 1));
+    items.sort(
+      (a, b) => a.imported == b.imported
+          ? a.nzbPath.compareTo(b.nzbPath)
+          : (a.imported ? -1 : 1),
+    );
     for (final item in items) {
       final candidates = groups.putIfAbsent(item.releaseName, () => []);
       var duplicate = false;
@@ -521,15 +710,28 @@ class LocalLibraryStore {
             duplicate = true;
             break;
           }
-        } catch (_) { /* Preserve unreadable candidates. */ }
+        } catch (_) {
+          /* Preserve unreadable candidates. */
+        }
       }
       if (!duplicate) {
         candidates.add(item);
         unique.add(item);
       }
     }
-    unique.sort((a,b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    unique.sort(
+      (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+    );
+    // Forget cache records of files that no longer exist so the cache does
+    // not grow forever with renamed/removed NZBs.
+    final seen = _lastSeenPaths;
+    if (seen != null) {
+      final before = _readCache.length;
+      _readCache.removeWhere((path, _) => !seen.contains(path));
+      if (_readCache.length != before) _cacheDirty = true;
+    }
     await _flushReadCache();
+    await _saveSnapshot(unique);
     return unique;
   }
 
@@ -544,7 +746,9 @@ class LocalLibraryStore {
     final items = <LocalLibraryItem>[];
     List<FileSystemEntity> entries;
     try {
-      entries = await dir.list(recursive: recursive, followLinks: false).toList();
+      entries = await dir
+          .list(recursive: recursive, followLinks: false)
+          .toList();
     } catch (_) {
       return items;
     }
@@ -572,11 +776,18 @@ class LocalLibraryStore {
     final record = await _cacheRecord(nzb);
     final saved = record['item'];
     if (saved is Map) {
-      return LocalLibraryItem(nzbPath: nzb.path, imported: imported, folder: folder,
-        releaseName: saved['releaseName'] as String, title: saved['title'] as String,
-        year: saved['year'] as int?, tmdbId: saved['tmdbId'] as int?,
-        season: saved['season'] as int?, episode: saved['episode'] as int?,
-        episodeTitle: saved['episodeTitle'] as String?);
+      return LocalLibraryItem(
+        nzbPath: nzb.path,
+        imported: imported,
+        folder: folder,
+        releaseName: saved['releaseName'] as String,
+        title: saved['title'] as String,
+        year: saved['year'] as int?,
+        tmdbId: saved['tmdbId'] as int?,
+        season: saved['season'] as int?,
+        episode: saved['episode'] as int?,
+        episodeTitle: saved['episodeTitle'] as String?,
+      );
     }
     final fileName = nzb.path.split(RegExp(r'[\\/]')).last;
     final sidecar = _sidecarFor(nzb.path);
@@ -597,10 +808,15 @@ class LocalLibraryStore {
     );
     final info = parseLibraryRelease(resolved.releaseName);
     final isEpisode = info.season != null;
-    record['item'] = {'releaseName': resolved.releaseName,
+    record['item'] = {
+      'releaseName': resolved.releaseName,
       'title': isEpisode ? (info.seriesTitle ?? '') : resolved.title,
-      'year': resolved.year, 'tmdbId': info.tmdbId, 'season': info.season,
-      'episode': info.episode, 'episodeTitle': info.episodeTitle};
+      'year': resolved.year,
+      'tmdbId': info.tmdbId,
+      'season': info.season,
+      'episode': info.episode,
+      'episodeTitle': info.episodeTitle,
+    };
     _cacheDirty = true;
     return LocalLibraryItem(
       nzbPath: nzb.path,
@@ -639,9 +855,13 @@ class LocalLibraryStore {
   int lastSkippedDuplicates = 0;
 
   Future<List<File>> _importedNzbs(Directory dir) async {
-    final files = await dir.list(followLinks: false)
-        .where((entry) => entry is File && entry.path.toLowerCase().endsWith('.nzb'))
-        .cast<File>().toList();
+    final files = await dir
+        .list(followLinks: false)
+        .where(
+          (entry) => entry is File && entry.path.toLowerCase().endsWith('.nzb'),
+        )
+        .cast<File>()
+        .toList();
     files.sort((a, b) => a.path.compareTo(b.path));
     return files;
   }
@@ -686,7 +906,9 @@ class LocalLibraryStore {
   }
 
   Future<bool> _equivalent(File a, File b) async {
-    if (await _cachedFingerprint(a) != await _cachedFingerprint(b)) return false;
+    if (await _cachedFingerprint(a) != await _cachedFingerprint(b)) {
+      return false;
+    }
     final left = _sidecarFor(a.path);
     final right = _sidecarFor(b.path);
     final hasLeft = await left.exists();
@@ -700,15 +922,24 @@ class LocalLibraryStore {
       try {
         final key = await _cachedFingerprint(file);
         index.putIfAbsent(key, () => []).add(file);
-      } catch (_) { /* Preserve unreadable files. */ }
+      } catch (_) {
+        /* Preserve unreadable files. */
+      }
     }
+
     for (final file in await _importedNzbs(dir)) {
       await add(file);
     }
     if (supportsSyncFolder) {
-      await for (final entity in (await syncFolder()).list(recursive: true, followLinks: false)) {
-        if (entity is File && entity.path.toLowerCase().endsWith('.nzb') &&
-            await _completeNzb(entity)) await add(entity);
+      await for (final entity in (await syncFolder()).list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is File &&
+            entity.path.toLowerCase().endsWith('.nzb') &&
+            await _completeNzb(entity)) {
+          await add(entity);
+        }
       }
     }
     return index;
@@ -737,21 +968,28 @@ class LocalLibraryStore {
       for (final file in files) {
         final name = nameOf(file);
         if (!name.toLowerCase().endsWith('.nzb') || name.length <= 4) continue;
-        final staged = File('${temp.path}${Platform.pathSeparator}incoming.nzb');
+        final staged = File(
+          '${temp.path}${Platform.pathSeparator}incoming.nzb',
+        );
         await file.saveTo(staged.path);
         final reference = await _nzbFingerprint(staged);
         final candidates = index.putIfAbsent(reference, () => []);
         File? match;
-        final expectedManifest = '${name.substring(0, name.length - 4)}.manifest.json'.toLowerCase();
-        final manifests = files.where((entry) => nameOf(entry).toLowerCase() ==
-            expectedManifest).toList();
+        final expectedManifest =
+            '${name.substring(0, name.length - 4)}.manifest.json'.toLowerCase();
+        final manifests = files
+            .where((entry) => nameOf(entry).toLowerCase() == expectedManifest)
+            .toList();
         File? incomingSidecar;
         if (manifests.length == 1) {
-          incomingSidecar = File('${temp.path}${Platform.pathSeparator}incoming.manifest.json');
+          incomingSidecar = File(
+            '${temp.path}${Platform.pathSeparator}incoming.manifest.json',
+          );
           await manifests.single.saveTo(incomingSidecar.path);
         }
         final stemKey = name.substring(0, name.length - 4).toLowerCase();
-        if (manifests.length <= 1 && retired.contains(await _snapshotSignature(staged))) {
+        if (manifests.length <= 1 &&
+            retired.contains(await _snapshotSignature(staged))) {
           rejectedStems.add(stemKey);
           lastSkippedDuplicates++;
           if (incomingSidecar != null) await incomingSidecar.delete();
@@ -761,12 +999,18 @@ class LocalLibraryStore {
         for (final candidate in candidates) {
           // Same segment references are sufficient when neither copy has a
           // manifest; otherwise preserve edition metadata and avoid guessing.
-          if (manifests.isEmpty && await _sidecarFor(candidate.path).exists() &&
-              candidate.path.split(Platform.pathSeparator).last != name) continue;
+          if (manifests.isEmpty &&
+              await _sidecarFor(candidate.path).exists() &&
+              candidate.path.split(Platform.pathSeparator).last != name) {
+            continue;
+          }
           if (manifests.isNotEmpty) {
             final existing = _sidecarFor(candidate.path);
-            if (incomingSidecar == null || !await existing.exists() ||
-                !await _sameManifest(incomingSidecar, existing)) continue;
+            if (incomingSidecar == null ||
+                !await existing.exists() ||
+                !await _sameManifest(incomingSidecar, existing)) {
+              continue;
+            }
           }
           match = candidate;
           break;
@@ -781,8 +1025,11 @@ class LocalLibraryStore {
         }
         var target = File('${dir.path}${Platform.pathSeparator}$name');
         var suffix = 2;
-        while (await target.exists() || await _sidecarFor(target.path).exists()) {
-          target = File('${dir.path}${Platform.pathSeparator}$stem ($suffix).nzb');
+        while (await target.exists() ||
+            await _sidecarFor(target.path).exists()) {
+          target = File(
+            '${dir.path}${Platform.pathSeparator}$stem ($suffix).nzb',
+          );
           suffix++;
         }
         await staged.rename(target.path);
@@ -795,9 +1042,13 @@ class LocalLibraryStore {
         if (!name.toLowerCase().endsWith('.manifest.json')) continue;
         final stem = name.substring(0, name.length - '.manifest.json'.length);
         if (rejectedStems.contains(stem.toLowerCase())) continue;
-        final target = destinations[stem.toLowerCase()] ??
+        final target =
+            destinations[stem.toLowerCase()] ??
             File('${dir.path}${Platform.pathSeparator}$stem.nzb');
-        if (!await target.exists() || !target.path.startsWith('${dir.path}${Platform.pathSeparator}')) continue;
+        if (!await target.exists() ||
+            !target.path.startsWith('${dir.path}${Platform.pathSeparator}')) {
+          continue;
+        }
         final sidecar = _sidecarFor(target.path);
         if (!await sidecar.exists()) await file.saveTo(sidecar.path);
       }
@@ -811,47 +1062,25 @@ class LocalLibraryStore {
   // Compare complete segment references, not XML formatting, subjects or dates.
   // File boundaries, segment numbers, byte counts and message IDs are retained.
   Future<String> _nzbFingerprint(File file) async {
+    final String text;
     try {
-      final doc = XmlDocument.parse(await file.readAsString());
-      final root = doc.rootElement;
-      if (root.name.local != 'nzb') throw const FormatException('Not NZB');
-      final files = root.childElements.where((e) => e.name.local == 'file').toList();
-      if (files.isEmpty) throw const FormatException('No files');
-      final fileKeys = <String>[];
-      for (final element in files) {
-        final containers = element.childElements.where((e) => e.name.local == 'segments').toList();
-        if (containers.length != 1) throw const FormatException('Incomplete segments');
-        final parts = <int, List<Object>>{};
-        for (final part in containers.single.childElements) {
-          final number = int.tryParse(part.getAttribute('number') ?? '');
-          final bytes = int.tryParse(part.getAttribute('bytes') ?? '');
-          var message = part.innerText.trim();
-          if (message.startsWith('<') && message.endsWith('>')) {
-            message = message.substring(1, message.length - 1);
-          }
-          if (part.name.local != 'segment' || number == null || number <= 0 ||
-              bytes == null || bytes <= 0 || message.isEmpty || parts.containsKey(number)) {
-            throw const FormatException('Incomplete segments');
-          }
-          parts[number] = [number, bytes, message];
-        }
-        if (parts.isEmpty) throw const FormatException('No segments');
-        final numbers = parts.keys.toList()..sort();
-        fileKeys.add(jsonEncode([for (final number in numbers) parts[number]]));
-      }
-      fileKeys.sort();
-      return 'segments:${sha256.convert(utf8.encode(jsonEncode(fileKeys)))}';
+      text = await file.readAsString();
     } catch (_) {
-      // Unsupported or invalid XML: only an identical byte stream matches.
       return 'raw:${await sha256.bind(file.openRead()).first}';
     }
+    // Season packs can be several MB of XML: parse them off the UI isolate.
+    final segments = text.length > 64 * 1024
+        ? await Isolate.run(() => nzbSegmentFingerprint(text))
+        : nzbSegmentFingerprint(text);
+    return segments ?? 'raw:${await sha256.bind(file.openRead()).first}';
   }
 
   Future<String> _snapshotSignature(File file) async {
     final sidecar = _sidecarFor(file.path);
     final nzb = await sha256.bind(file.openRead()).first;
     final manifest = await sidecar.exists()
-        ? (await sha256.bind(sidecar.openRead()).first).toString() : '-';
+        ? (await sha256.bind(sidecar.openRead()).first).toString()
+        : '-';
     return '$nzb|$manifest';
   }
 
@@ -860,7 +1089,9 @@ class LocalLibraryStore {
     int? size;
     for (final entry in value['files'] as List) {
       if (entry is! Map) continue;
-      final raw = (entry['original_name'] ?? entry['publish_name'] ?? entry['path'])?.toString();
+      final raw =
+          (entry['original_name'] ?? entry['publish_name'] ?? entry['path'])
+              ?.toString();
       if (raw == null) continue;
       final name = raw.split(RegExp(r'[\\/]')).last.trim();
       if (name != releaseName) continue;
@@ -877,18 +1108,34 @@ class LocalLibraryStore {
   String? _technicalKey(LocalLibraryItem item, int? size) {
     final name = item.releaseName.trim();
     final lower = name.toLowerCase();
-    if (item.tmdbId == null && (item.title.trim().isEmpty || item.year == null)) return null;
-    if (!RegExp(r'\b(2160p|4k|uhd|1080[pi]|720p|480p|576p)\b').hasMatch(lower) ||
-        !RegExp(r'\b(hevc|avc|[xh][ ._-]?26[45]|av1|vp9)\b').hasMatch(lower) ||
-        !RegExp(r'\b(eac3|ac3|aac|dts|truehd|flac|opus|ddp)\b').hasMatch(lower) ||
-        !RegExp(r'\b\d+ch\b').hasMatch(lower) ||
-        !RegExp(r'\[(?:[a-z]{2,3})(?:\s*,\s*[a-z]{2,3})*\]').hasMatch(lower) ||
-        (size == null && !RegExp(r'\(\d+(?:[.,]\d+)?\s*(?:[gmk]b?|[gmk]ib)\)', caseSensitive: false).hasMatch(lower))) {
+    if (item.tmdbId == null && (item.title.trim().isEmpty || item.year == null)) {
       return null;
     }
-    final id = item.tmdbId?.toString() ?? '${item.title.toLowerCase()}|${item.year}';
-    return jsonEncode([item.isEpisode ? 'tv' : 'movie', id, item.season,
-      item.episode, lower.replaceAll(RegExp(r'\s+'), ' ')]);
+    if (!RegExp(
+          r'\b(2160p|4k|uhd|1080[pi]|720p|480p|576p)\b',
+        ).hasMatch(lower) ||
+        !RegExp(r'\b(hevc|avc|[xh][ ._-]?26[45]|av1|vp9)\b').hasMatch(lower) ||
+        !RegExp(
+          r'\b(eac3|ac3|aac|dts|truehd|flac|opus|ddp)\b',
+        ).hasMatch(lower) ||
+        !RegExp(r'\b\d+ch\b').hasMatch(lower) ||
+        !RegExp(r'\[(?:[a-z]{2,3})(?:\s*,\s*[a-z]{2,3})*\]').hasMatch(lower) ||
+        (size == null &&
+            !RegExp(
+              r'\(\d+(?:[.,]\d+)?\s*(?:[gmk]b?|[gmk]ib)\)',
+              caseSensitive: false,
+            ).hasMatch(lower))) {
+      return null;
+    }
+    final id =
+        item.tmdbId?.toString() ?? '${item.title.toLowerCase()}|${item.year}';
+    return jsonEncode([
+      item.isEpisode ? 'tv' : 'movie',
+      id,
+      item.season,
+      item.episode,
+      lower.replaceAll(RegExp(r'\s+'), ' '),
+    ]);
   }
 
   Future<_CleanupSnapshot> _cleanupSnapshot(LocalLibraryItem item) async {
@@ -901,37 +1148,58 @@ class LocalLibraryStore {
       manifestKey = 'raw:${sha256.convert(bytes)}';
       try {
         final decoded = jsonDecode(utf8.decode(bytes));
-        manifestKey = 'json:${sha256.convert(utf8.encode(jsonEncode(_canonicalJson(decoded))))}';
+        manifestKey =
+            'json:${sha256.convert(utf8.encode(jsonEncode(_canonicalJson(decoded))))}';
         size = _manifestVideoSize(decoded, item.releaseName);
-      } catch (_) { /* Unreadable metadata is not inferred. */ }
+      } catch (_) {
+        /* Unreadable metadata is not inferred. */
+      }
     }
-    return _CleanupSnapshot(item, await _nzbFingerprint(file),
-      await _snapshotSignature(file), manifestKey, size, _technicalKey(item, size));
+    return _CleanupSnapshot(
+      item,
+      await _nzbFingerprint(file),
+      await _snapshotSignature(file),
+      manifestKey,
+      size,
+      _technicalKey(item, size),
+    );
   }
 
   bool _exactCompatible(_CleanupSnapshot keeper, _CleanupSnapshot copy) {
     final a = keeper.item;
     final b = copy.item;
-    if (a.isEpisode != b.isEpisode || a.season != b.season || a.episode != b.episode ||
-        (a.tmdbId != null && b.tmdbId != null && a.tmdbId != b.tmdbId)) return false;
+    if (a.isEpisode != b.isEpisode ||
+        a.season != b.season ||
+        a.episode != b.episode ||
+        (a.tmdbId != null && b.tmdbId != null && a.tmdbId != b.tmdbId)) {
+      return false;
+    }
     if (keeper.manifestKey == copy.manifestKey) return true;
     // Keep richer metadata when only one copy has a manifest.
-    return keeper.manifestKey != null && copy.manifestKey == null &&
+    return keeper.manifestKey != null &&
+        copy.manifestKey == null &&
         a.releaseName == b.releaseName;
   }
 
-  Future<LibraryDuplicatePlan> analyzeDuplicates({Set<String> preferredPaths = const {}}) async {
+  Future<LibraryDuplicatePlan> analyzeDuplicates({
+    Set<String> preferredPaths = const {},
+  }) async {
     final items = await _scanAll();
     final snapshots = <_CleanupSnapshot>[];
     for (final item in items) {
-      try { snapshots.add(await _cleanupSnapshot(item)); }
-      catch (_) { /* A file that cannot be read is never a cleanup candidate. */ }
+      try {
+        snapshots.add(await _cleanupSnapshot(item));
+      } catch (_) {
+        /* A file that cannot be read is never a cleanup candidate. */
+      }
     }
     snapshots.sort((a, b) {
       final ah = preferredPaths.contains(a.item.nzbPath);
       final bh = preferredPaths.contains(b.item.nzbPath);
       if (ah != bh) return ah ? -1 : 1;
-      if ((a.manifestKey != null) != (b.manifestKey != null)) return a.manifestKey != null ? -1 : 1;
+      if ((a.manifestKey != null) != (b.manifestKey != null)) {
+        return a.manifestKey != null ? -1 : 1;
+      }
       if (a.item.imported != b.item.imported) return a.item.imported ? -1 : 1;
       return a.item.nzbPath.compareTo(b.item.nzbPath);
     });
@@ -943,7 +1211,10 @@ class LocalLibraryStore {
       final group = exactGroups.putIfAbsent(candidate.reference, () => []);
       _CleanupSnapshot? keeper;
       for (final other in group) {
-        if (_exactCompatible(other, candidate)) { keeper = other; break; }
+        if (_exactCompatible(other, candidate)) {
+          keeper = other;
+          break;
+        }
       }
       if (keeper != null && !preferredPaths.contains(candidate.item.nzbPath)) {
         choices.add(_DuplicateChoice(candidate, keeper, exact: true));
@@ -961,7 +1232,9 @@ class LocalLibraryStore {
     for (final group in technical.values) {
       if (group.length < 2) continue;
       // A rounded filename size must never bridge two distinct known byte sizes.
-      if (group.map((c) => c.videoSize).whereType<int>().toSet().length > 1) continue;
+      if (group.map((c) => c.videoSize).whereType<int>().toSet().length > 1) {
+        continue;
+      }
       final keeper = group.first;
       for (final candidate in group.skip(1)) {
         if (preferredPaths.contains(candidate.item.nzbPath)) {
@@ -974,15 +1247,23 @@ class LocalLibraryStore {
     final alreadySelected = choices.map((c) => c.copy.item.nzbPath).toSet();
     final sizeGroups = <String, List<_CleanupSnapshot>>{};
     for (final candidate in survivors) {
-      if (candidate.technicalKey == null || alreadySelected.contains(candidate.item.nzbPath)) continue;
+      if (candidate.technicalKey == null ||
+          alreadySelected.contains(candidate.item.nzbPath)) {
+        continue;
+      }
       final key = candidate.technicalKey!.replaceAll(
-        RegExp(r'\(\d+(?:[.,]\d+)?\s*(?:[gmk]b?|[gmk]ib)\)', caseSensitive: false), '');
+        RegExp(
+          r'\(\d+(?:[.,]\d+)?\s*(?:[gmk]b?|[gmk]ib)\)',
+          caseSensitive: false,
+        ),
+        '',
+      );
       sizeGroups.putIfAbsent(key, () => []).add(candidate);
     }
     for (final group in sizeGroups.values) {
       if (group.length < 2) continue;
       // Preserve the history-preferred ordering; only otherwise favor the larger known size.
-      group.sort((a,b) {
+      group.sort((a, b) {
         final ah = preferredPaths.contains(a.item.nzbPath);
         final bh = preferredPaths.contains(b.item.nzbPath);
         if (ah != bh) return ah ? -1 : 1;
@@ -990,32 +1271,66 @@ class LocalLibraryStore {
       });
       final keeper = group.first;
       for (final candidate in group.skip(1)) {
-        if (preferredPaths.contains(candidate.item.nzbPath)) { protectedHistory++; continue; }
+        if (preferredPaths.contains(candidate.item.nzbPath)) {
+          protectedHistory++;
+          continue;
+        }
         if (candidate.technicalKey == keeper.technicalKey &&
-            (candidate.videoSize == null || keeper.videoSize == null || candidate.videoSize == keeper.videoSize)) continue;
-        choices.add(_DuplicateChoice(candidate, keeper, exact: false, differentSize: true));
+            (candidate.videoSize == null ||
+                keeper.videoSize == null ||
+                candidate.videoSize == keeper.videoSize)) {
+          continue;
+        }
+        choices.add(
+          _DuplicateChoice(
+            candidate,
+            keeper,
+            exact: false,
+            differentSize: true,
+          ),
+        );
       }
     }
     return LibraryDuplicatePlan._(snapshots.length, protectedHistory, choices);
   }
 
   Future<Directory> _cleanupTrash() async {
-    final dir = Directory('${(await libraryDirectory()).path}${Platform.pathSeparator}cleanup_trash');
+    final dir = Directory(
+      '${(await libraryDirectory()).path}${Platform.pathSeparator}cleanup_trash',
+    );
     if (!await dir.exists()) await dir.create(recursive: true);
     return dir;
   }
 
-  Future<List<({Directory dir, Map<String, dynamic> data})>> _trashRecords() async {
+  Future<List<({Directory dir, Map<String, dynamic> data})>>
+  _trashRecords() async {
     final result = <({Directory dir, Map<String, dynamic> data})>[];
-    await for (final entity in (await _cleanupTrash()).list(followLinks: false)) {
+    await for (final entity in (await _cleanupTrash()).list(
+      followLinks: false,
+    )) {
       if (entity is! Directory) continue;
       try {
-        final data = jsonDecode(await File('${entity.path}${Platform.pathSeparator}record.json').readAsString());
-        if (data is Map<String, dynamic> && data['original'] is String &&
-            data['signature'] is String && data['imported'] is bool) {
+        final data = jsonDecode(
+          await File(
+            '${entity.path}${Platform.pathSeparator}record.json',
+          ).readAsString(),
+        );
+        if (data is Map<String, dynamic> &&
+            data['original'] is String &&
+            data['signature'] is String &&
+            data['imported'] is bool) {
+          // Records written before an iOS container move hold stale absolute
+          // paths; rebase them so restore/hide keep working after updates.
+          final paths = ContainerPaths.current;
+          for (final field in const ['original', 'keeper']) {
+            final value = data[field];
+            if (value is String) data[field] = paths.rebase(value) ?? value;
+          }
           result.add((dir: entity, data: data));
         }
-      } catch (_) { /* Never delete unknown trash records. */ }
+      } catch (_) {
+        /* Never delete unknown trash records. */
+      }
     }
     return result;
   }
@@ -1026,7 +1341,11 @@ class LocalLibraryStore {
     final hidden = <String>{};
     for (final record in await _trashRecords()) {
       final data = record.data;
-      if (data['imported'] != false || data['keeper'] is! String || data['keeperSignature'] is! String) continue;
+      if (data['imported'] != false ||
+          data['keeper'] is! String ||
+          data['keeperSignature'] is! String) {
+        continue;
+      }
       try {
         final original = File(data['original'] as String);
         final keeper = File(data['keeper'] as String);
@@ -1035,16 +1354,25 @@ class LocalLibraryStore {
             await _cachedSignature(keeper) == data['keeperSignature']) {
           hidden.add(original.path);
         }
-      } catch (_) { /* A missing/replaced source must not stay hidden. */ }
+      } catch (_) {
+        /* A missing/replaced source must not stay hidden. */
+      }
     }
     return hidden;
   }
 
-  Future<LibraryCleanupResult> applyDuplicateCleanup(LibraryDuplicatePlan plan,
-      {required bool exact, required bool probable, bool differentSize = false}) async {
+  Future<LibraryCleanupResult> applyDuplicateCleanup(
+    LibraryDuplicatePlan plan, {
+    required bool exact,
+    required bool probable,
+    bool differentSize = false,
+  }) async {
     final selected = <String, _DuplicateChoice>{
       for (final choice in plan._choices)
-        if (choice.exact ? exact : (choice.differentSize ? differentSize : probable)) choice.copy.item.nzbPath: choice,
+        if (choice.exact
+            ? exact
+            : (choice.differentSize ? differentSize : probable))
+          choice.copy.item.nzbPath: choice,
     };
     var moved = 0;
     var hidden = 0;
@@ -1055,30 +1383,43 @@ class LocalLibraryStore {
       final copy = choice.copy;
       var keeper = choice.keeper;
       final visited = <String>{copy.item.nzbPath};
-      while (selected.containsKey(keeper.item.nzbPath) && visited.add(keeper.item.nzbPath)) {
+      while (selected.containsKey(keeper.item.nzbPath) &&
+          visited.add(keeper.item.nzbPath)) {
         keeper = selected[keeper.item.nzbPath]!.keeper;
       }
-      if (visited.contains(keeper.item.nzbPath)) { skipped++; continue; }
+      if (visited.contains(keeper.item.nzbPath)) {
+        skipped++;
+        continue;
+      }
       final source = File(copy.item.nzbPath);
       final sidecar = _sidecarFor(source.path);
       Directory? entry;
       var recordWritten = false;
       try {
         if (await _snapshotSignature(source) != copy.signature ||
-            await _snapshotSignature(File(keeper.item.nzbPath)) != keeper.signature) {
-          skipped++; continue;
+            await _snapshotSignature(File(keeper.item.nzbPath)) !=
+                keeper.signature) {
+          skipped++;
+          continue;
         }
         if (copy.item.imported && source.parent.path != library.path) {
-          skipped++; continue;
+          skipped++;
+          continue;
         }
         entry = await trash.createTemp('copy-');
         final path = entry.path;
-        await File('$path${Platform.pathSeparator}record.json').writeAsString(jsonEncode({
-          'original': source.path, 'keeper': keeper.item.nzbPath,
-          'signature': copy.signature, 'keeperSignature': keeper.signature,
-          'imported': copy.item.imported, 'createdAt': DateTime.now().toIso8601String(),
-          'exact': choice.exact,
-        }), flush: true);
+        await File('$path${Platform.pathSeparator}record.json').writeAsString(
+          jsonEncode({
+            'original': source.path,
+            'keeper': keeper.item.nzbPath,
+            'signature': copy.signature,
+            'keeperSignature': keeper.signature,
+            'imported': copy.item.imported,
+            'createdAt': DateTime.now().toIso8601String(),
+            'exact': choice.exact,
+          }),
+          flush: true,
+        );
         recordWritten = true;
         if (!copy.item.imported) {
           // Never modify an external/synchronized original. Only hide it.
@@ -1086,7 +1427,9 @@ class LocalLibraryStore {
           continue;
         }
         if (await sidecar.exists()) {
-          await sidecar.rename('$path${Platform.pathSeparator}content.manifest.json');
+          await sidecar.rename(
+            '$path${Platform.pathSeparator}content.manifest.json',
+          );
         }
         await source.rename('$path${Platform.pathSeparator}content.nzb');
         moved++;
@@ -1094,16 +1437,26 @@ class LocalLibraryStore {
         skipped++;
         // Preserve the record and any already moved files for recovery.
         if (entry != null && !recordWritten) {
-          try { await entry.delete(recursive: true); } catch (_) {}
+          try {
+            await entry.delete(recursive: true);
+          } catch (_) {}
         } else if (entry != null && recordWritten && copy.item.imported) {
           try {
-            final saved = File('${entry.path}${Platform.pathSeparator}content.manifest.json');
-            final savedNzb = File('${entry.path}${Platform.pathSeparator}content.nzb');
+            final saved = File(
+              '${entry.path}${Platform.pathSeparator}content.manifest.json',
+            );
+            final savedNzb = File(
+              '${entry.path}${Platform.pathSeparator}content.nzb',
+            );
             if (!await savedNzb.exists() && await source.exists()) {
-              if (await saved.exists() && !await sidecar.exists()) await saved.rename(sidecar.path);
+              if (await saved.exists() && !await sidecar.exists()) {
+                await saved.rename(sidecar.path);
+              }
               if (!await saved.exists()) await entry.delete(recursive: true);
             }
-          } catch (_) { /* Leave recoverable files in trash. */ }
+          } catch (_) {
+            /* Leave recoverable files in trash. */
+          }
         }
       }
     }
@@ -1123,18 +1476,35 @@ class LocalLibraryStore {
           continue;
         }
         final original = File(data['original'] as String);
-        if (original.parent.path != library.path || !original.path.toLowerCase().endsWith('.nzb')) continue;
+        if (original.parent.path != library.path ||
+            !original.path.toLowerCase().endsWith('.nzb')) {
+          continue;
+        }
         final sidecar = _sidecarFor(original.path);
-        final nzb = File('${record.dir.path}${Platform.pathSeparator}content.nzb');
-        final manifest = File('${record.dir.path}${Platform.pathSeparator}content.manifest.json');
-        if (await nzb.exists() && await FileSystemEntity.type(original.path, followLinks: false) != FileSystemEntityType.notFound) continue;
-        if (await manifest.exists() && await FileSystemEntity.type(sidecar.path, followLinks: false) != FileSystemEntityType.notFound) continue;
+        final nzb = File(
+          '${record.dir.path}${Platform.pathSeparator}content.nzb',
+        );
+        final manifest = File(
+          '${record.dir.path}${Platform.pathSeparator}content.manifest.json',
+        );
+        if (await nzb.exists() &&
+            await FileSystemEntity.type(original.path, followLinks: false) !=
+                FileSystemEntityType.notFound) {
+          continue;
+        }
+        if (await manifest.exists() &&
+            await FileSystemEntity.type(sidecar.path, followLinks: false) !=
+                FileSystemEntityType.notFound) {
+          continue;
+        }
         if (!await nzb.exists() && !await original.exists()) continue;
         if (await manifest.exists()) await manifest.rename(sidecar.path);
         if (await nzb.exists()) await nzb.rename(original.path);
         await record.dir.delete(recursive: true);
         restored++;
-      } catch (_) { /* Keep unresolved conflicts recoverable. */ }
+      } catch (_) {
+        /* Keep unresolved conflicts recoverable. */
+      }
     }
     return restored;
   }
@@ -1143,7 +1513,11 @@ class LocalLibraryStore {
   Future<int> cleanDuplicates({bool preview = true}) async {
     final plan = await analyzeDuplicates();
     if (preview) return plan.exactCount;
-    final result = await applyDuplicateCleanup(plan, exact: true, probable: false);
+    final result = await applyDuplicateCleanup(
+      plan,
+      exact: true,
+      probable: false,
+    );
     return result.moved + result.hidden;
   }
 
@@ -1155,5 +1529,56 @@ class LocalLibraryStore {
     final sidecar = _sidecarFor(item.nzbPath);
     if (await nzb.exists()) await nzb.delete();
     if (await sidecar.exists()) await sidecar.delete();
+  }
+}
+
+/// Segment-level identity of an NZB: file boundaries, segment numbers, byte
+/// counts and message IDs, independent of XML formatting, subjects or dates.
+/// Returns null when [xml] is not a complete NZB (callers then fall back to
+/// a raw byte hash). Pure and isolate-safe.
+String? nzbSegmentFingerprint(String xml) {
+  try {
+    final doc = XmlDocument.parse(xml);
+    final root = doc.rootElement;
+    if (root.name.local != 'nzb') throw const FormatException('Not NZB');
+    final files = root.childElements
+        .where((e) => e.name.local == 'file')
+        .toList();
+    if (files.isEmpty) throw const FormatException('No files');
+    final fileKeys = <String>[];
+    for (final element in files) {
+      final containers = element.childElements
+          .where((e) => e.name.local == 'segments')
+          .toList();
+      if (containers.length != 1) {
+        throw const FormatException('Incomplete segments');
+      }
+      final parts = <int, List<Object>>{};
+      for (final part in containers.single.childElements) {
+        final number = int.tryParse(part.getAttribute('number') ?? '');
+        final bytes = int.tryParse(part.getAttribute('bytes') ?? '');
+        var message = part.innerText.trim();
+        if (message.startsWith('<') && message.endsWith('>')) {
+          message = message.substring(1, message.length - 1);
+        }
+        if (part.name.local != 'segment' ||
+            number == null ||
+            number <= 0 ||
+            bytes == null ||
+            bytes <= 0 ||
+            message.isEmpty ||
+            parts.containsKey(number)) {
+          throw const FormatException('Incomplete segments');
+        }
+        parts[number] = [number, bytes, message];
+      }
+      if (parts.isEmpty) throw const FormatException('No segments');
+      final numbers = parts.keys.toList()..sort();
+      fileKeys.add(jsonEncode([for (final number in numbers) parts[number]]));
+    }
+    fileKeys.sort();
+    return 'segments:${sha256.convert(utf8.encode(jsonEncode(fileKeys)))}';
+  } catch (_) {
+    return null;
   }
 }

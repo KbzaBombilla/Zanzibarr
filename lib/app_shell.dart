@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -522,6 +521,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _removeHistoryEntry(PlaybackHistoryEntry entry) async {
     try {
       await _historyStore.remove(entry.nzbPath, entryKey: entry.entryKey);
+      // The resume frame is private data tied to this entry; drop it too.
+      unawaited(PlaybackThumbnailStore.delete(entry.nzbPath, entry.entryKey));
     } catch (_) {
       // Silme başarısızsa liste eski hâliyle kalır.
       return;
@@ -1100,7 +1101,9 @@ class _HistoryCard extends StatefulWidget {
 
 class _HistoryCardState extends State<_HistoryCard> {
   bool _focused = false;
-  final _metadata = MetadataService();
+  // Shared instances: one card per history entry must not each load the
+  // whole metadata/library caches nor race on writing the same cache file.
+  MetadataService get _metadata => MetadataService.shared;
   Future<MediaMetadata?>? _media;
   Future<Uint8List?>? _thumbnail;
   LocalLibraryItem? _libraryItem;
@@ -1126,14 +1129,16 @@ class _HistoryCardState extends State<_HistoryCard> {
   Future<MediaMetadata?> _resolve(String language) async {
     try {
       final entry = widget.entry;
-      final item = await LocalLibraryStore().itemAtPath(entry.nzbPath);
+      final item = await LocalLibraryStore.shared.itemAtPath(entry.nzbPath);
       if (!mounted || widget.entry.nzbPath != entry.nzbPath || widget.entry.entryKey != entry.entryKey) return null;
       _libraryItem = item;
       final release = item?.releaseName ?? entry.title;
       final info = parseLibraryRelease(release);
       final id = item?.tmdbId ?? info.tmdbId;
-      if (id != null) return await _metadata.lookupById(tmdbId: id,
+      if (id != null) {
+        return await _metadata.lookupById(tmdbId: id,
         mediaType: info.season != null ? 'tv' : 'movie', language: language);
+      }
       final title = info.season != null ? info.seriesTitle : MetadataService.parseRelease(release).title;
       if (title == null || title.isEmpty || RegExp(r'^[a-fA-F0-9]{24,}$').hasMatch(title)) return null;
       return await _metadata.lookup(releaseTitle: title,
@@ -1141,7 +1146,7 @@ class _HistoryCardState extends State<_HistoryCard> {
     } catch (_) { return null; }
   }
   @override
-  void dispose() { _metadata.dispose(); super.dispose(); }
+
 
 
   @override
@@ -1160,7 +1165,8 @@ class _HistoryCardState extends State<_HistoryCard> {
           fallback.contains('://') || fallback.contains('/') || RegExp(r'^[a-fA-F0-9]{16,}$').hasMatch(fallback);
       final title = metadata.data?.title ?? (invalid ? (es ? 'Contenido en progreso' : 'In progress') : fallback);
       final episode = info.season != null ? ' · T${info.season} E${info.episode}' : '';
-      final poster = metadata.data?.posterUrl(width: 342);
+      final posterPath = metadata.data?.posterUrl(width: 342);
+      final backdrop = metadata.data?.backdropUrl(width: 780);
       return Material(
         color: theme.colorScheme.surfaceContainerLow,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: _focused ? theme.colorScheme.primary : theme.dividerColor)),
@@ -1169,12 +1175,18 @@ class _HistoryCardState extends State<_HistoryCard> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             AspectRatio(aspectRatio: 16 / 9, child: Stack(fit: StackFit.expand, children: [
               FutureBuilder<Uint8List?>(future: _thumbnail, builder: (context, frame) {
-                Widget cover() => ColoredBox(color: theme.colorScheme.surfaceContainerHighest,
+                Widget poster() => ColoredBox(color: theme.colorScheme.surfaceContainerHighest,
                   child: Center(child: AspectRatio(aspectRatio: 2 / 3,
-                    child: CatalogPoster(path: poster, icon: Icons.movie_outlined))));
+                    child: CatalogPoster(path: posterPath, icon: Icons.movie_outlined))));
+                // Image hierarchy: captured frame → official backdrop →
+                // official poster → designed placeholder (CatalogPoster).
+                Widget cover() => backdrop != null
+                    ? Image.network(backdrop, fit: BoxFit.cover, gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => poster())
+                    : poster();
                 if (frame.data == null) return cover();
                 return Image.memory(frame.data!, fit: BoxFit.cover, gaplessPlayback: true,
-                  errorBuilder: (_, __, ___) => cover());
+                  errorBuilder: (_, _, _) => cover());
               }),
               const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter,
                 end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xB8000000)]))),

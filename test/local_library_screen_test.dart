@@ -17,6 +17,11 @@ void _write(Directory dir, String name, String original) {
 
 void main() {
   testWidgets('separa películas y series y abre los capítulos', (tester) async {
+    // Tall phone-like surface: the redesigned detail header pushes the
+    // episode list below the fold of the default 800x600 test view.
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     final root = Directory.systemTemp.createTempSync('zanzibarr_screen_');
     addTearDown(() => root.deleteSync(recursive: true));
     final library = Directory('${root.path}/nzb_library')..createSync();
@@ -57,7 +62,7 @@ void main() {
 
     await tester.tap(find.text('TMDB 263346'));
     await tester.pumpAndSettle();
-    expect(find.text('1. sezon'), findsOneWidget);
+    expect(find.text('1. sezon'), findsWidgets);
     final first = tester.getTopLeft(find.text('Piloto'));
     final second = tester.getTopLeft(find.text('El billete'));
     expect(first.dy, lessThan(second.dy));

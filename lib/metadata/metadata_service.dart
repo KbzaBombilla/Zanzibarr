@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -81,6 +82,7 @@ class MediaMetadata {
     this.title,
     this.overview,
     this.posterPath,
+    this.backdropPath,
     this.year,
     this.tmdbRating,
     this.tmdbVotes,
@@ -117,6 +119,18 @@ class MediaMetadata {
   /// "movie" | "tv".
   final String mediaType;
 
+  /// Official TMDB backdrop (16:9) used by "Continue watching" and detail
+  /// screens when no captured frame exists. Null for OMDb-only data and for
+  /// cache entries written by earlier builds.
+  final String? backdropPath;
+
+  String? backdropUrl({int width = 780}) {
+    final path = backdropPath;
+    if (path == null || path.isEmpty) return null;
+    if (path.startsWith('https://')) return path;
+    return 'https://image.tmdb.org/t/p/w$width$path';
+  }
+
   /// Poster adresi; TMDB yolu seçilen genişlikte mutlak adrese çevrilir.
   String? posterUrl({int width = 92}) {
     final path = posterPath;
@@ -148,6 +162,7 @@ class MediaMetadata {
       title: title ?? this.title,
       overview: overview ?? this.overview,
       posterPath: posterPath ?? this.posterPath,
+      backdropPath: backdropPath,
       year: year ?? this.year,
       tmdbRating: tmdbRating ?? this.tmdbRating,
       tmdbVotes: tmdbVotes,
@@ -192,6 +207,7 @@ class MediaMetadata {
           _nonEmpty(json['original_title']) ?? _nonEmpty(json['original_name']),
       overview: _nonEmpty(json['overview']),
       posterPath: _preferredPoster(json, language),
+      backdropPath: _nonEmpty(json['backdrop_path']),
       year: _yearOf(json['release_date'] ?? json['first_air_date']),
       // Oy yoksa TMDB 0 döner; puan olarak gösterilmez.
       tmdbRating: rating == null || rating <= 0 ? null : rating,
@@ -208,6 +224,7 @@ class MediaMetadata {
     'title': title,
     'overview': overview,
     'posterPath': posterPath,
+    'backdropPath': backdropPath,
     'year': year,
     'tmdbRating': tmdbRating,
     'tmdbVotes': tmdbVotes,
@@ -232,6 +249,7 @@ class MediaMetadata {
       title: _nonEmpty(map['title']),
       overview: _nonEmpty(map['overview']),
       posterPath: _nonEmpty(map['posterPath']),
+      backdropPath: _nonEmpty(map['backdropPath']),
       year: _toInt(map['year']),
       tmdbRating: _toDouble(map['tmdbRating']),
       tmdbVotes: _toInt(map['tmdbVotes']),
@@ -266,6 +284,12 @@ class MetadataService {
        _client = client ?? http.Client(),
        _ownsClient = client == null;
 
+  /// Process-wide instance for widgets that only read metadata (history
+  /// cards, library). Sharing it avoids loading the disk cache once per
+  /// widget and, more importantly, several instances overwriting each
+  /// other's cache file. Never dispose it.
+  static final MetadataService shared = MetadataService();
+
   final MetadataSettingsStore _store;
   final http.Client _client;
   final bool _ownsClient;
@@ -282,7 +306,8 @@ class MetadataService {
 
   final Map<String, _CacheEntry> _memory = {};
   final Map<String, Future<MediaMetadata?>> _inflight = {};
-  static const _maxEntries = 5000;
+  // Large enough for a 30 000-title library (movies + series + by-id keys).
+  static const _maxEntries = 60000;
 
   MetadataSettings _settings = const MetadataSettings();
   Future<void>? _ready;
@@ -701,8 +726,11 @@ class MetadataService {
 
   // ---- Önbellek ---------------------------------------------------------
 
+  // A confirmed "no match" is cached for one day (see [_CacheEntry.isStale]),
+  // otherwise every unmatched title is searched again on each catalog load.
+  // Network/quota failures never reach here (they are not cached).
   void _remember(String key, MediaMetadata? data) {
-    if (data == null) return;
+    _memory.remove(key);
     _memory[key] = _CacheEntry(data, DateTime.now());
     if (_memory.length > _maxEntries) {
       final oldest = _memory.keys.first;
@@ -716,14 +744,17 @@ class MetadataService {
     try {
       final file = await _cacheFile();
       if (!await file.exists()) return;
-      final decoded = jsonDecode(await file.readAsString());
+      final text = await file.readAsString();
+      // Large caches (tens of MB for big libraries) are decoded off the UI
+      // isolate to avoid a frozen first frame.
+      final decoded = text.length > 256 * 1024
+          ? await Isolate.run(() => jsonDecode(text))
+          : jsonDecode(text);
       if (decoded is! Map) return;
       decoded.forEach((key, value) {
         if (key is! String || value is! Map) return;
         final entry = _CacheEntry.fromJson(value);
-        if (entry != null && entry.data != null && !entry.isStale) {
-          _memory[key] = entry;
-        }
+        if (entry != null && !entry.isStale) _memory[key] = entry;
       });
     } catch (_) {
       // Bozuk/okunamayan önbellek sessizce yok sayılır.
@@ -744,7 +775,13 @@ class MetadataService {
         for (final entry in _memory.entries)
           if (!entry.value.isStale) entry.key: entry.value.toJson(),
       };
-      await file.writeAsString(jsonEncode(payload));
+      final text = payload.length > 500
+          ? await Isolate.run(() => jsonEncode(payload))
+          : jsonEncode(payload);
+      // Atomic replace: a crash mid-write must not destroy the whole cache.
+      final temp = File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+      await temp.writeAsString(text, flush: true);
+      await temp.rename(file.path);
     } catch (_) {
       // Yazma hatası önbelleği bellekte bırakır.
     }

@@ -9,12 +9,17 @@ import 'player/playback_tabs.dart';
 import 'player/player_launcher.dart';
 import 'player/player_screen.dart';
 import 'settings/ui_preferences.dart';
+import 'storage/container_paths.dart';
 
 export 'app_shell.dart' show HomeScreen, ZanzibarrApp, ZanzibarrBootstrap;
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  // Resolve the app container once so stored absolute paths (history,
+  // favorites, cleanup records) can follow an iOS container move after an
+  // app update. A few milliseconds; failures leave rebasing disabled.
+  await ContainerPaths.initialize();
   PlayerLauncher.register(
     ({key, required nzbPath, initialEntryKey, tabProfile, onRequestClose}) =>
         PlayerScreen(

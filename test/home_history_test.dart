@@ -43,8 +43,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // The home screen gained library cards above the history section, so it
+    // may start below the fold of the 800x600 test surface.
+    await tester.scrollUntilVisible(find.text('İzlemeye devam et'), 200);
     expect(find.text('İzlemeye devam et'), findsOneWidget);
-    expect(find.text('Ornek.Film.2024'), findsOneWidget);
+    // Cards show the cleaned title, never the raw release/file name.
+    expect(find.text('Ornek Film'), findsOneWidget);
+    expect(find.text('Ornek.Film.2024'), findsNothing);
     // 3600 - 600 = 3000 sn = 50:00 kalan süre.
     expect(find.textContaining('50:00'), findsWidgets);
 

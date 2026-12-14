@@ -43,8 +43,8 @@ enum _LibrarySort { nameAsc, nameDesc, yearDesc, yearAsc, rating }
 
 class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     with WidgetsBindingObserver {
-  late final LocalLibraryStore _store = widget.store ?? LocalLibraryStore();
-  late final MetadataService _metadata = widget.metadata ?? MetadataService();
+  late final LocalLibraryStore _store = widget.store ?? LocalLibraryStore.shared;
+  late final MetadataService _metadata = widget.metadata ?? MetadataService.shared;
   final Map<String, Future<MediaMetadata?>> _meta = {};
   List<LocalLibraryItem> _movies = const [];
   List<LocalSeries> _series = const [];
@@ -66,6 +66,17 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   bool _polling = false;
   bool _openingSettings = false;
   bool _foreground = true;
+  bool _reloadPending = false;
+  bool _snapshotTried = false;
+  int _resolvedVersion = 0;
+  Object? _viewCacheKey;
+  ({
+    Map<String, List<LocalLibraryItem>> groups,
+    List<LocalLibraryItem> movies,
+    List<LocalSeries> series,
+  })? _viewCache;
+  Object? _groupsCacheKey;
+  Map<String, List<LocalLibraryItem>>? _groupsCache;
 
   String _movieFavorite(LocalLibraryItem item) => 'favorite:${_movieGroupKey(item)}';
   String _seriesFavorite(LocalSeries series) => 'favorite:series:${series.key}';
@@ -91,7 +102,9 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
 
   Future<void> _pollFolder() async {
     if (!mounted || !_foreground || _loading || _busy || _polling || _openingSettings ||
-        ModalRoute.of(context)?.isCurrent != true) return;
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     _polling = true;
     try {
       final signature = await _store.syncSignature();
@@ -130,7 +143,18 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   bool get _spanish => Localizations.localeOf(context).languageCode == 'es';
   String _label(String es, String en) => _spanish ? es : en;
 
+  // Normalising is called O(n log n) times while sorting; with tens of
+  // thousands of titles it dominated every rebuild. Cache per raw string.
+  final Map<String, String> _normalized = {};
+
   String _normalizeTitle(String value) {
+    final cached = _normalized[value];
+    if (cached != null) return cached;
+    if (_normalized.length > 200000) _normalized.clear();
+    return _normalized[value] = _normalizeUncached(value);
+  }
+
+  String _normalizeUncached(String value) {
     var result = value.toLowerCase();
     const accents = {
       'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u',
@@ -227,7 +251,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     final result = await load();
     if (mounted && generation == _generation && result != null) {
       _resolved[key] = result;
-      _metadataRefresh ??= Timer(const Duration(milliseconds: 200), () {
+      _resolvedVersion++;
+      // Large catalogs re-sort on every refresh tick; batch results longer.
+      final tick = _movies.length + _series.length > 3000 ? 1200 : 200;
+      _metadataRefresh ??= Timer(Duration(milliseconds: tick), () {
         _metadataRefresh = null;
         if (mounted && generation == _generation) setState(() {});
       });
@@ -283,6 +310,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           if (_query.trim().isNotEmpty)
             Text(_label('$movieCount películas · $seriesCount series',
                 '$movieCount movies · $seriesCount series')),
+          if (_refreshing && !_loading) const LinearProgressIndicator(minHeight: 2),
           if (_indexing) ...[
             const LinearProgressIndicator(),
             Text(_label('Actualizando títulos y años...',
@@ -322,22 +350,42 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     _generation++;
     _metadataRefresh?.cancel();
     _searchController.dispose();
-    if (widget.metadata == null) _metadata.dispose();
+    // The shared MetadataService outlives this screen; never dispose it.
     super.dispose();
   }
 
   /// Klasörleri yeniden tarar; TMDB anahtarı Ayarlar'da yeni girilmiş
   /// olabileceğinden ayarlar da yeniden okunur ve afişler yeniden sorulur.
   Future<void> _reload() async {
-    if (_refreshing) return;
+    if (_refreshing) {
+      // Do not drop the request (e.g. after Settings or an import): run one
+      // more pass when the current one finishes.
+      _reloadPending = true;
+      return;
+    }
     _refreshing = true;
     final generation = ++_generation;
+    if (!_snapshotTried && _movies.isEmpty && _series.isEmpty) {
+      _snapshotTried = true;
+      // Show the last valid catalog immediately; the scan below refreshes it
+      // in the background without a full-screen spinner.
+      final cached = await _store.loadSnapshot();
+      if (mounted && cached.isNotEmpty && _movies.isEmpty && _series.isEmpty) {
+        setState(() {
+          _movies = cached.where((i) => !i.isEpisode).toList();
+          _series = groupSeries(cached);
+          _loading = false;
+        });
+      }
+    }
     _metadataRefresh?.cancel();
     _metadataRefresh = null;
-    if (mounted) setState(() {
+    if (mounted) {
+      setState(() {
       _loading = _movies.isEmpty && _series.isEmpty;
       _indexing = false;
     });
+    }
     List<LocalLibraryItem> items;
     var favorites = _favorites;
     String? signature;
@@ -361,10 +409,16 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       // Ayarlar okunamazsa afişsiz devam edilir.
     }
     _refreshing = false;
+    if (_reloadPending && mounted) {
+      _reloadPending = false;
+      unawaited(_reload());
+      return;
+    }
     if (!mounted || generation != _generation) return;
     setState(() {
       _syncSignature = signature;
       _favorites = favorites;
+      _resolvedVersion++;
       final previous = {for (final item in _movies) item.nzbPath: item.releaseName};
       final valid = <String>{
         for (final item in items)
@@ -711,6 +765,14 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   }
 
   Map<String, List<LocalLibraryItem>> _movieGroups() {
+    final key = (_movies, _resolvedVersion);
+    final cached = _groupsCache;
+    if (cached != null && _groupsCacheKey == key) return cached;
+    _groupsCacheKey = key;
+    return _groupsCache = _computeMovieGroups();
+  }
+
+  Map<String, List<LocalLibraryItem>> _computeMovieGroups() {
     final groups = <String, List<LocalLibraryItem>>{};
     for (final item in _movies) {
       groups.putIfAbsent(_movieGroupKey(item), () => []).add(item);
@@ -939,18 +1001,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         ),
       );
     }
-    final groups = _movieGroups();
-    final movies = groups.values.where((versions) =>
-        (_destination != 2 || versions.any(_isMovieFavorite)) &&
-        versions.any((item) => _matches(_movieKey(item), item.title)))
-        .map((versions) => versions.first).toList()
-      ..sort((a, b) => _compare(_movieKey(a), a.title, a.year,
-          _movieKey(b), b.title, b.year));
-    final seriesItems = _series.where((series) =>
-        (_destination != 2 || _favorites.contains(_seriesFavorite(series))) &&
-        _matches(_seriesKey(series), _seriesTitle(series))).toList()
-      ..sort((a, b) => _compare(_seriesKey(a), _seriesTitle(a), null,
-          _seriesKey(b), _seriesTitle(b), null));
+    final view = _view();
+    final groups = view.groups;
+    final movies = view.movies;
+    final seriesItems = view.series;
     final emptyText = _query.trim().isEmpty
         ? (_destination == 2 ? _label('No hay favoritos todavía.', 'No favorites yet.') : l10n.libraryTabEmpty)
         : _label('No se encontraron resultados', 'No results found');
@@ -1023,6 +1077,33 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         ),
       ],
     );
+  }
+
+  /// Filtered + sorted catalog, recomputed only when an input changes
+  /// (items, resolved metadata, query, sort, tab, favorites) instead of on
+  /// every rebuild (metadata ticks, focus, snackbars...).
+  ({
+    Map<String, List<LocalLibraryItem>> groups,
+    List<LocalLibraryItem> movies,
+    List<LocalSeries> series,
+  }) _view() {
+    final key = (_movies, _series, _resolvedVersion, _query, _sort, _destination, _favorites);
+    final cached = _viewCache;
+    if (cached != null && _viewCacheKey == key) return cached;
+    final groups = _movieGroups();
+    final movies = groups.values.where((versions) =>
+        (_destination != 2 || versions.any(_isMovieFavorite)) &&
+        versions.any((item) => _matches(_movieKey(item), item.title)))
+        .map((versions) => versions.first).toList()
+      ..sort((a, b) => _compare(_movieKey(a), a.title, a.year,
+          _movieKey(b), b.title, b.year));
+    final seriesItems = _series.where((series) =>
+        (_destination != 2 || _favorites.contains(_seriesFavorite(series))) &&
+        _matches(_seriesKey(series), _seriesTitle(series))).toList()
+      ..sort((a, b) => _compare(_seriesKey(a), _seriesTitle(a), null,
+          _seriesKey(b), _seriesTitle(b), null));
+    _viewCacheKey = key;
+    return _viewCache = (groups: groups, movies: movies, series: seriesItems);
   }
 
   Widget _grid({
@@ -1284,8 +1365,10 @@ class _FavoriteButtonState extends State<_FavoriteButton> {
       final selected = await widget.onToggle();
       if (mounted) setState(() => _selected = selected);
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(_detailLabel(context, 'No se pudo guardar la lista.', 'Could not save your list.'))));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1318,7 +1401,7 @@ class _MovieDetailsScreen extends StatefulWidget {
 }
 
 class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
-  late List<LocalLibraryItem> _versions = List.of(widget.versions);
+  late final List<LocalLibraryItem> _versions = List.of(widget.versions);
   bool _removing = false;
 
   Future<void> _remove(LocalLibraryItem version) async {

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../storage/container_paths.dart';
 import 'media_preferences.dart';
 
 Future<void> _historyMutationTail = Future<void>.value();
@@ -21,6 +22,27 @@ Future<void> _serializedHistoryMutation(Future<void> Function() operation) {
     }
   });
   return result.future;
+}
+
+/// Rewrites NZB paths stored before an iOS container move (app update or
+/// reinstall over the existing app) so history keeps pointing at the same
+/// files. Entries whose file exists are returned unchanged.
+Future<List<T>> _rebaseEntries<T>(
+  List<T> entries,
+  String Function(T) pathOf,
+  T Function(T, String) withPath,
+) async {
+  if (entries.isEmpty) return entries;
+  final paths = ContainerPaths.current;
+  if (paths.roots.isEmpty) return entries;
+  return [
+    for (final entry in entries)
+      await () async {
+        final stored = pathOf(entry);
+        final resolved = await paths.resolveExisting(stored);
+        return resolved == stored ? entry : withPath(entry, resolved);
+      }(),
+  ];
 }
 
 /// Bir medyanın izleme geçmişi kaydı: son konum ve toplam süre.
@@ -195,7 +217,19 @@ class WatchedEpisodeStore {
       if (decoded is! Map) return const [];
       final list = decoded['entries'];
       if (list is! List) return const [];
-      return [for (final item in list) ?WatchedEpisodeEntry.fromJson(item)];
+      final entries = [
+        for (final item in list) ?WatchedEpisodeEntry.fromJson(item),
+      ];
+      return _rebaseEntries(
+        entries,
+        (e) => e.nzbPath,
+        (e, path) => WatchedEpisodeEntry(
+          nzbPath: path,
+          entryKey: e.entryKey,
+          title: e.title,
+          watchedAtMs: e.watchedAtMs,
+        ),
+      );
     } on FormatException {
       return const [];
     }
@@ -273,7 +307,21 @@ class PlaybackHistoryStore {
       if (decoded is! Map) return const [];
       final list = decoded['entries'];
       if (list is! List) return const [];
-      return [for (final item in list) ?PlaybackHistoryEntry.fromJson(item)];
+      final entries = [
+        for (final item in list) ?PlaybackHistoryEntry.fromJson(item),
+      ];
+      return _rebaseEntries(
+        entries,
+        (e) => e.nzbPath,
+        (e, path) => PlaybackHistoryEntry(
+          nzbPath: path,
+          entryKey: e.entryKey,
+          title: e.title,
+          positionSeconds: e.positionSeconds,
+          durationSeconds: e.durationSeconds,
+          updatedAtMs: e.updatedAtMs,
+        ),
+      );
     } on FormatException {
       return const [];
     }
@@ -336,34 +384,88 @@ class PlaybackHistoryStore {
 }
 
 /// Private, best-effort resume thumbnails. Never stores frames in the keychain.
+///
+/// Files are keyed by a container-independent identity of the NZB path (see
+/// [ContainerPaths.stableKey]) so an iOS container move does not orphan
+/// them. Thumbnails written by earlier builds (keyed by the absolute path)
+/// are still read as a fallback.
 class PlaybackThumbnailStore {
-  static Future<File> _file(String path, String? entryKey) async {
+  static const _maxFiles = 60;
+
+  static Future<Directory> _dir() async {
     final root = await getApplicationSupportDirectory();
     final dir = Directory('${root.path}/resume_thumbnails_v1');
     if (!await dir.exists()) await dir.create(recursive: true);
-    final key = sha256.convert(utf8.encode(jsonEncode([path, entryKey])));
-    return File('${dir.path}/$key.jpg');
+    return dir;
   }
+
+  static String _name(String path, String? entryKey) =>
+      '${sha256.convert(utf8.encode(jsonEncode([path, entryKey])))}.jpg';
+
+  static Future<File> _file(String path, String? entryKey) async {
+    final paths = ContainerPaths.current;
+    final dir = await _dir();
+    return File(
+      '${dir.path}/${_name('stable:${paths.stableKey(path)}', entryKey)}',
+    );
+  }
+
+  static Future<File> _legacyFile(String path, String? entryKey) async =>
+      File('${(await _dir()).path}/${_name(path, entryKey)}');
+
   static Future<Uint8List?> load(String path, String? entryKey) async {
     try {
       final file = await _file(path, entryKey);
       if (await file.exists()) return await file.readAsBytes();
+      final legacy = await _legacyFile(path, entryKey);
+      if (await legacy.exists()) return await legacy.readAsBytes();
     } catch (_) {}
     return null;
   }
-  static Future<void> save(String path, String? entryKey, Uint8List image) async {
+
+  /// Removes the thumbnail of a history entry the user dismissed.
+  static Future<void> delete(String path, String? entryKey) async {
+    for (final file in [
+      await _file(path, entryKey),
+      await _legacyFile(path, entryKey),
+    ]) {
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    }
+  }
+
+  static Future<void> save(
+    String path,
+    String? entryKey,
+    Uint8List image,
+  ) async {
     if (image.isEmpty || image.length > 4 * 1024 * 1024) return;
     final file = await _file(path, entryKey);
-    final temp = File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+    final temp = File(
+      '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
     await temp.writeAsBytes(image, flush: true);
     await temp.rename(file.path);
     // Bound the thumbnail store independently of history records.
-    final files = await file.parent.list().where((e) => e is File && e.path.endsWith('.jpg')).cast<File>().toList();
-    if (files.length > 40) {
+    final files = await file.parent
+        .list()
+        .where((e) => e is File && e.path.endsWith('.jpg'))
+        .cast<File>()
+        .toList();
+    if (files.length > _maxFiles) {
       final dated = <({File file, DateTime modified})>[];
-      for (final f in files) { try { dated.add((file: f, modified: await f.lastModified())); } catch (_) {} }
-      dated.sort((a,b) => b.modified.compareTo(a.modified));
-      for (final old in dated.skip(40)) { try { await old.file.delete(); } catch (_) {} }
+      for (final f in files) {
+        try {
+          dated.add((file: f, modified: await f.lastModified()));
+        } catch (_) {}
+      }
+      dated.sort((a, b) => b.modified.compareTo(a.modified));
+      for (final old in dated.skip(_maxFiles)) {
+        try {
+          await old.file.delete();
+        } catch (_) {}
+      }
     }
   }
 }

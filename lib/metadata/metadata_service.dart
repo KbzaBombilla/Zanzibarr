@@ -282,7 +282,7 @@ class MetadataService {
 
   final Map<String, _CacheEntry> _memory = {};
   final Map<String, Future<MediaMetadata?>> _inflight = {};
-  static const _maxEntries = 500;
+  static const _maxEntries = 5000;
 
   MetadataSettings _settings = const MetadataSettings();
   Future<void>? _ready;

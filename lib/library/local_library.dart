@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:xml/xml.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -310,6 +312,68 @@ class LocalLibraryStore {
   }
 
   /// Kitaplık klasörünü ve eklenen dış klasörleri tarar; başlığa göre sıralı.
+  // Private iOS Documents inbox. Never delete or overwrite its source files.
+  bool get supportsSyncFolder => !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.iOS && directory == null;
+
+  Future<Directory> syncFolder() async {
+    final root = await getApplicationDocumentsDirectory();
+    final dir = Directory('${root.path}${Platform.pathSeparator}NZB');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  Future<bool> _completeNzb(File file) async {
+    RandomAccessFile? handle;
+    try {
+      final stat = await file.stat();
+      if (DateTime.now().difference(stat.modified).inSeconds < 3) return false;
+      handle = await file.open();
+      final size = await handle.length();
+      if (size == 0) return false;
+      await handle.setPosition(size > 4096 ? size - 4096 : 0);
+      final tail = utf8.decode(await handle.read(4096), allowMalformed: true);
+      return RegExp(r'</(?:[a-zA-Z0-9_]+:)?nzb\s*>', caseSensitive: false)
+          .hasMatch(tail);
+    } catch (_) {
+      return false;
+    } finally {
+      await handle?.close();
+    }
+  }
+
+  Future<String> syncSignature() async {
+    if (!supportsSyncFolder) return '';
+    final dir = await syncFolder();
+    final signatures = <String>[];
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final path = entity.path.toLowerCase();
+      if (!path.endsWith('.nzb') && !path.endsWith('.manifest.json')) continue;
+      if (path.endsWith('.nzb') && !await _completeNzb(entity)) continue;
+      final stat = await entity.stat();
+      signatures.add('${entity.path}|${stat.size}|${stat.modified.microsecondsSinceEpoch}');
+    }
+    signatures.sort();
+    return jsonEncode(signatures);
+  }
+
+  Future<Set<String>> loadFavorites() async {
+    final dir = await libraryDirectory();
+    final file = File('${dir.path}${Platform.pathSeparator}favorites.json');
+    if (!await file.exists()) return <String>{};
+    final value = jsonDecode(await file.readAsString());
+    return value is List ? value.whereType<String>().toSet() : <String>{};
+  }
+
+  Future<void> saveFavorites(Set<String> keys) async {
+    final dir = await libraryDirectory();
+    final file = File('${dir.path}${Platform.pathSeparator}favorites.json');
+    final temp = File('${file.path}.tmp');
+    await temp.writeAsString(jsonEncode(keys.toList()), flush: true);
+    await temp.rename(file.path);
+  }
+
   Future<List<LocalLibraryItem>> scan() async {
     final seen = <String>{};
     final items = <LocalLibraryItem>[
@@ -319,6 +383,14 @@ class LocalLibraryStore {
         seen: seen,
       ),
     ];
+    if (supportsSyncFolder) {
+      try {
+        items.addAll(await _scanDirectory(await syncFolder(),
+            imported: false, seen: seen, recursive: true, stableOnly: true));
+      } catch (_) {
+        // A temporary inbox failure must not hide the imported library.
+      }
+    }
     for (final folder in await loadFolders()) {
       final dir = Directory(folder);
       if (!await dir.exists()) continue;
@@ -337,11 +409,13 @@ class LocalLibraryStore {
     required bool imported,
     required Set<String> seen,
     String? folder,
+    bool recursive = false,
+    bool stableOnly = false,
   }) async {
     final items = <LocalLibraryItem>[];
     List<FileSystemEntity> entries;
     try {
-      entries = await dir.list(followLinks: false).toList();
+      entries = await dir.list(recursive: recursive, followLinks: false).toList();
     } catch (_) {
       return items;
     }
@@ -349,6 +423,7 @@ class LocalLibraryStore {
       if (entry is! File) continue;
       final path = entry.path;
       if (!path.toLowerCase().endsWith('.nzb')) continue;
+      if (stableOnly && !await _completeNzb(entry)) continue;
       if (!seen.add(path)) continue;
       // Tek bir bozuk dosya taramanın tamamını düşürmesin.
       try {
@@ -448,6 +523,25 @@ class LocalLibraryStore {
     }
   }
 
+  Object? _canonicalJson(Object? value) {
+    if (value is Map) {
+      final keys = value.keys.map((key) => key.toString()).toList()..sort();
+      return {for (final key in keys) key: _canonicalJson(value[key])};
+    }
+    if (value is List) return value.map(_canonicalJson).toList();
+    return value;
+  }
+
+  Future<bool> _sameManifest(File a, File b) async {
+    if (await _sameBytes(a, b)) return true;
+    try {
+      return jsonEncode(_canonicalJson(jsonDecode(await a.readAsString()))) ==
+          jsonEncode(_canonicalJson(jsonDecode(await b.readAsString())));
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<Map<int, List<File>>> _sizeIndex(Directory dir) async {
     final index = <int, List<File>>{};
     for (final file in await _importedNzbs(dir)) {
@@ -473,16 +567,26 @@ class LocalLibraryStore {
         final size = await staged.length();
         final candidates = index.putIfAbsent(size, () => []);
         File? match;
-        // Same bytes alone are insufficient when a different name or sidecar
-        // may carry edition information. Only skip an exact same-name import
-        // with no incoming manifest; other copies can be reviewed explicitly.
-        final incomingManifest = files.any((entry) => nameOf(entry).toLowerCase() ==
-            '${name.substring(0, name.length - 4)}.manifest.json'.toLowerCase());
-        for (final candidate in candidates) {
-          if (incomingManifest ||
-              candidate.path.split(Platform.pathSeparator).last != name) continue;
-          if (await _sameBytes(staged, candidate)) { match = candidate; break; }
+        final expectedManifest = '${name.substring(0, name.length - 4)}.manifest.json'.toLowerCase();
+        final manifests = files.where((entry) => nameOf(entry).toLowerCase() ==
+            expectedManifest).toList();
+        File? incomingSidecar;
+        if (manifests.length == 1) {
+          incomingSidecar = File('${temp.path}${Platform.pathSeparator}incoming.manifest.json');
+          await manifests.single.saveTo(incomingSidecar.path);
         }
+        for (final candidate in candidates) {
+          if (candidate.path.split(Platform.pathSeparator).last != name) continue;
+          if (!await _sameBytes(staged, candidate)) continue;
+          if (manifests.isNotEmpty) {
+            final existing = _sidecarFor(candidate.path);
+            if (incomingSidecar == null || !await existing.exists() ||
+                !await _sameManifest(incomingSidecar, existing)) continue;
+          }
+          match = candidate;
+          break;
+        }
+        if (incomingSidecar != null) await incomingSidecar.delete();
         final stem = name.substring(0, name.length - 4);
         if (match != null) {
           lastSkippedDuplicates++;
@@ -519,9 +623,51 @@ class LocalLibraryStore {
 
   // Only private imported files are candidates; external folders are untouched.
   // Conflicting manifests are retained to avoid losing distinct metadata.
+  // A structural fingerprint ignores XML formatting and the optional NZB
+  // head, but preserves all file elements, attributes and segment references.
+  // Never identify a duplicate solely by title, resolution or rounded size.
+  Future<String> _nzbFingerprint(File file) async {
+    try {
+      final doc = XmlDocument.parse(await file.readAsString());
+      final root = doc.rootElement;
+      if (root.name.local != 'nzb') throw const FormatException('Not NZB');
+      final files = root.childElements.where((e) => e.name.local == 'file').toList();
+      if (files.isEmpty) throw const FormatException('No files');
+      Object canonical(XmlElement e) {
+        final attributes = e.attributes.toList()
+          ..sort((a, b) => a.name.qualified.compareTo(b.name.qualified));
+        final children = e.childElements.toList();
+        return [
+          e.name.qualified,
+          [for (final a in attributes) [a.name.qualified, a.value]],
+          if (children.isEmpty) e.innerText.trim()
+          else [for (final child in children) canonical(child)],
+        ];
+      }
+      for (final element in files) {
+        final segments = element.childElements.where((e) => e.name.local == 'segments');
+        if (segments.length != 1 ||
+            segments.single.childElements.isEmpty ||
+            segments.single.childElements.any((e) =>
+                e.name.local != 'segment' || e.innerText.trim().isEmpty)) {
+          throw const FormatException('Incomplete segments');
+        }
+      }
+      return 'xml:${sha256.convert(utf8.encode(jsonEncode(
+        [for (final element in files) canonical(element)])))}';
+    } catch (_) {
+      // Invalid/unsupported XML: only an exact byte match is eligible.
+      return 'raw:${await sha256.bind(file.openRead()).first}';
+    }
+  }
+
   Future<int> cleanDuplicates({bool preview = true}) async {
     final dir = await libraryDirectory();
-    final index = await _sizeIndex(dir);
+    final index = <String, List<File>>{};
+    for (final file in await _importedNzbs(dir)) {
+      final fingerprint = await _nzbFingerprint(file);
+      index.putIfAbsent(fingerprint, () => []).add(file);
+    }
     var count = 0;
     for (final files in index.values) {
       final withManifest = <File>[];
@@ -534,11 +680,10 @@ class LocalLibraryStore {
         File? duplicateOf;
         final sidecar = _sidecarFor(file.path);
         for (final candidate in keep) {
-          if (!await _sameBytes(file, candidate)) continue;
           final other = _sidecarFor(candidate.path);
           final hasSidecar = await sidecar.exists();
           if (hasSidecar != await other.exists()) continue;
-          if (hasSidecar && !await _sameBytes(sidecar, other)) continue;
+          if (hasSidecar && !await _sameManifest(sidecar, other)) continue;
           final first = await _itemFor(file, imported: true);
           final second = await _itemFor(candidate, imported: true);
           if (first.releaseName != second.releaseName) continue;

@@ -18,6 +18,10 @@ class LocalLibraryScreen extends StatefulWidget {
     required this.onPlay,
     this.store,
     this.metadata,
+    this.catalogHome = false,
+    this.managementOnly = false,
+    this.onSettings,
+    this.historyContent,
   });
 
   final Future<void> Function(String nzbPath) onPlay;
@@ -25,6 +29,10 @@ class LocalLibraryScreen extends StatefulWidget {
   /// Testler için; null ise varsayılanlar kullanılır.
   final LocalLibraryStore? store;
   final MetadataService? metadata;
+  final bool catalogHome;
+  final bool managementOnly;
+  final Future<void> Function()? onSettings;
+  final Widget? historyContent;
 
   @override
   State<LocalLibraryScreen> createState() => _LocalLibraryScreenState();
@@ -32,7 +40,8 @@ class LocalLibraryScreen extends StatefulWidget {
 
 enum _LibrarySort { nameAsc, nameDesc, yearDesc, yearAsc, rating }
 
-class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
+class _LocalLibraryScreenState extends State<LocalLibraryScreen>
+    with WidgetsBindingObserver {
   late final LocalLibraryStore _store = widget.store ?? LocalLibraryStore();
   late final MetadataService _metadata = widget.metadata ?? MetadataService();
   final Map<String, Future<MediaMetadata?>> _meta = {};
@@ -48,6 +57,73 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
   bool _indexing = false;
   String _query = '';
   _LibrarySort _sort = _LibrarySort.nameAsc;
+  int _destination = 0;
+  Set<String> _favorites = <String>{};
+  Timer? _syncTimer;
+  String? _syncSignature;
+  bool _polling = false;
+  bool _openingSettings = false;
+  bool _foreground = true;
+
+  String _movieFavorite(LocalLibraryItem item) => 'favorite:${_movieGroupKey(item)}';
+  String _seriesFavorite(LocalSeries series) => 'favorite:series:${series.key}';
+
+  bool _isMovieFavorite(LocalLibraryItem item) =>
+      _favorites.contains(_movieFavorite(item)) ||
+      _favorites.contains('favorite:${_movieKey(item)}');
+
+  Future<bool> _toggleFavorite(String key, {String? oldKey}) async {
+    final selected = _favorites.contains(key) ||
+        (oldKey != null && _favorites.contains(oldKey));
+    final next = Set<String>.of(_favorites);
+    if (selected) {
+      next.remove(key);
+      if (oldKey != null) next.remove(oldKey);
+    } else {
+      next.add(key);
+    }
+    await _store.saveFavorites(next);
+    if (mounted) setState(() => _favorites = next);
+    return !selected;
+  }
+
+  Future<void> _pollFolder() async {
+    if (!mounted || !_foreground || _loading || _busy || _polling || _openingSettings ||
+        ModalRoute.of(context)?.isCurrent != true) return;
+    _polling = true;
+    try {
+      final signature = await _store.syncSignature();
+      if (mounted && _foreground && !_busy && !_loading &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          signature != _syncSignature) {
+        await _reload();
+      }
+    } catch (_) {
+      // Retry on the next foreground poll.
+    } finally {
+      _polling = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && _store.supportsSyncFolder) {
+      unawaited(_pollFolder());
+    }
+  }
+
+  Future<void> _openSettings() async {
+    final callback = widget.onSettings;
+    if (callback == null || _openingSettings) return;
+    _openingSettings = true;
+    try {
+      await callback();
+      if (mounted) await _reload();
+    } finally {
+      _openingSettings = false;
+    }
+  }
 
   bool get _spanish => Localizations.localeOf(context).languageCode == 'es';
   String _label(String es, String en) => _spanish ? es : en;
@@ -228,12 +304,19 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.catalogHome && _store.supportsSyncFolder) {
+      _syncTimer = Timer.periodic(const Duration(seconds: 30),
+          (_) => unawaited(_pollFolder()));
+    }
     unawaited(_reload());
   }
 
   @override
   void dispose() {
     // Yalnızca kendi oluşturduğumuz servisi kapatırız.
+    WidgetsBinding.instance.removeObserver(this);
+    _syncTimer?.cancel();
     _generation++;
     _metadataRefresh?.cancel();
     _searchController.dispose();
@@ -252,6 +335,14 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
       _indexing = false;
     });
     List<LocalLibraryItem> items;
+    var favorites = _favorites;
+    String? signature;
+    try {
+      signature = await _store.syncSignature();
+    } catch (_) {}
+    try {
+      favorites = await _store.loadFavorites();
+    } catch (_) {}
     try {
       items = await _store.scan();
     } catch (_) {
@@ -267,6 +358,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
     }
     if (!mounted || generation != _generation) return;
     setState(() {
+      _syncSignature = signature;
+      _favorites = favorites;
       _meta.clear();
       _resolved.clear();
       _movies = items.where((i) => !i.isEpisode).toList();
@@ -276,7 +369,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && generation == _generation) {
-        unawaited(_indexMetadata(generation));
+        if (!widget.managementOnly) unawaited(_indexMetadata(generation));
       }
     });
   }
@@ -392,8 +485,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
         builder: (dialogContext) => AlertDialog(
           title: Text(_label('Limpiar duplicados', 'Clean duplicates')),
           content: Text(_label(
-            'Se encontraron $count copias idénticas. Se conservará una copia y las versiones distintas. ¿Eliminar las copias?',
-            'Found $count identical copies. One copy and distinct versions will be kept. Delete duplicates?')),
+            'Se encontraron $count copias con referencias coincidentes y metadatos compatibles. Se conservará una copia. ¿Eliminar las copias?',
+            'Found $count copies with matching references and compatible metadata. Keep one copy and delete the others?')),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false),
               child: Text(_label('Cancelar', 'Cancel'))),
@@ -435,6 +528,34 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
   Future<void> _play(LocalLibraryItem item) => widget.onPlay(item.nzbPath);
 
   /// Uzun basma menüsü. Öğe ya da klasörü kitaplıktan kalktıysa true.
+  Future<bool> _confirmRemove(LocalLibraryItem item) async {
+    if (!item.imported) return false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(_label('Eliminar esta versión', 'Delete this version')),
+        content: Text(_label(
+          'Solo se eliminará este NZB importado y su manifiesto. Las demás versiones se conservarán.',
+          'Only this imported NZB and its manifest will be removed. Other versions are kept.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(_label('Cancelar', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(_label('Eliminar', 'Delete'))),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return false;
+    try {
+      await _store.remove(item);
+      await _reload();
+      return true;
+    } catch (error) {
+      if (mounted) _showMessage(_label('No se pudo eliminar: $error', 'Delete failed: $error'));
+      return false;
+    }
+  }
+
   Future<bool> _showActions(LocalLibraryItem item) async {
     final l10n = AppLocalizations.of(context);
     final action = await showModalBottomSheet<String>(
@@ -471,9 +592,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
         await _play(item);
         return false;
       case 'remove':
-        await _store.remove(item);
-        await _reload();
-        return true;
+        return _confirmRemove(item);
       case 'folder':
         await _store.removeFolder(item.folder!);
         await _reload();
@@ -504,6 +623,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
         metadata: metadata,
         versions: versions,
         onPlay: _play,
+        onRemove: _confirmRemove,
+        favorite: _isMovieFavorite(item),
+        onFavorite: () => _toggleFavorite(_movieFavorite(item),
+            oldKey: 'favorite:${_movieKey(item)}'),
       ),
     ));
   }
@@ -516,6 +639,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
           metadata: _seriesMeta(series),
           onPlay: _play,
           onActions: _showActions,
+          favorite: _favorites.contains(_seriesFavorite(series)),
+          onFavorite: () => _toggleFavorite(_seriesFavorite(series)),
         ),
       ),
     );
@@ -530,7 +655,46 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
     final l10n = AppLocalizations.of(context);
     final canImport = PlayerLauncher.supportsFileSelection;
     final hasItems = _movies.isNotEmpty || _series.isNotEmpty;
-    final showTabs = !_loading && hasItems;
+
+    final showTabs = !_loading && hasItems && _destination != 1;
+    if (widget.managementOnly) {
+      return Scaffold(
+        appBar: AppBar(title: Text(_label('Gestionar biblioteca', 'Manage library'))),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          if (_loading || _busy) const LinearProgressIndicator(),
+          if (canImport) ListTile(
+            leading: const Icon(Icons.file_download_outlined),
+            title: Text(l10n.libraryImport),
+            onTap: _busy || _loading ? null : _import,
+          ),
+          if (canImport && _canAddFolder) ListTile(
+            leading: const Icon(Icons.create_new_folder_outlined),
+            title: Text(l10n.libraryAddFolder),
+            onTap: _busy || _loading ? null : _addFolder,
+          ),
+          if (_store.supportsSyncFolder) ListTile(
+            leading: const Icon(Icons.folder_open_outlined),
+            title: Text(_label('Carpeta sincronizada', 'Synced folder')),
+            subtitle: Text(_label(
+              'Archivos > En mi iPhone > Zanzibarr > NZB. Incluye subcarpetas. No se eliminan archivos originales.',
+              'Files > On My iPhone > Zanzibarr > NZB. Includes subfolders. Source files are not deleted.')),
+          ),
+          ListTile(
+            leading: const Icon(Icons.refresh_rounded),
+            title: Text(_label('Actualizar biblioteca', 'Refresh library')),
+            onTap: _busy || _loading ? null : _reload,
+          ),
+          ListTile(
+            leading: const Icon(Icons.cleaning_services_outlined),
+            title: Text(_label('Limpiar copias idénticas', 'Clean identical copies')),
+            subtitle: Text(_label('Solo copias verificadas; conserva otras versiones.', 'Verified copies only; other versions are kept.')),
+            onTap: _busy || _loading ? null : _cleanDuplicates,
+          ),
+          Text(_label('${_movieGroups().length} películas · ${_series.length} series',
+            '${_movieGroups().length} movies · ${_series.length} series')),
+        ]),
+      );
+    }
     return DefaultTabController(
       length: 2,
       // İçerik yalnızca dizilerse doğrudan Diziler sekmesi açılsın.
@@ -538,8 +702,12 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
       key: ValueKey(_movies.isEmpty && _series.isNotEmpty),
       child: Scaffold(
         appBar: AppBar(
-          title: Text(l10n.libraryCardTitle),
+          title: Text(widget.catalogHome
+              ? (_destination == 1 ? _label('Seguir viendo', 'Continue watching')
+                  : _destination == 2 ? _label('Mi lista', 'My list') : 'Zanzibarr')
+              : l10n.libraryCardTitle),
           actions: [
+            if (!widget.catalogHome) ...[
             if (canImport && _canAddFolder)
               IconButton(
                 tooltip: l10n.libraryAddFolder,
@@ -557,6 +725,14 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
               icon: const Icon(Icons.cleaning_services_outlined),
               onPressed: _busy || _loading ? null : _cleanDuplicates,
             ),
+            ],
+            if (widget.catalogHome && _destination != 1)
+              IconButton(
+                tooltip: _label('Ajustes', 'Settings'),
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: _busy || _loading ? null : _openSettings,
+              ),
+            if (!widget.catalogHome || _destination != 1)
             IconButton(
               tooltip: l10n.libraryRefresh,
               icon: const Icon(Icons.refresh_rounded),
@@ -572,7 +748,36 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
                 )
               : null,
         ),
-        body: _buildBody(context, l10n, canImport),
+        body: widget.catalogHome && _destination == 1
+            ? widget.historyContent ?? const SizedBox.shrink()
+            : _buildBody(context, l10n, canImport && !widget.catalogHome),
+        bottomNavigationBar: widget.catalogHome ? NavigationBar(
+          selectedIndex: _destination,
+          onDestinationSelected: (index) {
+            if (index == 3) {
+              if (!_busy && !_loading) unawaited(_openSettings());
+              return;
+            }
+            if (_destination == index) return;
+            _searchController.clear();
+            setState(() {
+              _destination = index;
+              _query = '';
+            });
+          },
+          destinations: [
+            NavigationDestination(icon: const Icon(Icons.video_library_outlined),
+                selectedIcon: const Icon(Icons.video_library_rounded),
+                label: _label('Catálogo', 'Catalog')),
+            NavigationDestination(icon: const Icon(Icons.play_circle_outline),
+                label: _label('Seguir viendo', 'Continue')),
+            NavigationDestination(icon: const Icon(Icons.favorite_border),
+                selectedIcon: const Icon(Icons.favorite),
+                label: _label('Mi lista', 'My list')),
+            NavigationDestination(icon: const Icon(Icons.settings_outlined),
+                label: _label('Ajustes', 'Settings')),
+          ],
+        ) : null,
       ),
     );
   }
@@ -626,16 +831,19 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
       );
     }
     final groups = _movieGroups();
-    final movies = groups.values.where((versions) => versions.any((item) =>
-        _matches(_movieKey(item), item.title))).map((versions) => versions.first).toList()
+    final movies = groups.values.where((versions) =>
+        (_destination != 2 || versions.any(_isMovieFavorite)) &&
+        versions.any((item) => _matches(_movieKey(item), item.title)))
+        .map((versions) => versions.first).toList()
       ..sort((a, b) => _compare(_movieKey(a), a.title, a.year,
           _movieKey(b), b.title, b.year));
     final seriesItems = _series.where((series) =>
+        (_destination != 2 || _favorites.contains(_seriesFavorite(series))) &&
         _matches(_seriesKey(series), _seriesTitle(series))).toList()
       ..sort((a, b) => _compare(_seriesKey(a), _seriesTitle(a), null,
           _seriesKey(b), _seriesTitle(b), null));
     final emptyText = _query.trim().isEmpty
-        ? l10n.libraryTabEmpty
+        ? (_destination == 2 ? _label('No hay favoritos todavía.', 'No favorites yet.') : l10n.libraryTabEmpty)
         : _label('No se encontraron resultados', 'No results found');
     return Column(
       children: [
@@ -837,7 +1045,10 @@ class _MediaDetailsHeader extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 210),
           child: AspectRatio(aspectRatio: 2 / 3, child: ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: CatalogPoster(path: info?.posterUrl(width: 500), icon: icon),
+            child: info?.posterUrl(width: 500) == null
+                ? CatalogPoster(path: null, icon: icon)
+                : Image.network(info!.posterUrl(width: 500)!, fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => CatalogPoster(path: null, icon: icon)),
           )),
         )),
         const SizedBox(height: 20),
@@ -891,44 +1102,114 @@ String _versionLabel(BuildContext context, LocalLibraryItem item) {
   return labels.join(' · ');
 }
 
-class _MovieDetailsScreen extends StatelessWidget {
-  const _MovieDetailsScreen({required this.item, required this.metadata, required this.versions, required this.onPlay});
+class _FavoriteButton extends StatefulWidget {
+  const _FavoriteButton({required this.selected, required this.onToggle});
+  final bool selected;
+  final Future<bool> Function() onToggle;
+
+  @override
+  State<_FavoriteButton> createState() => _FavoriteButtonState();
+}
+
+class _FavoriteButtonState extends State<_FavoriteButton> {
+  late bool _selected = widget.selected;
+  bool _busy = false;
+
+  Future<void> _toggle() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final selected = await widget.onToggle();
+      if (mounted) setState(() => _selected = selected);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_detailLabel(context, 'No se pudo guardar la lista.', 'Could not save your list.'))));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    onPressed: _busy ? null : _toggle,
+    icon: Icon(_selected ? Icons.favorite : Icons.favorite_border),
+    label: Text(_selected
+        ? _detailLabel(context, 'En mi lista', 'In my list')
+        : _detailLabel(context, 'Añadir a mi lista', 'Add to my list')),
+  );
+}
+
+class _MovieDetailsScreen extends StatefulWidget {
+  const _MovieDetailsScreen({required this.item, required this.metadata,
+    required this.versions, required this.onPlay, required this.onRemove,
+    required this.favorite, required this.onFavorite});
   final LocalLibraryItem item;
   final Future<MediaMetadata?> metadata;
   final List<LocalLibraryItem> versions;
   final Future<void> Function(LocalLibraryItem) onPlay;
+  final Future<bool> Function(LocalLibraryItem) onRemove;
+  final bool favorite;
+  final Future<bool> Function() onFavorite;
+
+  @override
+  State<_MovieDetailsScreen> createState() => _MovieDetailsScreenState();
+}
+
+class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
+  late List<LocalLibraryItem> _versions = List.of(widget.versions);
+  bool _removing = false;
+
+  Future<void> _remove(LocalLibraryItem version) async {
+    if (_removing) return;
+    setState(() => _removing = true);
+    try {
+      if (await widget.onRemove(version) && mounted) {
+        setState(() => _versions.removeWhere((item) => item.nzbPath == version.nzbPath));
+        if (_versions.isEmpty) Navigator.of(context).pop();
+      }
+    } finally {
+      if (mounted) setState(() => _removing = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<MediaMetadata?>(
-      future: metadata,
+      future: widget.metadata,
       builder: (context, snapshot) {
         final data = snapshot.data;
-        final title = data?.title ?? item.title;
+        final title = data?.title ?? widget.item.title;
         return Scaffold(
           appBar: AppBar(title: Text(title)),
           body: ListView(padding: const EdgeInsets.all(20), children: [
             if (snapshot.connectionState == ConnectionState.waiting)
               const LinearProgressIndicator(),
             _MediaDetailsHeader(data: data, title: title,
-              fallbackYear: item.year, icon: Icons.movie_outlined),
+                fallbackYear: widget.item.year, icon: Icons.movie_outlined),
+            const SizedBox(height: 16),
+            _FavoriteButton(selected: widget.favorite, onToggle: widget.onFavorite),
             const SizedBox(height: 24),
-            if (versions.length == 1)
-              FilledButton.icon(onPressed: () => onPlay(item),
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: Text(AppLocalizations.of(context).play))
-            else ...[
-              Text(_detailLabel(context, 'Seleccionar versión', 'Select version'),
-                  style: Theme.of(context).textTheme.titleLarge),
-              for (final version in versions)
-                ListTile(
-                  leading: const Icon(Icons.movie_outlined),
-                  title: Text(_versionLabel(context, version)),
-                  subtitle: Text(version.releaseName),
-                  trailing: const Icon(Icons.play_arrow_rounded),
-                  onTap: () => onPlay(version),
-                ),
-            ],
+            Text(_detailLabel(context, 'Versiones disponibles', 'Available versions'),
+                style: Theme.of(context).textTheme.titleLarge),
+            for (final version in _versions)
+              Card(child: ListTile(
+                leading: const Icon(Icons.play_circle_outline),
+                title: Text(_versionLabel(context, version)),
+                subtitle: Text([
+                  if (_versions.where((other) =>
+                      other.releaseName == version.releaseName).length > 1)
+                    _detailLabel(context, 'Posible duplicado · revisar antes de borrar', 'Possible duplicate · review before deleting'),
+                  version.releaseName,
+                  if (_versions.where((other) => other.releaseName == version.releaseName).length > 1)
+                    version.nzbPath.split(RegExp(r'[\\/]')).last,
+                ].join('\n')),
+                onTap: _removing ? null : () => widget.onPlay(version),
+                trailing: version.imported ? IconButton(
+                  tooltip: _detailLabel(context, 'Eliminar esta versión', 'Delete this version'),
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: _removing ? null : () => _remove(version),
+                ) : null,
+              )),
             const SizedBox(height: 20),
           ]),
         );
@@ -944,12 +1225,16 @@ class _SeriesScreen extends StatefulWidget {
     required this.metadata,
     required this.onPlay,
     required this.onActions,
+    required this.favorite,
+    required this.onFavorite,
   });
 
   final LocalSeries series;
   final Future<MediaMetadata?> metadata;
   final Future<void> Function(LocalLibraryItem item) onPlay;
   final Future<bool> Function(LocalLibraryItem item) onActions;
+  final bool favorite;
+  final Future<bool> Function() onFavorite;
 
   @override
   State<_SeriesScreen> createState() => _SeriesScreenState();
@@ -1021,6 +1306,13 @@ class _SeriesScreenState extends State<_SeriesScreen> {
                   for (final version in versions)
                     ListTile(title: Text(_versionLabel(sheetContext, version)),
                       subtitle: Text(version.releaseName),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.more_vert),
+                        onPressed: () async {
+                          Navigator.pop(sheetContext);
+                          if (mounted) await _actions(version);
+                        },
+                      ),
                       onTap: () => Navigator.pop(sheetContext, version)),
                 ],
               )),
@@ -1054,6 +1346,8 @@ class _SeriesScreenState extends State<_SeriesScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  _FavoriteButton(selected: widget.favorite, onToggle: widget.onFavorite),
+                  const SizedBox(height: 16),
                   Text(l10n.libraryEpisodes('${episodeGroups.length}'), style: theme.textTheme.titleMedium),
                   const SizedBox(height: 12),
                   Wrap(spacing: 8, runSpacing: 8, children: [

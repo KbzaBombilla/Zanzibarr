@@ -49,6 +49,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   List<LocalLibraryItem> _movies = const [];
   List<LocalSeries> _series = const [];
   bool _loading = true;
+  bool _refreshing = false;
   bool _busy = false;
   bool _postersAvailable = true;
   final _searchController = TextEditingController();
@@ -328,11 +329,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   /// Klasörleri yeniden tarar; TMDB anahtarı Ayarlar'da yeni girilmiş
   /// olabileceğinden ayarlar da yeniden okunur ve afişler yeniden sorulur.
   Future<void> _reload() async {
+    if (_refreshing) return;
+    _refreshing = true;
     final generation = ++_generation;
     _metadataRefresh?.cancel();
     _metadataRefresh = null;
     if (mounted) setState(() {
-      _loading = true;
+      _loading = _movies.isEmpty && _series.isEmpty;
       _indexing = false;
     });
     List<LocalLibraryItem> items;
@@ -347,7 +350,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     try {
       items = await _store.scan();
     } catch (_) {
-      items = const [];
+      items = [..._movies, for (final series in _series) ...series.episodes];
     }
     var postersAvailable = false;
     try {
@@ -357,12 +360,26 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     } catch (_) {
       // Ayarlar okunamazsa afişsiz devam edilir.
     }
+    _refreshing = false;
     if (!mounted || generation != _generation) return;
     setState(() {
       _syncSignature = signature;
       _favorites = favorites;
+      final previous = {for (final item in _movies) item.nzbPath: item.releaseName};
+      final valid = <String>{
+        for (final item in items)
+          if (!item.isEpisode && previous[item.nzbPath] == item.releaseName) _movieKey(item),
+        for (final series in groupSeries(items)) _seriesKey(series),
+      };
+      if (!postersAvailable || _openingSettings) {
+        _resolved.clear();
+      } else {
+        _resolved.removeWhere((key, _) => !valid.contains(key));
+      }
       _meta.clear();
-      _resolved.clear();
+      for (final entry in _resolved.entries) {
+        _meta[entry.key] = Future<MediaMetadata?>.value(entry.value);
+      }
       _movies = items.where((i) => !i.isEpisode).toList();
       _series = groupSeries(items);
       _loading = false;
@@ -452,7 +469,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   }
 
   Future<void> _import() async {
-    if (_busy) return;
+    if (_busy || _refreshing) return;
     setState(() => _busy = true);
     try {
       final files = await openFiles(acceptedTypeGroups: _importTypeGroups());
@@ -472,7 +489,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   }
 
   Future<void> _cleanDuplicates() async {
-    if (_busy || _loading) return;
+    if (_busy || _loading || _refreshing) return;
     setState(() => _busy = true);
     try {
       _showMessage(_label('Analizando toda la biblioteca...', 'Analyzing entire library...'));
@@ -484,7 +501,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         for (final entry in watched) entry.nzbPath,
       });
       if (!mounted) return;
-      if (plan.exactCount + plan.probableCount == 0) {
+      if (plan.exactCount + plan.probableCount + plan.differentSizeCount == 0) {
         _showMessage(_label(
           'Sin copias retirables. ${plan.analyzed} archivos analizados; ${plan.protectedHistory} copias protegidas por historial.',
           'No removable copies. ${plan.analyzed} files checked; ${plan.protectedHistory} copies protected by history.'));
@@ -492,11 +509,12 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       }
       var exact = plan.exactCount > 0;
       var probable = plan.probableCount > 0;
-      final selection = await showDialog<({bool exact, bool probable})>(
+      var differentSize = false;
+      final selection = await showDialog<({bool exact, bool probable, bool differentSize})>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
           builder: (context, update) {
-            final total = (exact ? plan.exactCount : 0) + (probable ? plan.probableCount : 0);
+            final total = (exact ? plan.exactCount : 0) + (probable ? plan.probableCount : 0) + (differentSize ? plan.differentSizeCount : 0);
             return AlertDialog(
               title: Text(_label('Limpieza inteligente', 'Smart cleanup')),
               content: SingleChildScrollView(child: Column(
@@ -519,6 +537,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                     title: Text(_label('Copias probables (${plan.probableCount})', 'Probable copies (${plan.probableCount})')),
                     subtitle: Text(_label('Mismo nombre técnico completo y tamaños compatibles. No se ha comprobado el vídeo real.', 'Same full technical filename and compatible sizes. Video content is not verified.')),
                   ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: differentSize,
+                    onChanged: plan.differentSizeCount == 0 ? null : (v) => update(() => differentSize = v ?? false),
+                    title: Text(_label('Misma versión, distinto peso (${plan.differentSizeCount})', 'Same version, different size (${plan.differentSizeCount})')),
+                    subtitle: Text(_label('Opcional. Coinciden los datos técnicos del nombre, no el vídeo real. Se prioriza el historial y luego el mayor tamaño conocido.', 'Optional. Technical filename matches, not verified video. History takes priority, then largest known size.')),
+                  ),
                   const Divider(),
                   Text(_label('Se conserva una versión por grupo seleccionado. Las calidades y audios diferentes no se mezclan en la detección técnica.', 'One copy per selected group is kept. Different quality and audio labels are not merged by technical matching.')),
                   if (plan.protectedHistory > 0) ...[
@@ -531,7 +556,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               )),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(_label('Cancelar', 'Cancel'))),
-                FilledButton(onPressed: total == 0 ? null : () => Navigator.pop(dialogContext, (exact: exact, probable: probable)),
+                FilledButton(onPressed: total == 0 ? null : () => Navigator.pop(dialogContext, (exact: exact, probable: probable, differentSize: differentSize)),
                   child: Text(_label('Retirar $total copias', 'Remove $total copies'))),
               ],
             );
@@ -539,7 +564,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         ),
       );
       if (selection == null || !mounted) return;
-      final result = await _store.applyDuplicateCleanup(plan, exact: selection.exact, probable: selection.probable);
+      final result = await _store.applyDuplicateCleanup(plan, exact: selection.exact, probable: selection.probable, differentSize: selection.differentSize);
       if (!mounted) return;
       _showMessage(_label(
         'A papelera: ${result.moved} · Ocultas: ${result.hidden} · Omitidas: ${result.skipped}',
@@ -760,7 +785,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           ListTile(
             leading: const Icon(Icons.refresh_rounded),
             title: Text(_label('Actualizar biblioteca', 'Refresh library')),
-            onTap: _busy || _loading ? null : _reload,
+            onTap: _busy || _loading || _refreshing ? null : _reload,
           ),
           ListTile(
             leading: const Icon(Icons.cleaning_services_outlined),
@@ -820,7 +845,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             IconButton(
               tooltip: l10n.libraryRefresh,
               icon: const Icon(Icons.refresh_rounded),
-              onPressed: _loading || _busy ? null : _reload,
+              onPressed: _loading || _busy || _refreshing ? null : _reload,
             ),
           ],
           bottom: showTabs

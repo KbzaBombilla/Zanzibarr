@@ -1102,6 +1102,59 @@ String _versionLabel(BuildContext context, LocalLibraryItem item) {
   return labels.join(' · ');
 }
 
+// Group only exact release names for display, never for deletion.
+List<List<LocalLibraryItem>> _versionGroups(List<LocalLibraryItem> items) {
+  final groups = <String, List<LocalLibraryItem>>{};
+  for (final item in items) {
+    groups.putIfAbsent(item.releaseName, () => []).add(item);
+  }
+  return groups.values.toList();
+}
+
+String _versionFacts(BuildContext context, LocalLibraryItem item) {
+  final name = item.releaseName;
+  final size = RegExp(r'\((\d+(?:[.,]\d+)?)\s*(G(?:B|iB)?|M(?:B|iB)?)\)', caseSensitive: false).firstMatch(name);
+  final langs = <String>[];
+  final es = Localizations.localeOf(context).languageCode == 'es';
+  const codes = {'spa': ['Español','Spanish'], 'eng': ['Inglés','English'], 'fre': ['Francés','French'], 'fra': ['Francés','French'], 'ger': ['Alemán','German'], 'deu': ['Alemán','German'], 'ita': ['Italiano','Italian'], 'jpn': ['Japonés','Japanese']};
+  for (final match in RegExp(r'\[([^\]]+)\]').allMatches(name)) {
+    final parts = match.group(1)!.toLowerCase().split(',').map((e) => e.trim()).toList();
+    if (parts.every(codes.containsKey)) {
+      for (final code in parts) { final label = codes[code]![es ? 0 : 1]; if (!langs.contains(label)) langs.add(label); }
+    }
+  }
+  final audio = RegExp(r'\[(EAC3|AC3|AAC|DTS|TRUEHD|FLAC)(?:[^\]]*)\]', caseSensitive: false).firstMatch(name);
+  final channels = RegExp(r'\[(\d+)ch', caseSensitive: false).firstMatch(name);
+  return [if (size != null) '${size.group(1)} ${size.group(2)!.toUpperCase().startsWith('G') ? 'GB' : 'MB'}',
+    ...langs, if (audio != null) audio.group(1)!.toUpperCase(),
+    if (channels != null) (channels.group(1) == '6' ? '5.1' : '${channels.group(1)} ch')].join(' · ');
+}
+
+class _VersionTile extends StatelessWidget {
+  const _VersionTile({required this.item, this.onPlay, this.onRemove});
+  final LocalLibraryItem item;
+  final VoidCallback? onPlay;
+  final VoidCallback? onRemove;
+  @override
+  Widget build(BuildContext context) {
+    final facts = _versionFacts(context, item);
+    return Padding(padding: const EdgeInsets.all(12), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(_versionLabel(context, item), style: Theme.of(context).textTheme.titleMedium),
+      if (facts.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(facts)),
+      Row(children: [Expanded(child: FilledButton.icon(onPressed: onPlay,
+        icon: const Icon(Icons.play_arrow_rounded), label: Text(AppLocalizations.of(context).play))),
+        IconButton(icon: const Icon(Icons.info_outline), tooltip: _detailLabel(context, 'Información técnica', 'Technical details'),
+          onPressed: () => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+            title: Text(_detailLabel(context, 'Información técnica', 'Technical details')),
+            content: SingleChildScrollView(child: SelectableText('${item.releaseName}\n\n${item.nzbPath}')),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],))),
+        if (onRemove != null) IconButton(onPressed: onRemove, icon: const Icon(Icons.delete_outline),
+          tooltip: _detailLabel(context, 'Eliminar esta copia', 'Delete this copy'))]),
+      ]));
+  }
+}
+
 class _FavoriteButton extends StatefulWidget {
   const _FavoriteButton({required this.selected, required this.onToggle});
   final bool selected;
@@ -1191,25 +1244,18 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
             const SizedBox(height: 24),
             Text(_detailLabel(context, 'Versiones disponibles', 'Available versions'),
                 style: Theme.of(context).textTheme.titleLarge),
-            for (final version in _versions)
-              Card(child: ListTile(
-                leading: const Icon(Icons.play_circle_outline),
-                title: Text(_versionLabel(context, version)),
-                subtitle: Text([
-                  if (_versions.where((other) =>
-                      other.releaseName == version.releaseName).length > 1)
-                    _detailLabel(context, 'Posible duplicado · revisar antes de borrar', 'Possible duplicate · review before deleting'),
-                  version.releaseName,
-                  if (_versions.where((other) => other.releaseName == version.releaseName).length > 1)
-                    version.nzbPath.split(RegExp(r'[\\/]')).last,
-                ].join('\n')),
-                onTap: _removing ? null : () => widget.onPlay(version),
-                trailing: version.imported ? IconButton(
-                  tooltip: _detailLabel(context, 'Eliminar esta versión', 'Delete this version'),
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: _removing ? null : () => _remove(version),
-                ) : null,
-              )),
+            for (final copies in _versionGroups(_versions))
+              Card(child: Column(children: [
+                _VersionTile(item: copies.first, onPlay: _removing ? null : () => widget.onPlay(copies.first),
+                  onRemove: copies.first.imported && !_removing ? () => _remove(copies.first) : null),
+                if (copies.length > 1) ExpansionTile(
+                  title: Text(_detailLabel(context, '${copies.length - 1} copias alternativas', '${copies.length - 1} alternative copies')),
+                  subtitle: Text(_detailLabel(context, 'Mismos datos técnicos; contenido no verificado', 'Same technical labels; content not verified')),
+                  children: [for (final copy in copies.skip(1))
+                    _VersionTile(item: copy, onPlay: _removing ? null : () => widget.onPlay(copy),
+                      onRemove: copy.imported && !_removing ? () => _remove(copy) : null)],
+                ),
+              ])),
             const SizedBox(height: 20),
           ]),
         );
@@ -1303,17 +1349,16 @@ class _SeriesScreenState extends State<_SeriesScreen> {
               builder: (sheetContext) => SafeArea(child: ListView(
                 shrinkWrap: true,
                 children: [
-                  for (final version in versions)
-                    ListTile(title: Text(_versionLabel(sheetContext, version)),
-                      subtitle: Text(version.releaseName),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.more_vert),
-                        onPressed: () async {
-                          Navigator.pop(sheetContext);
-                          if (mounted) await _actions(version);
-                        },
-                      ),
-                      onTap: () => Navigator.pop(sheetContext, version)),
+                  for (final copies in _versionGroups(versions)) ...[
+                    _VersionTile(item: copies.first, onPlay: () => Navigator.pop(sheetContext, copies.first),
+                      onRemove: copies.first.imported ? () async { Navigator.pop(sheetContext); if (mounted) await _actions(copies.first); } : null),
+                    if (copies.length > 1) ExpansionTile(
+                      title: Text(_detailLabel(sheetContext, '${copies.length - 1} copias alternativas', '${copies.length - 1} alternative copies')),
+                      children: [for (final copy in copies.skip(1))
+                        _VersionTile(item: copy, onPlay: () => Navigator.pop(sheetContext, copy),
+                          onRemove: copy.imported ? () async { Navigator.pop(sheetContext); if (mounted) await _actions(copy); } : null)],
+                    ),
+                  ],
                 ],
               )),
             );

@@ -401,7 +401,30 @@ class LocalLibraryStore {
     items.sort(
       (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
     );
-    return items;
+    final unique = <LocalLibraryItem>[];
+    final groups = <String, List<LocalLibraryItem>>{};
+    // Imported paths take precedence to keep existing playback history valid.
+    items.sort((a, b) => a.imported == b.imported
+        ? a.nzbPath.compareTo(b.nzbPath) : (a.imported ? -1 : 1));
+    for (final item in items) {
+      final candidates = groups.putIfAbsent(item.releaseName, () => []);
+      var duplicate = false;
+      for (final previous in candidates) {
+        if (previous.imported == item.imported) continue;
+        try {
+          if (await _equivalent(File(previous.nzbPath), File(item.nzbPath))) {
+            duplicate = true;
+            break;
+          }
+        } catch (_) { /* Preserve unreadable candidates. */ }
+      }
+      if (!duplicate) {
+        candidates.add(item);
+        unique.add(item);
+      }
+    }
+    unique.sort((a,b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    return unique;
   }
 
   Future<List<LocalLibraryItem>> _scanDirectory(
@@ -542,6 +565,15 @@ class LocalLibraryStore {
     }
   }
 
+  Future<bool> _equivalent(File a, File b) async {
+    if (await _nzbFingerprint(a) != await _nzbFingerprint(b)) return false;
+    final left = _sidecarFor(a.path);
+    final right = _sidecarFor(b.path);
+    final hasLeft = await left.exists();
+    if (hasLeft != await right.exists()) return false;
+    return !hasLeft || await _sameManifest(left, right);
+  }
+
   Future<Map<int, List<File>>> _sizeIndex(Directory dir) async {
     final index = <int, List<File>>{};
     for (final file in await _importedNzbs(dir)) {
@@ -553,6 +585,14 @@ class LocalLibraryStore {
   Future<int> importFiles(List<XFile> files) async {
     final dir = await libraryDirectory();
     final index = await _sizeIndex(dir);
+    if (supportsSyncFolder) {
+      await for (final entity in (await syncFolder()).list(recursive: true, followLinks: false)) {
+        if (entity is File && entity.path.toLowerCase().endsWith('.nzb') &&
+            await _completeNzb(entity)) {
+          index.putIfAbsent(await entity.length(), () => []).add(entity);
+        }
+      }
+    }
     final temp = await dir.createTemp('.import-');
     lastSkippedDuplicates = 0;
     var nzbs = 0;
@@ -576,8 +616,9 @@ class LocalLibraryStore {
           await manifests.single.saveTo(incomingSidecar.path);
         }
         for (final candidate in candidates) {
-          if (candidate.path.split(Platform.pathSeparator).last != name) continue;
           if (!await _sameBytes(staged, candidate)) continue;
+          if (manifests.isEmpty &&
+              candidate.path.split(Platform.pathSeparator).last != name) continue;
           if (manifests.isNotEmpty) {
             final existing = _sidecarFor(candidate.path);
             if (incomingSidecar == null || !await existing.exists() ||
@@ -611,7 +652,7 @@ class LocalLibraryStore {
         final stem = name.substring(0, name.length - '.manifest.json'.length);
         final target = destinations[stem.toLowerCase()] ??
             File('${dir.path}${Platform.pathSeparator}$stem.nzb');
-        if (!await target.exists()) continue;
+        if (!await target.exists() || !target.path.startsWith('${dir.path}${Platform.pathSeparator}')) continue;
         final sidecar = _sidecarFor(target.path);
         if (!await sidecar.exists()) await file.saveTo(sidecar.path);
       }

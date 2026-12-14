@@ -1257,7 +1257,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _capturingResumeFrame = true;
     try {
       final image = await _player.screenshot(format: 'image/jpeg', includeLibassSubtitles: false)
-          .timeout(const Duration(seconds: 2));
+          .timeout(Duration(milliseconds: force ? 900 : 2000)); // short wait on close
       if (image == null || image.isEmpty || _resolvedEntryKey != key || _scrubbing) return;
       await PlaybackThumbnailStore.save(widget.nzbPath, key, image);
       _lastResumeFrame = now;

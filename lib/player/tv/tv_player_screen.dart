@@ -937,7 +937,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       child: Padding(
         padding: const EdgeInsets.only(right: 24, bottom: 140),
         child: Material(
-          color: const Color(0xF2202023),
+          color: const Color(0xF21A2430),
           borderRadius: BorderRadius.circular(14),
           child: Padding(
             padding: const EdgeInsets.all(12),

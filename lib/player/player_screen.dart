@@ -3140,7 +3140,7 @@ class PlayerScreenState extends State<PlayerScreen>
     final local = overlay.globalToLocal(globalPosition);
     final selected = await showMenu<_PlayerContextAction>(
       context: context,
-      color: const Color(0xF2242427),
+      color: const Color(0xF21A2430),
       elevation: 18,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       position: RelativeRect.fromRect(
@@ -3381,7 +3381,7 @@ class PlayerScreenState extends State<PlayerScreen>
           return Transform.translate(
             offset: dragOffset,
             child: AlertDialog(
-              backgroundColor: const Color(0xFF202023),
+              backgroundColor: const Color(0xFF1A2430),
               surfaceTintColor: Colors.transparent,
               insetPadding: const EdgeInsets.symmetric(
                 horizontal: 24,
@@ -4257,7 +4257,7 @@ class _ErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline, size: 48, color: Color(0xFFFF6961)),
+            const Icon(Icons.error_outline, size: 48, color: Color(0xFFFF5F6D)),
             const SizedBox(height: 12),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 640),
@@ -4304,7 +4304,7 @@ class _ErrorView extends StatelessWidget {
                   l10n.repairFailed(repairError!),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    color: Color(0xFFFF9F0A),
+                    color: Color(0xFFFF8A5C),
                     fontSize: 12,
                   ),
                 ),

@@ -5,11 +5,12 @@ import 'package:media_kit/media_kit.dart';
 
 import '../l10n/app_localizations.dart';
 import '../tv_focus.dart';
+import '../theme/marea_theme.dart';
 import 'player_format.dart';
 
 export 'player_format.dart' show formatPlayerDuration, formatPlayerRate;
 
-const _accent = Color(0xFFFF453A);
+const _accent = MareaColors.coral;
 
 class GyuniPlayerChrome extends StatelessWidget {
   const GyuniPlayerChrome({
@@ -312,7 +313,7 @@ class _PeriodicPlaybackInfo extends StatelessWidget {
                   alignment: Alignment(-1 + progress * 2, 0),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: const Color(0xD91B1B1E),
+                      color: const Color(0xD9121922),
                       borderRadius: BorderRadius.circular(7),
                     ),
                     child: Padding(
@@ -393,7 +394,7 @@ class _StartupStatus extends StatelessWidget {
       child: Center(
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xCC17171A),
+            color: const Color(0xCC121922),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
           ),
@@ -708,7 +709,7 @@ class _BottomControls extends StatelessWidget {
                       SliderTheme(
                         data: SliderTheme.of(context).copyWith(
                           trackHeight: 2,
-                          activeTrackColor: Colors.white70,
+                          activeTrackColor: MareaColors.lagoon,
                           inactiveTrackColor: Colors.white24,
                           thumbColor: _accent,
                           overlayColor: _accent.withValues(alpha: 0.14),
@@ -781,7 +782,7 @@ class _BottomControls extends StatelessWidget {
                         ],
                         PopupMenuButton<double>(
                           tooltip: l10n.playbackSpeedTooltip,
-                          color: const Color(0xF2242427),
+                          color: const Color(0xF21A2430),
                           onSelected: onRateSelected,
                           itemBuilder: (context) =>
                               const [
@@ -1027,7 +1028,7 @@ class _TimelinePreview extends StatelessWidget {
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xF21A1A1D),
+            color: const Color(0xF2121922),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: Colors.white24),
             boxShadow: const [
@@ -1102,7 +1103,7 @@ class _ToolbarGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xB31C1C1F),
+        color: const Color(0xB3121922),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
@@ -1188,7 +1189,7 @@ class _TrackMenu<T> extends StatelessWidget {
     final loadExternal = onLoadExternal;
     return PopupMenuButton<T>(
       tooltip: tooltip,
-      color: const Color(0xF2242427),
+      color: const Color(0xF21A2430),
       onSelected: onSelected,
       itemBuilder: (context) => [
         // Yükleme girişi listenin BAŞINDA durur: popup menüler seçili öğeyi

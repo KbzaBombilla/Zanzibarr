@@ -69,9 +69,15 @@ Elegido: **propuesta E** y nombre **Marea**.
 ### Sin cambiar, a propósito
 Bundle ID, App Group, nombres del llavero, carpetas de datos (`nzb_library`, cachés), `CFBundleName`, nombre del paquete Dart (`zanzibarr`), fuentes de subtítulos «Zanzibarr Sans/Serif/Mono» (los ajustes guardados del usuario las referencian) y el copyright MIT original. Cambiar cualquiera de ellos haría perder la biblioteca, el historial o las credenciales al actualizar.
 
-### Pendiente (fase 2, no implementado)
-- Inicio «Tu corriente de hoy» con tarjeta destacada de Seguir viendo y carriles (hoy la pestaña inicial sigue siendo la rejilla del catálogo).
-- Barra de navegación tipo dock con botón central del logotipo.
-- Ficha con fondo a sangre, selector de calidades en hoja inferior y controles del reproductor con el estilo E.
-- Animación de marea (240 ms con rebote) en transiciones.
+### Fase 2 (implementada)
+- Pestaña **Inicio** «Tu corriente de hoy»: saludo, tarjeta destacada de Seguir viendo con carril del resto, divisor de onda y carriles de Películas, Series y Mi lista con «Ver todo» (abre el catálogo en la pestaña correcta). Solo datos reales; no hay secciones inventadas («recién añadidas» queda fuera porque la biblioteca no guarda fecha de alta).
+- **Dock** flotante: Inicio · Catálogo · botón central con el logotipo (Seguir viendo) · Mi lista · Ajustes. Etiquetas de accesibilidad y foco de TV.
+- **Ficha** con fondo oficial a sangre (o fondo diseñado), carátula «gota» superpuesta, botón Reproducir único que elige la mejor calidad, y **hoja inferior de calidades** (copias alternativas incluidas). Información técnica y eliminar copia siguen disponibles para la versión elegida.
+- **Reproductor**: paneles, deslizadores y acentos con la paleta Marea (coral para acción, laguna para el progreso).
+- **Movimiento de marea**: transiciones de 240 ms (fundido + subida con asentamiento suave) y cambio de pestañas animado.
+- Tests: `test/marea_home_test.dart`. Capturas reales: `design_previews/marea_app/`.
+
+### Pendiente
+- Ajustes, búsqueda de indexadores y pantalla de reproductor sin rediseño de maquetación (solo tema/paleta).
+- Verificación en iPhone real y compilación de la IPA.
 - Comprobación de marca «Marea» (OEPM/EUIPO/App Store): **no realizada**.

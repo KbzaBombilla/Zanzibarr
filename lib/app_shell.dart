@@ -564,6 +564,15 @@ class _HomeScreenState extends State<HomeScreen> {
         catalogHome: true,
         onPlay: (path) => _openPath(path),
         onSettings: _openMobileSettings,
+        homeContinue: _history.isEmpty
+            ? null
+            : _HomeContinue(
+                title: es ? 'Sigue la corriente' : 'Keep watching',
+                entries: _history,
+                onOpen: (entry) =>
+                    _openPath(entry.nzbPath, entryKey: entry.entryKey),
+                onRemove: _removeHistoryEntry,
+              ),
         historyContent: _history.isEmpty
             ? Center(child: Text(es ? 'No tienes contenido empezado.' : 'Nothing in progress.'))
             : ListView(
@@ -693,12 +702,22 @@ class _HomeScreenState extends State<HomeScreen> {
 Route<T> _fadeRoute<T>(Widget page, {bool opaque = true}) =>
     PageRouteBuilder<T>(
       opaque: opaque,
-      transitionDuration: const Duration(milliseconds: 190),
-      reverseTransitionDuration: const Duration(milliseconds: 150),
+      // Marea "tide" motion: fade in while rising a few pixels, 240 ms with
+      // a soft settle.
+      transitionDuration: MareaMotion.duration,
+      reverseTransitionDuration: const Duration(milliseconds: 160),
       pageBuilder: (_, animation, _) => page,
       transitionsBuilder: (_, animation, _, child) => FadeTransition(
         opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
-        child: child,
+        child: SlideTransition(
+          position: Tween(begin: const Offset(0, 0.03), end: Offset.zero)
+              .animate(CurvedAnimation(
+                parent: animation,
+                curve: MareaMotion.curve,
+                reverseCurve: Curves.easeInCubic,
+              )),
+          child: child,
+        ),
       ),
     );
 
@@ -921,8 +940,67 @@ class _ContinueWatchingSection extends StatelessWidget {
   }
 }
 
+/// Marea home block: the latest entry as a hero card, the rest as a rail.
+class _HomeContinue extends StatelessWidget {
+  const _HomeContinue({
+    required this.title,
+    required this.entries,
+    required this.onOpen,
+    required this.onRemove,
+  });
+
+  final String title;
+  final List<PlaybackHistoryEntry> entries;
+  final ValueChanged<PlaybackHistoryEntry> onOpen;
+  final ValueChanged<PlaybackHistoryEntry> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final rest = entries.skip(1).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: _HistoryCard(
+            key: ValueKey('hero:${entries.first.nzbPath}:${entries.first.entryKey}'),
+            entry: entries.first,
+            onOpen: () => onOpen(entries.first),
+            onRemove: () => onRemove(entries.first),
+          ),
+        ),
+        if (rest.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+          ),
+          SizedBox(
+            height: 236,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              itemCount: rest.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (_, index) => SizedBox(
+                width: 260,
+                child: _HistoryCard(
+                  key: ValueKey('${rest[index].nzbPath}:${rest[index].entryKey}'),
+                  entry: rest[index],
+                  onOpen: () => onOpen(rest[index]),
+                  onRemove: () => onRemove(rest[index]),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _HistoryCard extends StatefulWidget {
   const _HistoryCard({
+    super.key,
     required this.entry,
     required this.onOpen,
     required this.onRemove,

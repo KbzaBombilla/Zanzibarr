@@ -130,7 +130,7 @@ class _SubtitleControlsOverlayState extends State<SubtitleControlsOverlay> {
               onHorizontalDragCancel: () => _draggingDelay = false,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: const Color(0xE61C1C1F),
+                  color: const Color(0xE6121922),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: Colors.white12),
                   boxShadow: const [
@@ -147,7 +147,7 @@ class _SubtitleControlsOverlayState extends State<SubtitleControlsOverlay> {
                     children: [
                       PopupMenuButton<SubtitleTrack>(
                         tooltip: l10n.subtitleTrack,
-                        color: const Color(0xF2242427),
+                        color: const Color(0xF21A2430),
                         onSelected: widget.onTrackSelected,
                         itemBuilder: (context) => widget.tracks
                             .map(
@@ -344,7 +344,7 @@ class _ColorMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopupMenuButton<String>(
       tooltip: tooltip,
-      color: const Color(0xF2242427),
+      color: const Color(0xF21A2430),
       onSelected: onSelected,
       itemBuilder: (context) => colors
           .map(
@@ -403,7 +403,7 @@ class _FontMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopupMenuButton<String>(
       tooltip: tooltip,
-      color: const Color(0xF2242427),
+      color: const Color(0xF21A2430),
       onSelected: onSelected,
       itemBuilder: (context) => kSubtitleFonts
           .map(

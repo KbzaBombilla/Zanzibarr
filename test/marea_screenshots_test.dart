@@ -70,7 +70,8 @@ void _sample(Directory library) {
   const movies = [
     'Horizonte de sal (2024) 2160p.mkv',
     'La ultima ola (2023) 1080p.mkv',
-    'Faro norte (2022) 1080p.mkv',
+    'Faro norte (2022) [tmdbid=101] 1080p.mkv',
+    'Faro norte (2022) [tmdbid=101] 2160p HDR10 [spa,eng].mkv',
     'Coral (2024) 2160p.mkv',
     'Bajamar (2021) 1080p.mkv',
     'Mareas vivas (2020) 720p.mkv',
@@ -95,7 +96,7 @@ Future<void> _pumpLibrary(WidgetTester tester, Widget app) async {
     for (var i = 0; i < 40; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 25));
       await tester.pump();
-      if (find.byType(TabBar).evaluate().isNotEmpty) break;
+      if (find.text('Faro norte').evaluate().isNotEmpty) break;
     }
     await Future<void>.delayed(const Duration(milliseconds: 300));
   });
@@ -140,35 +141,9 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
-  for (final mode in [ThemeMode.dark, ThemeMode.light]) {
-    final name = mode == ThemeMode.dark ? 'dark' : 'light';
-    testWidgets('iphone catalog $name', (tester) async {
-      phone(tester);
-      await _pumpLibrary(
-        tester,
-        _app(
-          LocalLibraryScreen(
-            catalogHome: true,
-            store: LocalLibraryStore(directory: root),
-            metadata: MetadataService(persistCache: false),
-            onPlay: (_) async {},
-            onSettings: () async {},
-          ),
-          mode: mode,
-        ),
-      );
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile(
-          '../design_previews/marea_app/iphone-catalog-$name.png',
-        ),
-      );
-    }, skip: !_enabled);
-  }
-
-  testWidgets('iphone series detail', (tester) async {
+  Future<void> open(WidgetTester tester, {ThemeMode mode = ThemeMode.dark}) {
     phone(tester);
-    await _pumpLibrary(
+    return _pumpLibrary(
       tester,
       _app(
         LocalLibraryScreen(
@@ -176,19 +151,54 @@ void main() {
           store: LocalLibraryStore(directory: root),
           metadata: MetadataService(persistCache: false),
           onPlay: (_) async {},
+          onSettings: () async {},
         ),
+        mode: mode,
       ),
     );
-    await tester.tap(find.byType(Tab).last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Corrientes').first);
+  }
+
+  Future<void> shot(String name) => expectLater(
+    find.byType(MaterialApp),
+    matchesGoldenFile('../design_previews/marea_app/$name.png'),
+  );
+
+  Future<void> settle(WidgetTester tester) async {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 400)),
     );
     await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('../design_previews/marea_app/iphone-series.png'),
-    );
+  }
+
+  for (final mode in [ThemeMode.dark, ThemeMode.light]) {
+    final name = mode == ThemeMode.dark ? 'dark' : 'light';
+    testWidgets('iphone home $name', (tester) async {
+      await open(tester, mode: mode);
+      await shot('iphone-home-$name');
+    }, skip: !_enabled);
+  }
+
+  testWidgets('iphone catalog', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Catálogo'));
+    await settle(tester);
+    await shot('iphone-catalog-dark');
+  }, skip: !_enabled);
+
+  testWidgets('iphone movie detail and quality sheet', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Faro norte').first);
+    await settle(tester);
+    await shot('iphone-movie');
+    await tester.tap(find.text('Calidad'));
+    await settle(tester);
+    await shot('iphone-quality');
+  }, skip: !_enabled);
+
+  testWidgets('iphone series detail', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Corrientes').first);
+    await settle(tester);
+    await shot('iphone-series');
   }, skip: !_enabled);
 }

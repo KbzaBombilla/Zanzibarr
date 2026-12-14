@@ -24,6 +24,7 @@ class LocalLibraryScreen extends StatefulWidget {
     this.managementOnly = false,
     this.onSettings,
     this.historyContent,
+    this.homeContinue,
   });
 
   final Future<void> Function(String nzbPath) onPlay;
@@ -35,6 +36,10 @@ class LocalLibraryScreen extends StatefulWidget {
   final bool managementOnly;
   final Future<void> Function()? onSettings;
   final Widget? historyContent;
+
+  /// Marea home: "continue watching" hero + rail, built by the app shell
+  /// (which owns playback history). Null when nothing is in progress.
+  final Widget? homeContinue;
 
   @override
   State<LocalLibraryScreen> createState() => _LocalLibraryScreenState();
@@ -60,7 +65,12 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   bool _indexing = false;
   String _query = '';
   _LibrarySort _sort = _LibrarySort.nameAsc;
-  int _destination = 0;
+  // 0 catalog · 1 continue watching · 2 my list · 4 home (catalogHome only).
+  late int _destination = widget.catalogHome ? _home : 0;
+  static const _home = 4;
+  // Catalog tab requested from a home "See all" link (0 movies, 1 series).
+  int _catalogTab = 0;
+  int _catalogTabRequest = 0;
   Set<String> _favorites = <String>{};
   Timer? _syncTimer;
   String? _syncSignature;
@@ -822,7 +832,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     final canImport = PlayerLauncher.supportsFileSelection;
     final hasItems = _movies.isNotEmpty || _series.isNotEmpty;
 
-    final showTabs = !_loading && hasItems && _destination != 1;
+    final showTabs =
+        !_loading && hasItems && _destination != 1 && _destination != _home;
     if (widget.managementOnly) {
       return Scaffold(
         appBar: AppBar(title: Text(_label('Gestionar biblioteca', 'Manage library'))),
@@ -870,16 +881,18 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     return DefaultTabController(
       length: 2,
       // İçerik yalnızca dizilerse doğrudan Diziler sekmesi açılsın.
-      initialIndex: _movies.isEmpty && _series.isNotEmpty ? 1 : 0,
-      key: ValueKey(_movies.isEmpty && _series.isNotEmpty),
+      initialIndex: _movies.isEmpty && _series.isNotEmpty ? 1 : _catalogTab,
+      key: ValueKey((_movies.isEmpty && _series.isNotEmpty, _catalogTabRequest)),
       child: Scaffold(
         appBar: AppBar(
-          title: widget.catalogHome && _destination == 0
+          title: widget.catalogHome && _destination == _home
               ? const MareaLockup()
               : Text(widget.catalogHome
-                  ? (_destination == 1
-                      ? _label('Seguir viendo', 'Continue watching')
-                      : _label('Mi lista', 'My list'))
+                  ? switch (_destination) {
+                      0 => _label('Catálogo', 'Catalog'),
+                      1 => _label('Seguir viendo', 'Continue watching'),
+                      _ => _label('Mi lista', 'My list'),
+                    }
                   : l10n.libraryCardTitle),
           actions: [
             if (!widget.catalogHome) ...[
@@ -923,36 +936,32 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                 )
               : null,
         ),
-        body: widget.catalogHome && _destination == 1
-            ? widget.historyContent ?? const SizedBox.shrink()
-            : _buildBody(context, l10n, canImport && !widget.catalogHome),
-        bottomNavigationBar: widget.catalogHome ? NavigationBar(
-          selectedIndex: _destination,
-          onDestinationSelected: (index) {
-            if (index == 3) {
-              if (!_busy && !_loading) unawaited(_openSettings());
-              return;
-            }
-            if (_destination == index) return;
-            _searchController.clear();
-            setState(() {
-              _destination = index;
-              _query = '';
-            });
-          },
-          destinations: [
-            NavigationDestination(icon: const Icon(Icons.video_library_outlined),
-                selectedIcon: const Icon(Icons.video_library_rounded),
-                label: _label('Catálogo', 'Catalog')),
-            NavigationDestination(icon: const Icon(Icons.play_circle_outline),
-                label: _label('Seguir viendo', 'Continue')),
-            NavigationDestination(icon: const Icon(Icons.favorite_border),
-                selectedIcon: const Icon(Icons.favorite),
-                label: _label('Mi lista', 'My list')),
-            NavigationDestination(icon: const Icon(Icons.settings_outlined),
-                label: _label('Ajustes', 'Settings')),
-          ],
-        ) : null,
+        body: AnimatedSwitcher(
+          duration: MareaMotion.duration,
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          child: KeyedSubtree(
+            key: ValueKey(_destination),
+            child: widget.catalogHome && _destination == 1
+                ? widget.historyContent ?? const SizedBox.shrink()
+                : widget.catalogHome && _destination == _home && hasItems
+                    ? _buildHome(context, l10n)
+                    : _buildBody(context, l10n, canImport && !widget.catalogHome),
+          ),
+        ),
+        bottomNavigationBar: widget.catalogHome
+            ? _MareaDock(
+                selected: _destination,
+                labels: (
+                  home: _label('Inicio', 'Home'),
+                  catalog: _label('Catálogo', 'Catalog'),
+                  continueWatching: _label('Seguir viendo', 'Continue watching'),
+                  favorites: _label('Mi lista', 'My list'),
+                  settings: _label('Ajustes', 'Settings'),
+                ),
+                onSelect: _selectDestination,
+              )
+            : null,
       ),
     );
   }
@@ -1080,6 +1089,122 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           ),
         ),
       ],
+    );
+  }
+
+  void _selectDestination(int index) {
+    if (index == 3) {
+      if (!_busy && !_loading) unawaited(_openSettings());
+      return;
+    }
+    if (_destination == index) return;
+    _searchController.clear();
+    setState(() {
+      _destination = index;
+      _query = '';
+    });
+  }
+
+  void _seeAll(int tab) {
+    _searchController.clear();
+    setState(() {
+      _destination = 0;
+      _query = '';
+      _catalogTab = tab;
+      _catalogTabRequest++;
+    });
+  }
+
+  String _greeting() {
+    final hour = DateTime.now().hour;
+    if (hour >= 6 && hour < 13) return _label('Buenos días.', 'Good morning.');
+    if (hour >= 13 && hour < 21) return _label('Buenas tardes.', 'Good afternoon.');
+    return _label('Buenas noches.', 'Good evening.');
+  }
+
+  /// Marea home ("Tu corriente de hoy"): greeting, continue watching, then
+  /// poster rails. Only real library data; no invented sections.
+  Widget _buildHome(BuildContext context, AppLocalizations l10n) {
+    final theme = Theme.of(context);
+    final groups = _movieGroups();
+    final movies = groups.values.map((versions) => versions.first).toList()
+      ..sort((a, b) => _compare(_movieKey(a), a.title, a.year,
+          _movieKey(b), b.title, b.year));
+    final series = List<LocalSeries>.of(_series)
+      ..sort((a, b) => _compare(_seriesKey(a), _seriesTitle(a), null,
+          _seriesKey(b), _seriesTitle(b), null));
+    final favMovies = movies.where((m) => groups[_movieGroupKey(m)]!.any(_isMovieFavorite)).toList();
+    final favSeries = series.where((x) => _favorites.contains(_seriesFavorite(x))).toList();
+    Widget movieTile(LocalLibraryItem item) {
+      final versions = groups[_movieGroupKey(item)] ?? [item];
+      return _PosterTile(
+        key: ValueKey('home:${_movieKey(item)}'),
+        metadata: _movieMeta(item),
+        fallbackTitle: item.title,
+        subtitle: (_resolved[_movieKey(item)]?.year ?? item.year)?.toString(),
+        icon: Icons.movie_outlined,
+        onTap: () => _openMovie(item, versions),
+      );
+    }
+    Widget seriesTile(LocalSeries item) => _PosterTile(
+      key: ValueKey('home:${_seriesKey(item)}'),
+      metadata: _seriesMeta(item),
+      fallbackTitle: item.title.isNotEmpty ? item.title : 'TMDB ${item.tmdbId ?? ''}',
+      subtitle: l10n.libraryEpisodes('${item.episodes.length}'),
+      icon: Icons.tv_rounded,
+      onTap: () => _openSeries(item),
+    );
+    return RefreshIndicator(
+      onRefresh: _reload,
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          if (_refreshing) const LinearProgressIndicator(minHeight: 2),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: '${_greeting()}\n',
+                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+                TextSpan(text: _label('Tu corriente de hoy', 'Your stream today'),
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+              ]),
+              style: theme.textTheme.headlineSmall,
+            ),
+          ),
+          if (widget.homeContinue != null) ...[
+            widget.homeContinue!,
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              child: MareaWaveDivider(),
+            ),
+          ],
+          if (movies.isNotEmpty)
+            _HomeRail(
+              title: '${l10n.libraryMovies} (${movies.length})',
+              seeAll: _label('Ver todo', 'See all'),
+              onSeeAll: () => _seeAll(0),
+              children: [for (final m in movies.take(20)) movieTile(m)],
+            ),
+          if (series.isNotEmpty)
+            _HomeRail(
+              title: '${l10n.librarySeries} (${series.length})',
+              seeAll: _label('Ver todo', 'See all'),
+              onSeeAll: () => _seeAll(1),
+              children: [for (final x in series.take(20)) seriesTile(x)],
+            ),
+          if (favMovies.isNotEmpty || favSeries.isNotEmpty)
+            _HomeRail(
+              title: _label('Mi lista', 'My list'),
+              seeAll: _label('Ver todo', 'See all'),
+              onSeeAll: () => _selectDestination(2),
+              children: [
+                for (final m in favMovies.take(20)) movieTile(m),
+                for (final x in favSeries.take(20)) seriesTile(x),
+              ],
+            ),
+        ],
+      ),
     );
   }
 
@@ -1232,23 +1357,54 @@ class _MediaDetailsHeader extends StatelessWidget {
       if (info?.tmdbRating != null) 'TMDB ${info!.tmdbRating!.toStringAsFixed(1)}/10',
       if (info?.imdbRating != null) 'IMDb ${info!.imdbRating!.toStringAsFixed(1)}/10',
     ];
+    final backdrop = info?.backdropUrl(width: 1280);
+    final poster = info?.posterUrl(width: 342);
+    final top = MediaQuery.paddingOf(context).top;
+    Widget placeholder() => DecoratedBox(
+      decoration: BoxDecoration(gradient: MareaTheme.backdrop(theme.brightness)),
+      child: Center(child: Icon(icon, size: 64,
+          color: theme.colorScheme.onSurface.withValues(alpha: 0.08))),
+    );
+    // Full-bleed hero: official backdrop (or a designed placeholder) fading
+    // into the page, poster with the Marea "drop" corner over it.
+    final hero = SizedBox(
+      height: 300 + top,
+      child: Stack(fit: StackFit.expand, children: [
+        Positioned(left: 0, right: 0, top: 0, bottom: 64,
+          child: backdrop == null ? placeholder() : Image.network(backdrop,
+              fit: BoxFit.cover, gaplessPlayback: true,
+              errorBuilder: (_, _, _) => placeholder())),
+        Positioned(left: 0, right: 0, top: 0, bottom: 64,
+          child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+            begin: Alignment.topCenter, end: Alignment.bottomCenter,
+            stops: const [0, 0.35, 1],
+            colors: [
+              Colors.black.withValues(alpha: 0.45),
+              Colors.transparent,
+              theme.scaffoldBackgroundColor,
+            ],
+          )))),
+        Positioned(left: 20, right: 20, bottom: 0, child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            SizedBox(width: 104, child: AspectRatio(aspectRatio: 2 / 3,
+              child: ClipRRect(borderRadius: MareaShapes.drop,
+                child: CatalogPoster(path: poster, icon: icon)))),
+            const SizedBox(width: 16),
+            Expanded(child: Text(title, maxLines: 3, overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.headlineSmall)),
+          ],
+        )),
+      ]),
+    );
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        hero,
+        Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 0), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Center(child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 210),
-          child: AspectRatio(aspectRatio: 2 / 3, child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: info?.posterUrl(width: 500) == null
-                ? CatalogPoster(path: null, icon: icon)
-                : Image.network(info!.posterUrl(width: 500)!, fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => CatalogPoster(path: null, icon: icon)),
-          )),
-        )),
-        const SizedBox(height: 20),
-        Text(title, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
         if (facts.isNotEmpty) ...[
-          const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 6, children: [
             for (final fact in facts) Chip(label: Text(fact)),
           ]),
@@ -1271,6 +1427,8 @@ class _MediaDetailsHeader extends StatelessWidget {
           Text(_detailLabel(context, 'Reparto', 'Cast'), style: theme.textTheme.titleMedium),
           Text(info.cast.join(' · ')),
         ],
+      ],
+    )),
       ],
     );
   }
@@ -1421,6 +1579,39 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
     }
   }
 
+  late LocalLibraryItem _selected = _bestVersion(_versions);
+
+  Future<void> _chooseQuality() async {
+    final picked = await showModalBottomSheet<LocalLibraryItem>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: 16),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(_detailLabel(sheetContext, 'Elegir calidad', 'Choose quality'),
+                style: Theme.of(sheetContext).textTheme.titleLarge),
+          ),
+          for (final copies in _versionGroups(_versions)) ...[
+            _QualityOption(item: copies.first,
+                selected: copies.any((c) => c.nzbPath == _selected.nzbPath),
+                onTap: () => Navigator.pop(sheetContext, copies.first)),
+            if (copies.length > 1) ExpansionTile(
+              title: Text(_detailLabel(sheetContext, '${copies.length - 1} copias alternativas', '${copies.length - 1} alternative copies')),
+              subtitle: Text(_detailLabel(sheetContext, 'Mismos datos técnicos; contenido no verificado', 'Same technical labels; content not verified')),
+              children: [for (final copy in copies.skip(1))
+                _QualityOption(item: copy, selected: copy.nzbPath == _selected.nzbPath,
+                    onTap: () => Navigator.pop(sheetContext, copy))],
+            ),
+          ],
+        ],
+      )),
+    );
+    if (picked != null && mounted) setState(() => _selected = picked);
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<MediaMetadata?>(
@@ -1428,34 +1619,105 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
       builder: (context, snapshot) {
         final data = snapshot.data;
         final title = data?.title ?? widget.item.title;
+        if (!_versions.any((v) => v.nzbPath == _selected.nzbPath) && _versions.isNotEmpty) {
+          _selected = _bestVersion(_versions);
+        }
+        final selected = _selected;
+        final theme = Theme.of(context);
+        final facts = _versionFacts(context, selected);
         return Scaffold(
-          appBar: AppBar(title: Text(title)),
-          body: ListView(padding: const EdgeInsets.all(20), children: [
-            if (snapshot.connectionState == ConnectionState.waiting)
-              const LinearProgressIndicator(),
+          extendBodyBehindAppBar: true,
+          appBar: AppBar(backgroundColor: Colors.transparent),
+          body: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
             _MediaDetailsHeader(data: data, title: title,
                 fallbackYear: widget.item.year, icon: Icons.movie_outlined),
-            const SizedBox(height: 16),
-            _FavoriteButton(selected: widget.favorite, onToggle: widget.onFavorite),
-            const SizedBox(height: 24),
-            Text(_detailLabel(context, 'Versiones disponibles', 'Available versions'),
-                style: Theme.of(context).textTheme.titleLarge),
-            for (final copies in _versionGroups(_versions))
-              Card(child: Column(children: [
-                _VersionTile(item: copies.first, onPlay: _removing ? null : () => widget.onPlay(copies.first),
-                  onRemove: copies.first.imported && !_removing ? () => _remove(copies.first) : null),
-                if (copies.length > 1) ExpansionTile(
-                  title: Text(_detailLabel(context, '${copies.length - 1} copias alternativas', '${copies.length - 1} alternative copies')),
-                  subtitle: Text(_detailLabel(context, 'Mismos datos técnicos; contenido no verificado', 'Same technical labels; content not verified')),
-                  children: [for (final copy in copies.skip(1))
-                    _VersionTile(item: copy, onPlay: _removing ? null : () => widget.onPlay(copy),
-                      onRemove: copy.imported && !_removing ? () => _remove(copy) : null)],
-                ),
-              ])),
-            const SizedBox(height: 20),
+            if (snapshot.connectionState == ConnectionState.waiting)
+              const LinearProgressIndicator(minHeight: 2),
+            Padding(padding: const EdgeInsets.fromLTRB(20, 20, 20, 0), child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              FilledButton.icon(
+                onPressed: _removing ? null : () => widget.onPlay(selected),
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: Text(AppLocalizations.of(context).play),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+              ),
+              const SizedBox(height: 12),
+              Material(
+                color: theme.colorScheme.surfaceContainerLow,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(MareaShapes.radius),
+                  side: BorderSide(color: theme.colorScheme.outlineVariant)),
+                child: Padding(padding: const EdgeInsets.fromLTRB(14, 10, 4, 10), child: Row(children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(_versionLabel(context, selected), style: theme.textTheme.titleMedium),
+                    if (facts.isNotEmpty) Text(facts, style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant)),
+                    if (_versions.length > 1) Text(
+                      _detailLabel(context, '${_versions.length} versiones disponibles', '${_versions.length} versions available'),
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.secondary)),
+                  ])),
+                  if (_versions.length > 1) TextButton.icon(
+                    onPressed: _removing ? null : _chooseQuality,
+                    icon: const Icon(Icons.tune_rounded),
+                    label: Text(_detailLabel(context, 'Calidad', 'Quality'))),
+                  IconButton(icon: const Icon(Icons.info_outline),
+                    tooltip: _detailLabel(context, 'Información técnica', 'Technical details'),
+                    onPressed: () => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+                      title: Text(_detailLabel(context, 'Información técnica', 'Technical details')),
+                      content: SingleChildScrollView(child: SelectableText('${selected.releaseName}\n\n${selected.nzbPath}')),
+                      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))]))),
+                  if (selected.imported) IconButton(
+                    onPressed: _removing ? null : () => _remove(selected),
+                    icon: const Icon(Icons.delete_outline),
+                    tooltip: _detailLabel(context, 'Eliminar esta copia', 'Delete this copy')),
+                ])),
+              ),
+              const SizedBox(height: 12),
+              _FavoriteButton(selected: widget.favorite, onToggle: widget.onFavorite),
+            ])),
           ]),
         );
       },
+    );
+  }
+}
+
+int _qualityRank(LocalLibraryItem item) {
+  final name = item.releaseName.toLowerCase();
+  if (RegExp(r'\b(2160p|4k|uhd)\b').hasMatch(name)) return 4;
+  if (RegExp(r'\b1080[pi]\b').hasMatch(name)) return 3;
+  if (RegExp(r'\b720p\b').hasMatch(name)) return 2;
+  if (RegExp(r'\b(480p|576p)\b').hasMatch(name)) return 1;
+  return 0;
+}
+
+/// Highest resolution first; ties keep the library order.
+LocalLibraryItem _bestVersion(List<LocalLibraryItem> versions) {
+  var best = versions.first;
+  for (final v in versions.skip(1)) {
+    if (_qualityRank(v) > _qualityRank(best)) best = v;
+  }
+  return best;
+}
+
+/// One row of the quality sheet: label, technical facts, selection mark.
+class _QualityOption extends StatelessWidget {
+  const _QualityOption({required this.item, required this.selected, required this.onTap});
+  final LocalLibraryItem item;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final facts = _versionFacts(context, item);
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+      title: Text(_versionLabel(context, item)),
+      subtitle: facts.isEmpty ? null : Text(facts),
+      trailing: Icon(selected ? Icons.check_circle_rounded : Icons.circle_outlined,
+          color: selected ? MareaColors.lagoon : null),
+      selected: selected,
+      onTap: onTap,
     );
   }
 }
@@ -1574,16 +1836,15 @@ class _SeriesScreenState extends State<_SeriesScreen> {
                 ? widget.series.title
                 : 'TMDB ${widget.series.tmdbId ?? ''}');
         return Scaffold(
-          appBar: AppBar(title: Text(title)),
+          extendBodyBehindAppBar: true,
+          appBar: AppBar(backgroundColor: Colors.transparent),
           body: ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
+              _MediaDetailsHeader(data: data, title: title, icon: Icons.tv_rounded),
               if (snapshot.connectionState == ConnectionState.waiting)
-                const LinearProgressIndicator(),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: _MediaDetailsHeader(data: data, title: title, icon: Icons.tv_rounded),
-              ),
+                const LinearProgressIndicator(minHeight: 2),
+              const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1607,6 +1868,188 @@ class _SeriesScreenState extends State<_SeriesScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Horizontal poster rail with a header and a "see all" link (Marea home).
+class _HomeRail extends StatelessWidget {
+  const _HomeRail({
+    required this.title,
+    required this.seeAll,
+    required this.onSeeAll,
+    required this.children,
+  });
+
+  final String title;
+  final String seeAll;
+  final VoidCallback onSeeAll;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 8, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(title, style: theme.textTheme.titleLarge),
+              ),
+              TextButton(onPressed: onSeeAll, child: Text(seeAll)),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 268,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            itemCount: children.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (_, index) =>
+                SizedBox(width: 132, child: children[index]),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+typedef _DockLabels = ({
+  String home,
+  String catalog,
+  String continueWatching,
+  String favorites,
+  String settings,
+});
+
+/// Floating Marea dock: two destinations each side of a central logo button
+/// that opens "continue watching". Index 3 (settings) is an action.
+class _MareaDock extends StatelessWidget {
+  const _MareaDock({
+    required this.selected,
+    required this.labels,
+    required this.onSelect,
+  });
+
+  final int selected;
+  final _DockLabels labels;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    Widget item(int index, IconData icon, IconData activeIcon, String label) {
+      final active = selected == index;
+      final color = active
+          ? MareaColors.coral
+          : theme.colorScheme.onSurfaceVariant;
+      return Expanded(
+        child: Semantics(
+          selected: active,
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => onSelect(index),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedScale(
+                    scale: active ? 1.08 : 1,
+                    duration: MareaMotion.duration,
+                    curve: MareaMotion.curve,
+                    child: Icon(active ? activeIcon : icon, color: color, size: 24),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: active ? theme.colorScheme.onSurface : color,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final centerActive = selected == 1;
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: dark ? const Color(0xE60E141C) : const Color(0xF2FFFFFF),
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+            boxShadow: const [
+              BoxShadow(color: Color(0x40000000), blurRadius: 24, offset: Offset(0, 8)),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: Row(
+              children: [
+                item(4, Icons.home_outlined, Icons.home_rounded, labels.home),
+                item(0, Icons.video_library_outlined, Icons.video_library_rounded, labels.catalog),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Tooltip(
+                    message: labels.continueWatching,
+                    child: Semantics(
+                      button: true,
+                      selected: centerActive,
+                      label: labels.continueWatching,
+                      excludeSemantics: true,
+                      child: Material(
+                        color: MareaColors.coral,
+                        shape: CircleBorder(
+                          side: BorderSide(
+                            color: centerActive ? MareaColors.lagoon : Colors.transparent,
+                            width: 2.5,
+                          ),
+                        ),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => onSelect(1),
+                          child: const SizedBox.square(
+                            dimension: 56,
+                            child: Center(
+                              child: MareaMark(
+                                size: 34,
+                                waveColor: MareaColors.onCoral,
+                                playColor: MareaColors.onCoral,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                item(2, Icons.favorite_border, Icons.favorite, labels.favorites),
+                item(3, Icons.settings_outlined, Icons.settings, labels.settings),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

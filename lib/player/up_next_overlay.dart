@@ -125,7 +125,7 @@ class _UpNextOverlayState extends State<UpNextOverlay> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: Material(
-              color: const Color(0xF2202023),
+              color: const Color(0xF21A2430),
               surfaceTintColor: Colors.transparent,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),

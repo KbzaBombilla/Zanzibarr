@@ -292,7 +292,7 @@ class _OverlayPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xB8141518),
+        color: const Color(0xB80B0F14),
         borderRadius: BorderRadius.circular(7),
         border: Border.all(color: const Color(0x33FFFFFF), width: 0.5),
       ),

@@ -8,6 +8,9 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'catalog/catalog_screen.dart';
 import 'l10n/app_localizations.dart';
 import 'library/local_library_screen.dart';
+import 'library/local_library.dart';
+import 'metadata/metadata_service.dart';
+import 'catalog/catalog_widgets.dart';
 import 'player/player_format.dart';
 import 'player/playback_history.dart';
 import 'player/playback_tabs.dart';
@@ -1096,6 +1099,38 @@ class _HistoryCard extends StatefulWidget {
 
 class _HistoryCardState extends State<_HistoryCard> {
   bool _focused = false;
+  final _metadata = MetadataService();
+  Future<MediaMetadata?>? _media;
+  String? _locale;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final lang = Localizations.localeOf(context).toLanguageTag();
+    if (_locale != lang) { _locale = lang; _media = _resolve(lang); }
+  }
+  @override
+  void didUpdateWidget(covariant _HistoryCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.entry.title != widget.entry.title || oldWidget.entry.nzbPath != widget.entry.nzbPath) {
+      _media = _resolve(_locale ?? 'es-ES');
+    }
+  }
+  Future<MediaMetadata?> _resolve(String language) async {
+    try {
+      final entry = widget.entry;
+      final info = parseLibraryRelease(entry.title);
+      final id = info.tmdbId;
+      if (id != null) return await _metadata.lookupById(tmdbId: id,
+        mediaType: info.season != null ? 'tv' : 'movie', language: language);
+      final title = info.season != null ? info.seriesTitle : MetadataService.parseRelease(entry.title).title;
+      if (title == null || title.isEmpty || RegExp(r'^[a-fA-F0-9]{24,}$').hasMatch(title)) return null;
+      return await _metadata.lookup(releaseTitle: title,
+        mediaType: info.season != null ? 'tv' : 'movie', language: language);
+    } catch (_) { return null; }
+  }
+  @override
+  void dispose() { _metadata.dispose(); super.dispose(); }
+
 
   @override
   Widget build(BuildContext context) {
@@ -1131,9 +1166,19 @@ class _HistoryCardState extends State<_HistoryCard> {
             children: [
               Row(
                 children: [
+                  FutureBuilder<MediaMetadata?>(future: _media, builder: (context, snapshot) =>
+                    SizedBox(width: 56, height: 84, child: ClipRRect(borderRadius: BorderRadius.circular(8),
+                      child: CatalogPoster(path: snapshot.data?.posterUrl(width: 342), icon: Icons.movie_outlined)))),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      entry.title,
+                    child: FutureBuilder<MediaMetadata?>(future: _media, builder: (context, snapshot) {
+                      final info = parseLibraryRelease(entry.title);
+                      final fallback = (info.season != null ? info.seriesTitle : MetadataService.parseRelease(entry.title).title) ?? '';
+                      final clean = fallback.isEmpty || RegExp(r'^[a-fA-F0-9]{24,}$').hasMatch(fallback) || fallback.contains('://') || fallback.contains('/')
+                          ? (Localizations.localeOf(context).languageCode == 'es' ? 'Contenido en progreso' : 'In progress') : fallback;
+                      final title = snapshot.data?.title ?? clean;
+                      return Text(
+                      info.season != null ? '$title · T${info.season} E${info.episode}' : title,
                       // Sezon paketi bölüm adları uzundur; tek satır + kesme
                       // bölüm numarasını yuttuğu için iki satıra izin verilir.
                       maxLines: 2,
@@ -1143,7 +1188,7 @@ class _HistoryCardState extends State<_HistoryCard> {
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                       ),
-                    ),
+                    ); }),
                   ),
                   const SizedBox(width: 8),
                   Text(

@@ -1238,11 +1238,36 @@ class PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  DateTime? _lastResumeFrame;
+  String? _lastResumeFrameKey;
+  bool _capturingResumeFrame = false;
+
+  Future<void> _captureResumeFrame({bool force = false}) async {
+    if (_disposing || !_playbackReady || _casting || _scrubbing || _capturingResumeFrame ||
+        _position <= const Duration(seconds: 3)) return;
+    if (_duration > Duration.zero && _position.inMilliseconds >= _duration.inMilliseconds * 0.97) return;
+    final now = DateTime.now();
+    final key = _resolvedEntryKey;
+    if (!force && _lastResumeFrame != null && _lastResumeFrameKey == key &&
+        now.difference(_lastResumeFrame!) < const Duration(seconds: 30)) return;
+    _capturingResumeFrame = true;
+    try {
+      final image = await _player.screenshot(format: 'image/jpeg', includeLibassSubtitles: false)
+          .timeout(const Duration(seconds: 2));
+      if (image == null || image.isEmpty || _resolvedEntryKey != key || _scrubbing) return;
+      await PlaybackThumbnailStore.save(widget.nzbPath, key, image);
+      _lastResumeFrame = now;
+      _lastResumeFrameKey = key;
+    } catch (_) { /* A thumbnail must never interrupt playback. */ }
+    finally { _capturingResumeFrame = false; }
+  }
+
   Future<void> _saveHistoryPosition() async {
     if (_disposing || !_playbackReady) return;
     final duration = _duration;
     final position = _position;
     if (position <= const Duration(seconds: 3)) return;
+    unawaited(_captureResumeFrame());
     try {
       await _historyStore.save(
         PlaybackHistoryEntry(
@@ -2983,6 +3008,9 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _closePlayer() async {
+    await _captureResumeFrame(force: true);
+    await _saveHistoryPosition();
+    if (!mounted) return;
     final state = _videoKey.currentState;
     if (state?.isFullscreen() ?? false) {
       await state!.exitFullscreen();

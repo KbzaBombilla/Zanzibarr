@@ -1,5 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'media_preferences.dart';
 
@@ -328,5 +332,38 @@ class PlaybackHistoryStore {
         }),
       );
     });
+  }
+}
+
+/// Private, best-effort resume thumbnails. Never stores frames in the keychain.
+class PlaybackThumbnailStore {
+  static Future<File> _file(String path, String? entryKey) async {
+    final root = await getApplicationSupportDirectory();
+    final dir = Directory('${root.path}/resume_thumbnails_v1');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final key = sha256.convert(utf8.encode(jsonEncode([path, entryKey])));
+    return File('${dir.path}/$key.jpg');
+  }
+  static Future<Uint8List?> load(String path, String? entryKey) async {
+    try {
+      final file = await _file(path, entryKey);
+      if (await file.exists()) return await file.readAsBytes();
+    } catch (_) {}
+    return null;
+  }
+  static Future<void> save(String path, String? entryKey, Uint8List image) async {
+    if (image.isEmpty || image.length > 4 * 1024 * 1024) return;
+    final file = await _file(path, entryKey);
+    final temp = File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+    await temp.writeAsBytes(image, flush: true);
+    await temp.rename(file.path);
+    // Bound the thumbnail store independently of history records.
+    final files = await file.parent.list().where((e) => e is File && e.path.endsWith('.jpg')).cast<File>().toList();
+    if (files.length > 40) {
+      final dated = <({File file, DateTime modified})>[];
+      for (final f in files) { try { dated.add((file: f, modified: await f.lastModified())); } catch (_) {} }
+      dated.sort((a,b) => b.modified.compareTo(a.modified));
+      for (final old in dated.skip(40)) { try { await old.file.delete(); } catch (_) {} }
+    }
   }
 }

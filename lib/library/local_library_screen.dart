@@ -482,13 +482,28 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
     return false;
   }
 
-  Future<void> _openMovie(LocalLibraryItem item) async {
+  String _movieGroupKey(LocalLibraryItem item) {
+    final id = item.tmdbId ?? int.tryParse(_resolved[_movieKey(item)]?.tmdbId ?? '');
+    // Never merge uncertain matches by title alone.
+    return id == null ? _movieKey(item) : 'tmdb:$id';
+  }
+
+  Map<String, List<LocalLibraryItem>> _movieGroups() {
+    final groups = <String, List<LocalLibraryItem>>{};
+    for (final item in _movies) {
+      groups.putIfAbsent(_movieGroupKey(item), () => []).add(item);
+    }
+    return groups;
+  }
+
+  Future<void> _openMovie(LocalLibraryItem item, List<LocalLibraryItem> versions) async {
     final metadata = _movieMeta(item);
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (context) => _MovieDetailsScreen(
         item: item,
         metadata: metadata,
-        onPlay: () => _play(item),
+        versions: versions,
+        onPlay: _play,
       ),
     ));
   }
@@ -551,7 +566,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
           bottom: showTabs
               ? TabBar(
                   tabs: [
-                    Tab(text: '${l10n.libraryMovies} (${_movies.length})'),
+                    Tab(text: '${l10n.libraryMovies} (${_movieGroups().length})'),
                     Tab(text: '${l10n.librarySeries} (${_series.length})'),
                   ],
                 )
@@ -610,8 +625,9 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
         ),
       );
     }
-    final movies = _movies.where((item) =>
-        _matches(_movieKey(item), item.title)).toList()
+    final groups = _movieGroups();
+    final movies = groups.values.where((versions) => versions.any((item) =>
+        _matches(_movieKey(item), item.title))).map((versions) => versions.first).toList()
       ..sort((a, b) => _compare(_movieKey(a), a.title, a.year,
           _movieKey(b), b.title, b.year));
     final seriesItems = _series.where((series) =>
@@ -654,14 +670,17 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen> {
                 emptyText: emptyText,
                 builder: (index) {
                   final item = movies[index];
+                  final versions = groups[_movieGroupKey(item)]!;
                   return _PosterTile(
                     key: ValueKey(_movieKey(item)),
                     metadata: _movieMeta(item),
                     fallbackTitle: item.title,
-                    subtitle: (_resolved[_movieKey(item)]?.year ?? item.year)?.toString(),
+                    subtitle: versions.length > 1
+                        ? _label('${versions.length} versiones', '${versions.length} versions')
+                        : (_resolved[_movieKey(item)]?.year ?? item.year)?.toString(),
                     icon: Icons.movie_outlined,
-                    onTap: () => _openMovie(item),
-                    onLongPress: () => _showActions(item),
+                    onTap: () => _openMovie(item, versions),
+                    onLongPress: versions.length == 1 ? () => _showActions(item) : null,
                   );
                 },
               ),
@@ -852,11 +871,32 @@ class _MediaDetailsHeader extends StatelessWidget {
   }
 }
 
+// Labels are inferred from the release name, not from playback inspection.
+String _versionLabel(BuildContext context, LocalLibraryItem item) {
+  final name = item.releaseName.toLowerCase();
+  final labels = <String>[
+    if (RegExp(r'\b(2160p|4k|uhd)\b').hasMatch(name)) '4K UHD'
+    else if (RegExp(r'\b1080[pi]\b').hasMatch(name)) '1080p'
+    else if (RegExp(r'\b720p\b').hasMatch(name)) '720p'
+    else if (RegExp(r'\b(480p|576p)\b').hasMatch(name)) 'SD'
+    else _detailLabel(context, 'Calidad desconocida', 'Unknown quality'),
+    if (RegExp(r'\b(dv|dovi|dolby[ ._-]?vision)\b').hasMatch(name)) 'Dolby Vision',
+    if (RegExp(r'\bhdr10(?:\+|plus)').hasMatch(name)) 'HDR10+'
+    else if (RegExp(r'\bhdr10\b').hasMatch(name)) 'HDR10'
+    else if (RegExp(r'\bhdr\b').hasMatch(name)) 'HDR',
+    if (RegExp(r'\bsdr\b').hasMatch(name)) 'SDR',
+    if (RegExp(r'\b(hevc|[xh][ ._-]?265)\b').hasMatch(name)) 'HEVC'
+    else if (RegExp(r'\b(avc|[xh][ ._-]?264)\b').hasMatch(name)) 'H.264',
+  ];
+  return labels.join(' · ');
+}
+
 class _MovieDetailsScreen extends StatelessWidget {
-  const _MovieDetailsScreen({required this.item, required this.metadata, required this.onPlay});
+  const _MovieDetailsScreen({required this.item, required this.metadata, required this.versions, required this.onPlay});
   final LocalLibraryItem item;
   final Future<MediaMetadata?> metadata;
-  final Future<void> Function() onPlay;
+  final List<LocalLibraryItem> versions;
+  final Future<void> Function(LocalLibraryItem) onPlay;
 
   @override
   Widget build(BuildContext context) {
@@ -873,9 +913,22 @@ class _MovieDetailsScreen extends StatelessWidget {
             _MediaDetailsHeader(data: data, title: title,
               fallbackYear: item.year, icon: Icons.movie_outlined),
             const SizedBox(height: 24),
-            FilledButton.icon(onPressed: onPlay,
-              icon: const Icon(Icons.play_arrow_rounded),
-              label: Text(AppLocalizations.of(context).play)),
+            if (versions.length == 1)
+              FilledButton.icon(onPressed: () => onPlay(item),
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: Text(AppLocalizations.of(context).play))
+            else ...[
+              Text(_detailLabel(context, 'Seleccionar versión', 'Select version'),
+                  style: Theme.of(context).textTheme.titleLarge),
+              for (final version in versions)
+                ListTile(
+                  leading: const Icon(Icons.movie_outlined),
+                  title: Text(_versionLabel(context, version)),
+                  subtitle: Text(version.releaseName),
+                  trailing: const Icon(Icons.play_arrow_rounded),
+                  onTap: () => onPlay(version),
+                ),
+            ],
             const SizedBox(height: 20),
           ]),
         );
@@ -925,7 +978,12 @@ class _SeriesScreenState extends State<_SeriesScreen> {
     final rows = <Widget>[];
     int? season;
     final seasons = _episodes.map((e) => e.season).whereType<int>().toSet().toList()..sort();
+    final episodeGroups = <String, List<LocalLibraryItem>>{};
     for (final item in _episodes) {
+      episodeGroups.putIfAbsent('${item.season}:${item.episode}', () => []).add(item);
+    }
+    for (final versions in episodeGroups.values) {
+      final item = versions.first;
       if (_selectedSeason != null && item.season != _selectedSeason) continue;
       if (item.season != season) {
         season = item.season;
@@ -947,10 +1005,29 @@ class _SeriesScreenState extends State<_SeriesScreen> {
         ListTile(
           leading: CircleAvatar(child: Text('${item.episode}')),
           title: Text(item.episodeTitle ?? code),
-          subtitle: Text(code),
+          subtitle: Text(versions.length == 1 ? code : '$code · ${versions.length} ${_detailLabel(context, 'versiones', 'versions')}'),
           trailing: const Icon(Icons.play_arrow_rounded),
-          onTap: () => widget.onPlay(item),
-          onLongPress: () => _actions(item),
+          onTap: () async {
+            if (versions.length == 1) {
+              await widget.onPlay(item);
+              return;
+            }
+            final selected = await showModalBottomSheet<LocalLibraryItem>(
+              context: context,
+              showDragHandle: true,
+              builder: (sheetContext) => SafeArea(child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final version in versions)
+                    ListTile(title: Text(_versionLabel(sheetContext, version)),
+                      subtitle: Text(version.releaseName),
+                      onTap: () => Navigator.pop(sheetContext, version)),
+                ],
+              )),
+            );
+            if (mounted && selected != null) await widget.onPlay(selected);
+          },
+          onLongPress: versions.length == 1 ? () => _actions(item) : null,
         ),
       );
     }
@@ -977,7 +1054,7 @@ class _SeriesScreenState extends State<_SeriesScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(l10n.libraryEpisodes('${_episodes.length}'), style: theme.textTheme.titleMedium),
+                  Text(l10n.libraryEpisodes('${episodeGroups.length}'), style: theme.textTheme.titleMedium),
                   const SizedBox(height: 12),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     ChoiceChip(label: Text(_detailLabel(context, 'Todas', 'All')),

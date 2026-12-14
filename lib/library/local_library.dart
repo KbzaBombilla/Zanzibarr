@@ -473,7 +473,14 @@ class LocalLibraryStore {
         final size = await staged.length();
         final candidates = index.putIfAbsent(size, () => []);
         File? match;
+        // Same bytes alone are insufficient when a different name or sidecar
+        // may carry edition information. Only skip an exact same-name import
+        // with no incoming manifest; other copies can be reviewed explicitly.
+        final incomingManifest = files.any((entry) => nameOf(entry).toLowerCase() ==
+            '${name.substring(0, name.length - 4)}.manifest.json'.toLowerCase());
         for (final candidate in candidates) {
+          if (incomingManifest ||
+              candidate.path.split(Platform.pathSeparator).last != name) continue;
           if (await _sameBytes(staged, candidate)) { match = candidate; break; }
         }
         final stem = name.substring(0, name.length - 4);
@@ -529,10 +536,12 @@ class LocalLibraryStore {
         for (final candidate in keep) {
           if (!await _sameBytes(file, candidate)) continue;
           final other = _sidecarFor(candidate.path);
-          if (await sidecar.exists() && await other.exists() &&
-              !await _sameBytes(sidecar, other)) continue;
-          // Prefer the file with a manifest. Never discard unique metadata.
-          if (await sidecar.exists() && !await other.exists()) continue;
+          final hasSidecar = await sidecar.exists();
+          if (hasSidecar != await other.exists()) continue;
+          if (hasSidecar && !await _sameBytes(sidecar, other)) continue;
+          final first = await _itemFor(file, imported: true);
+          final second = await _itemFor(candidate, imported: true);
+          if (first.releaseName != second.releaseName) continue;
           duplicateOf = candidate;
           break;
         }

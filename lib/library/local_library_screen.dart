@@ -72,6 +72,12 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   int _catalogTab = 0;
   int _catalogTabRequest = 0;
   Set<String> _favorites = <String>{};
+  // Quick filters (catalog and My list). Resolution uses _qualityRank:
+  // 4 = 4K, 3 = 1080p. Quality applies to movies only (it varies per episode).
+  int? _resolutionFilter;
+  bool _hdrFilter = false;
+  String? _genreFilter;
+  int? _decadeFilter;
   Timer? _syncTimer;
   String? _syncSignature;
   bool _polling = false;
@@ -85,6 +91,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     Map<String, List<LocalLibraryItem>> groups,
     List<LocalLibraryItem> movies,
     List<LocalSeries> series,
+    int movieTotal,
+    int seriesTotal,
   })? _viewCache;
   Object? _groupsCacheKey;
   Map<String, List<LocalLibraryItem>>? _groupsCache;
@@ -273,7 +281,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     return result;
   }
 
-  Widget _libraryControls(int movieCount, int seriesCount) {
+  Widget _libraryControls(int movieCount, int seriesCount, int movieTotal, int seriesTotal) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
       child: Column(
@@ -298,6 +306,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             ),
           ),
           const SizedBox(height: 8),
+          _quickFilters(),
           DropdownButton<_LibrarySort>(
             isExpanded: true,
             value: _sort,
@@ -318,7 +327,11 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                   child: Text(_label('Mejor valoradas', 'Highest rated'))),
             ],
           ),
-          if (_query.trim().isNotEmpty)
+          if (_filtering)
+            Text(_label(
+                '$movieCount de $movieTotal películas · $seriesCount de $seriesTotal series',
+                '$movieCount of $movieTotal movies · $seriesCount of $seriesTotal series'))
+          else if (_query.trim().isNotEmpty)
             Text(_label('$movieCount películas · $seriesCount series',
                 '$movieCount movies · $seriesCount series')),
           if (_refreshing && !_loading) const LinearProgressIndicator(minHeight: 2),
@@ -1018,12 +1031,14 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     final groups = view.groups;
     final movies = view.movies;
     final seriesItems = view.series;
-    final emptyText = _query.trim().isEmpty
+    final emptyText = _filtering
+        ? _label('Ningún título coincide con los filtros.', 'No titles match the filters.')
+        : _query.trim().isEmpty
         ? (_destination == 2 ? _label('No hay favoritos todavía.', 'No favorites yet.') : l10n.libraryTabEmpty)
         : _label('No se encontraron resultados', 'No results found');
     return Column(
       children: [
-        _libraryControls(movies.length, seriesItems.length),
+        _libraryControls(movies.length, seriesItems.length, view.movieTotal, view.seriesTotal),
         if (!_postersAvailable)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -1215,24 +1230,217 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     Map<String, List<LocalLibraryItem>> groups,
     List<LocalLibraryItem> movies,
     List<LocalSeries> series,
+    int movieTotal,
+    int seriesTotal,
   }) _view() {
-    final key = (_movies, _series, _resolvedVersion, _query, _sort, _destination, _favorites);
+    final key = (_movies, _series, _resolvedVersion, _query, _sort, _destination, _favorites,
+        _resolutionFilter, _hdrFilter, _genreFilter, _decadeFilter);
     final cached = _viewCache;
     if (cached != null && _viewCacheKey == key) return cached;
     final groups = _movieGroups();
-    final movies = groups.values.where((versions) =>
+    final baseMovies = groups.values.where((versions) =>
         (_destination != 2 || versions.any(_isMovieFavorite)) &&
-        versions.any((item) => _matches(_movieKey(item), item.title)))
+        versions.any((item) => _matches(_movieKey(item), item.title))).toList();
+    final movies = baseMovies.where(_movieFilterMatch)
         .map((versions) => versions.first).toList()
       ..sort((a, b) => _compare(_movieKey(a), a.title, a.year,
           _movieKey(b), b.title, b.year));
-    final seriesItems = _series.where((series) =>
+    final baseSeries = _series.where((series) =>
         (_destination != 2 || _favorites.contains(_seriesFavorite(series))) &&
-        _matches(_seriesKey(series), _seriesTitle(series))).toList()
+        _matches(_seriesKey(series), _seriesTitle(series))).toList();
+    final seriesItems = baseSeries
+        .where((series) => _metaFilterMatch(_seriesKey(series), null)).toList()
       ..sort((a, b) => _compare(_seriesKey(a), _seriesTitle(a), null,
           _seriesKey(b), _seriesTitle(b), null));
     _viewCacheKey = key;
-    return _viewCache = (groups: groups, movies: movies, series: seriesItems);
+    return _viewCache = (
+      groups: groups,
+      movies: movies,
+      series: seriesItems,
+      movieTotal: baseMovies.length,
+      seriesTotal: baseSeries.length,
+    );
+  }
+
+  bool get _filtering =>
+      _resolutionFilter != null || _hdrFilter || _genreFilter != null || _decadeFilter != null;
+
+  void _clearFilters() {
+    _resolutionFilter = null;
+    _hdrFilter = false;
+    _genreFilter = null;
+    _decadeFilter = null;
+  }
+
+  /// A movie passes when one of its versions has the chosen resolution and
+  /// HDR flag (both on the same copy), and its metadata matches.
+  bool _movieFilterMatch(List<LocalLibraryItem> versions) {
+    if (_resolutionFilter != null || _hdrFilter) {
+      final ok = versions.any((v) =>
+          (_resolutionFilter == null || _qualityRank(v) == _resolutionFilter) &&
+          (!_hdrFilter || _isHdr(v)));
+      if (!ok) return false;
+    }
+    return _metaFilterMatch(_movieKey(versions.first), versions.first.year);
+  }
+
+  bool _metaFilterMatch(String key, int? fallbackYear) {
+    final meta = _resolved[key];
+    if (_genreFilter != null && !(meta?.genres.contains(_genreFilter) ?? false)) {
+      return false;
+    }
+    if (_decadeFilter != null) {
+      final year = meta?.year ?? fallbackYear;
+      if (year == null || year ~/ 10 * 10 != _decadeFilter) return false;
+    }
+    return true;
+  }
+
+  String _decadeLabel(int decade) => _label('Años $decade', '${decade}s');
+
+  /// Genres and decades present in the library, with how many titles each.
+  ({Map<String, int> genres, Map<int, int> decades, int unresolved}) _filterOptions() {
+    final genres = <String, int>{};
+    final decades = <int, int>{};
+    var unresolved = 0;
+    void add(String key, int? fallbackYear) {
+      final meta = _resolved[key];
+      if (meta == null) unresolved++;
+      for (final genre in meta?.genres ?? const <String>[]) {
+        genres[genre] = (genres[genre] ?? 0) + 1;
+      }
+      final year = meta?.year ?? fallbackYear;
+      if (year != null) decades[year ~/ 10 * 10] = (decades[year ~/ 10 * 10] ?? 0) + 1;
+    }
+    for (final versions in _movieGroups().values) {
+      add(_movieKey(versions.first), versions.first.year);
+    }
+    for (final series in _series) {
+      add(_seriesKey(series), null);
+    }
+    return (genres: genres, decades: decades, unresolved: unresolved);
+  }
+
+  Future<void> _pickFilter<T>({
+    required String title,
+    required List<(T, String)> options,
+    required T? current,
+    required void Function(T? value) apply,
+    String? note,
+  }) async {
+    final pick = await showModalBottomSheet<_Pick<T>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) {
+        final theme = Theme.of(context);
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  child: Text(title, style: theme.textTheme.titleMedium),
+                ),
+                if (note != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                    child: Text(note, style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    )),
+                  ),
+                ListTile(
+                  title: Text(_label('Todos', 'All')),
+                  trailing: current == null ? const Icon(Icons.check_rounded) : null,
+                  onTap: () => Navigator.pop(context, _Pick<T>(null)),
+                ),
+                for (final (value, label) in options)
+                  ListTile(
+                    title: Text(label),
+                    trailing: value == current ? const Icon(Icons.check_rounded) : null,
+                    onTap: () => Navigator.pop(context, _Pick<T>(value)),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (pick != null && mounted) setState(() => apply(pick.value));
+  }
+
+  Future<void> _pickGenre() {
+    final options = _filterOptions();
+    final genres = options.genres.keys.toList()
+      ..sort((a, b) => _normalizeTitle(a).compareTo(_normalizeTitle(b)));
+    return _pickFilter<String>(
+      title: _label('Géneros', 'Genres'),
+      options: [for (final g in genres) (g, '$g (${options.genres[g]})')],
+      current: _genreFilter,
+      note: options.unresolved > 0
+          ? _label('${options.unresolved} títulos aún sin ficha de TMDB no aparecen al filtrar por género.',
+              '${options.unresolved} titles without TMDB details yet are left out of genre filters.')
+          : null,
+      apply: (value) => _genreFilter = value,
+    );
+  }
+
+  Future<void> _pickDecade() {
+    final decades = _filterOptions().decades;
+    final keys = decades.keys.toList()..sort((a, b) => b.compareTo(a));
+    return _pickFilter<int>(
+      title: _label('Año de estreno', 'Release year'),
+      options: [for (final d in keys) (d, '${_decadeLabel(d)} (${decades[d]})')],
+      current: _decadeFilter,
+      apply: (value) => _decadeFilter = value,
+    );
+  }
+
+  /// Horizontal quick filters. Quality chips hide on the series tab.
+  Widget _quickFilters() => Builder(builder: (context) {
+        final tabs = DefaultTabController.maybeOf(context);
+        if (tabs == null) return _filterRow(seriesTab: false);
+        return AnimatedBuilder(
+          animation: tabs,
+          builder: (context, _) => _filterRow(seriesTab: tabs.index == 1),
+        );
+      });
+
+  Widget _filterRow({required bool seriesTab}) {
+    Widget chip(String label, bool selected, VoidCallback onTap) => Padding(
+          padding: const EdgeInsetsDirectional.only(end: 8),
+          child: FilterChip(
+            label: Text(label),
+            selected: selected,
+            showCheckmark: false,
+            onSelected: (_) => onTap(),
+          ),
+        );
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          chip(_label('Todas', 'All'), !_filtering, () => setState(_clearFilters)),
+          if (!seriesTab) ...[
+            chip('4K', _resolutionFilter == 4, () => setState(
+                () => _resolutionFilter = _resolutionFilter == 4 ? null : 4)),
+            chip('1080p', _resolutionFilter == 3, () => setState(
+                () => _resolutionFilter = _resolutionFilter == 3 ? null : 3)),
+            chip('HDR', _hdrFilter, () => setState(() => _hdrFilter = !_hdrFilter)),
+          ],
+          if (_postersAvailable)
+            chip(_genreFilter ?? _label('Géneros', 'Genres'), _genreFilter != null,
+                () => unawaited(_pickGenre())),
+          chip(_decadeFilter == null ? _label('Año', 'Year') : _decadeLabel(_decadeFilter!),
+              _decadeFilter != null, () => unawaited(_pickDecade())),
+        ],
+      ),
+    );
   }
 
   Widget _grid({
@@ -1680,6 +1888,19 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
       },
     );
   }
+}
+
+/// HDR in any form (HDR, HDR10, HDR10+, Dolby Vision), from the release name.
+bool _isHdr(LocalLibraryItem item) => RegExp(
+      r'\b(hdr|hdr10|hdr10\+|hdr10plus|dv|dovi|dolby[ ._-]?vision)\b',
+    ).hasMatch(item.releaseName.toLowerCase()) ||
+    item.releaseName.toLowerCase().contains('hdr10+');
+
+/// Result of a filter sheet: [value] null means "all"; a null pick means
+/// the sheet was dismissed without a choice.
+class _Pick<T> {
+  const _Pick(this.value);
+  final T? value;
 }
 
 int _qualityRank(LocalLibraryItem item) {

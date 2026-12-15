@@ -3,6 +3,7 @@
 ## [Sin publicar] — rama `audit/optimizacion-y-rediseno` (2026-12-14)
 
 ### Diseño e identidad (propuesta E, nombre Marea)
+- Filtros rápidos en Catálogo y Mi lista: Todas · 4K · 1080p · HDR · Géneros · Año (por décadas). La calidad se aplica solo a películas; el contador muestra «X de Y» con filtros activos.
 - Fase 2: pestaña Inicio «Tu corriente de hoy», dock con botón central, ficha a sangre con hoja de calidades, paleta Marea en el reproductor y transiciones de 240 ms.
 - Nuevo sistema de diseño `lib/theme/marea_theme.dart` (oscuro por defecto y claro) aplicado a toda la app vía `ThemeData`.
 - Carátulas con esquina «gota», logotipo vectorial en catálogo, arranque e inicio; divisor de onda.

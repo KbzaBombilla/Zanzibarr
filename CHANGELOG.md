@@ -18,6 +18,8 @@
 - Trabajo en segundo plano: corregido fallo silencioso con bibliotecas >2 000 títulos (`lib/storage/off_thread.dart`).
 
 ### Corregido
+- LG webOS: la app no conservaba nada guardado en el almacenamiento seguro (cuenta de Usenet, claves, emparejado con el móvil) porque faltaba el permiso `securitykey.operation` en `webos/meta/appinfo.json`; el plugin de LG devolvía vacío sin avisar. Detectado en una LG OLED48C4 real: el emparejado se completaba y la siguiente orden ya se rechazaba.
+- «Copiar biblioteca a la tele» distingue ahora el reloj desfasado de un emparejado perdido.
 - «Seguir viendo» guarda los fotogramas a 640 px en vez de a resolución completa (de 1–3 MB a decenas de KB).
 - Abrir la biblioteca con muchos títulos es ≈2× más rápido (escaneo en lotes paralelos).
 - Elegir un NZB sin extensión ya no carga el archivo entero en memoria para comprobarlo.

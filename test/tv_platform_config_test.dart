@@ -146,6 +146,9 @@ void main() {
     expect(info['title'], 'Zanzibarr');
     expect(info['type'], 'native');
     expect(info['transparent'], isTrue);
+    // flutter_secure_storage_webos encrypts through the TV key manager; without
+    // this ACG every read silently returns nothing (settings and TV pairing lost).
+    expect(info['requiredACG'], contains('securitykey.operation'));
   });
 
   test('Rust webOS plugin is an FFI bundle with the correct library name', () {

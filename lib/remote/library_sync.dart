@@ -274,6 +274,11 @@ class _CopyLibraryDialogState extends State<_CopyLibraryDialog> {
 
   String _errorText(BuildContext context) {
     final error = _error;
+    if (error is RemoteException && error.status == 401 && error.message == 'clock') {
+      return _t(context,
+          'La hora de la tele y la del teléfono no coinciden. Ajusta la fecha y hora automáticas en la tele y reintenta.',
+          'The TV and phone clocks differ. Turn on automatic date and time on the TV and try again.');
+    }
     if (error is RemoteException && error.status == 401) {
       return _t(context,
           'La tele ya no reconoce este teléfono. Olvídala en la lista y vuelve a emparejarla.',

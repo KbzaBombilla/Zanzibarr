@@ -56,12 +56,15 @@ iPhone (main.dart)                         TV (tv_main.dart, Tizen/webOS)
    clave derivada (código + 2 nonces)        (tv_remote_host.dart)
  ── POST /play (NZB + manifiesto + minuto) ▶ importa a su biblioteca → abre el reproductor
  ── /control, /status (firmados HMAC) ─────▶ remote_playback_hub.dart ⇄ TvPlayerScreen
+ library_sync.dart ── POST /library/import ▶ importa por lotes (≤64 títulos / 8 MB)
+   registro de lo ya enviado por tele          y avisa a la biblioteca abierta
 ```
 
 - Descubrimiento sin multicast (en iOS el multicast exige un permiso especial de Apple): se pregunta a las 254 direcciones de la red local en paralelo, 700 ms cada una.
 - Seguridad: el código y la clave nunca viajan; las órdenes llevan HMAC-SHA256 con marca de tiempo (±120 s) y se rechazan repeticiones. Quien capture el emparejado en la misma red podría probar el millón de códigos sin conexión, así que conviene emparejar en la red de casa. Las credenciales de Usenet no salen de cada aparato.
 - La tele guarda los móviles emparejados y el móvil las teles en el almacenamiento seguro (llavero / CKMC).
 - Al cerrar el mando, el móvil guarda la posición en su «Seguir viendo».
+- Copiar biblioteca: el móvil manda los NZB (y sus manifiestos) en lotes; la tele los importa uno detrás de otro (sin pisarse con /play) con la deduplicación habitual, y separa en rondas los títulos con el mismo nombre de archivo. El móvil guarda en `remote/library_sent_<tele>.json` (solo rutas, tamaños y fechas) qué ha enviado; se borra al olvidar la tele.
 - Pendiente: receptor en Android TV (usa `main.dart` y el reproductor media_kit, aún no conectado al hub) y lista de móviles emparejados en los Ajustes de la tele (hoy se olvida desde el móvil).
 
 ## Concurrencia

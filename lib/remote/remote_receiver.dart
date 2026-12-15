@@ -142,6 +142,15 @@ class MareaRemoteReceiver {
   DateTime? _lastPairingStart;
   final _recentSignatures = <String>{}; // insertion-ordered (LinkedHashSet)
 
+  // Library imports run one at a time: /play and "copy library" may overlap.
+  Future<void> _importQueue = Future<void>.value();
+
+  Future<T> _serialImport<T>(Future<T> Function() task) {
+    final result = _importQueue.then((_) => task());
+    _importQueue = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
   /// Port actually bound (differs from [port] when 0 was requested in tests).
   int? get boundPort => _server?.port;
 
@@ -179,11 +188,14 @@ class MareaRemoteReceiver {
       } else if (method == 'POST' && route == '/pair/finish') {
         result = await _pairFinish(_json(await _readBody(request, 4096)));
       } else {
-        final limit = route == '/play' ? kRemoteMaxNzbBytes * 4 ~/ 3 + 2 * 1024 * 1024 : 16 * 1024;
+        final large = route == '/play' || route == '/library/import';
+        final limit = large ? kRemoteMaxNzbBytes * 4 ~/ 3 + 2 * 1024 * 1024 : 16 * 1024;
         final body = await _readBody(request, limit);
         final client = await _authenticate(request, path, body);
         if (method == 'POST' && route == '/play') {
           result = await _play(_json(body));
+        } else if (method == 'POST' && route == '/library/import') {
+          result = await _importLibrary(_json(body));
         } else if (method == 'POST' && route == '/control') {
           result = await _control(_json(body));
         } else if (method == 'GET' && route == '/status') {
@@ -337,12 +349,61 @@ class MareaRemoteReceiver {
         files.add(XFile(manifest.path));
       }
       final imported = <String, File>{};
-      await _library.importFiles(files, imported: imported);
+      await _serialImport(() => _library.importFiles(files, imported: imported));
+      LocalLibraryStore.changes.value++;
       final target = imported[stem.toLowerCase()];
       if (target == null) throw const _HttpError(422, 'not imported');
       _hub.pendingSeek = play.position;
       await host.openPlayer(target.path, entryKey: play.entryKey);
       return {'ok': true};
+    } finally {
+      try {
+        await staging.delete(recursive: true);
+      } catch (_) {}
+    }
+  }
+
+  /// Saves a batch of the phone's library. The library drops copies it already
+  /// has (same segments and manifest) or that were removed on the TV.
+  Future<Object> _importLibrary(Map<String, Object?> body) async {
+    final batch = parseLibraryBatch(body);
+    final staging = await Directory.systemTemp.createTemp('marea_sync_');
+    try {
+      var added = 0, known = 0, round = 0;
+      var pending = batch;
+      // importFiles pairs a manifest with its NZB by file name, so titles
+      // sharing a name (from different phone folders) go in separate rounds.
+      while (pending.isNotEmpty) {
+        final names = <String>{};
+        final now = <RemoteLibraryFile>[], later = <RemoteLibraryFile>[];
+        for (final file in pending) {
+          (names.add(file.nzbName.toLowerCase()) ? now : later).add(file);
+        }
+        final dir = await Directory(
+          '${staging.path}${Platform.pathSeparator}${round++}',
+        ).create();
+        final files = <XFile>[];
+        for (final file in now) {
+          final nzb = File('${dir.path}${Platform.pathSeparator}${file.nzbName}');
+          await nzb.writeAsBytes(file.nzb, flush: true);
+          files.add(XFile(nzb.path));
+          if (file.manifest != null) {
+            final stem = file.nzbName.substring(0, file.nzbName.length - 4);
+            final manifest = File('${dir.path}${Platform.pathSeparator}$stem.manifest.json');
+            await manifest.writeAsString(file.manifest!, flush: true);
+            files.add(XFile(manifest.path));
+          }
+        }
+        final (newOnes, skipped) = await _serialImport(() async {
+          final count = await _library.importFiles(files);
+          return (count, _library.lastSkippedDuplicates);
+        });
+        added += newOnes;
+        known += skipped;
+        pending = later;
+      }
+      if (added > 0) LocalLibraryStore.changes.value++;
+      return RemoteLibraryReply(added: added, known: known).toJson();
     } finally {
       try {
         await staging.delete(recursive: true);

@@ -9,6 +9,7 @@ import '../l10n/app_localizations.dart';
 import '../metadata/metadata_service.dart';
 import '../player/player_launcher.dart';
 import '../player/playback_history.dart';
+import '../remote/library_sync.dart';
 import '../remote/send_to_tv.dart';
 import '../theme/marea_theme.dart';
 import 'local_library.dart';
@@ -360,6 +361,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    LocalLibraryStore.changes.addListener(_onLibraryChanged);
     if (widget.catalogHome && _store.supportsSyncFolder) {
       _syncTimer = Timer.periodic(const Duration(seconds: 30),
           (_) => unawaited(_pollFolder()));
@@ -371,12 +373,18 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   void dispose() {
     // Yalnızca kendi oluşturduğumuz servisi kapatırız.
     WidgetsBinding.instance.removeObserver(this);
+    LocalLibraryStore.changes.removeListener(_onLibraryChanged);
     _syncTimer?.cancel();
     _generation++;
     _metadataRefresh?.cancel();
     _searchController.dispose();
     // The shared MetadataService outlives this screen; never dispose it.
     super.dispose();
+  }
+
+  // Titles arrived from a phone ("Enviar a la TV" / copy library).
+  void _onLibraryChanged() {
+    if (mounted && !_busy) unawaited(_reload());
   }
 
   /// Klasörleri yeniden tarar; TMDB anahtarı Ayarlar'da yeni girilmiş
@@ -874,6 +882,17 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             leading: const Icon(Icons.refresh_rounded),
             title: Text(_label('Actualizar biblioteca', 'Refresh library')),
             onTap: _busy || _loading || _refreshing ? null : _reload,
+          ),
+          if (SendToTv.enabled) ListTile(
+            leading: const Icon(Icons.connected_tv_rounded),
+            title: Text(_label('Copiar biblioteca a la tele', 'Copy library to the TV')),
+            subtitle: Text(_label(
+              'Pasa tus NZB a Marea TV para verlos allí sin el teléfono. Solo se envía lo nuevo.',
+              'Copies your NZBs to Marea TV so it plays them without the phone. Only new titles are sent.')),
+            onTap: _busy || _loading ? null : () => unawaited(showCopyLibraryToTv(
+              context,
+              nzbPaths: () async => [for (final item in await _store.scan()) item.nzbPath],
+            )),
           ),
           ListTile(
             leading: const Icon(Icons.cleaning_services_outlined),

@@ -181,3 +181,74 @@ String sanitizeNzbName(String name) {
   if (base.length > 180) base = '${base.substring(0, 176)}.nzb';
   return base;
 }
+
+/// Raw NZB bytes per "copy library" request; one larger title goes alone.
+const int kRemoteLibraryBatchBytes = 8 * 1024 * 1024;
+
+/// Titles per "copy library" request.
+const int kRemoteLibraryBatchItems = 64;
+
+/// One library title (NZB plus optional manifest) copied to the TV.
+class RemoteLibraryFile {
+  const RemoteLibraryFile({required this.nzbName, required this.nzb, this.manifest});
+
+  final String nzbName;
+  final Uint8List nzb;
+  final String? manifest;
+
+  Map<String, Object?> toJson() => {
+        'nzbName': nzbName,
+        'nzb': base64Encode(nzb),
+        if (manifest != null) 'manifest': manifest,
+      };
+
+  /// Validates untrusted input; throws [FormatException] when malformed.
+  factory RemoteLibraryFile.fromJson(Object? json) {
+    if (json is! Map) throw const FormatException('file');
+    final name = json['nzbName'];
+    final data = json['nzb'];
+    if (name is! String || data is! String) throw const FormatException('missing nzb');
+    final bytes = base64Decode(data);
+    if (bytes.isEmpty || bytes.length > kRemoteMaxNzbBytes) {
+      throw const FormatException('nzb size');
+    }
+    final manifest = json['manifest'];
+    return RemoteLibraryFile(
+      nzbName: sanitizeNzbName(name),
+      nzb: bytes,
+      manifest: manifest is String && manifest.length <= 1024 * 1024 ? manifest : null,
+    );
+  }
+}
+
+/// Parses a "copy library" request body; throws [FormatException].
+List<RemoteLibraryFile> parseLibraryBatch(Map<String, Object?> json) {
+  final files = json['files'];
+  if (files is! List || files.isEmpty || files.length > kRemoteLibraryBatchItems) {
+    throw const FormatException('files');
+  }
+  final parsed = files.map(RemoteLibraryFile.fromJson).toList();
+  final total = parsed.fold<int>(0, (sum, f) => sum + f.nzb.length);
+  if (parsed.length > 1 && total > kRemoteLibraryBatchBytes) {
+    throw const FormatException('batch size');
+  }
+  return parsed;
+}
+
+/// What the TV did with one "copy library" request.
+class RemoteLibraryReply {
+  const RemoteLibraryReply({required this.added, required this.known});
+
+  /// New titles saved on the TV.
+  final int added;
+
+  /// Titles the TV already had (or that were removed there on purpose).
+  final int known;
+
+  Map<String, Object?> toJson() => {'added': added, 'known': known};
+
+  factory RemoteLibraryReply.fromJson(Map<String, Object?> json) => RemoteLibraryReply(
+        added: (json['added'] as num?)?.toInt() ?? 0,
+        known: (json['known'] as num?)?.toInt() ?? 0,
+      );
+}

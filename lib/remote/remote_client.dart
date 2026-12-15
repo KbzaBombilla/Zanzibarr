@@ -283,6 +283,14 @@ class MareaRemoteClient {
         body: request.toJson(), auth: tv, timeout: const Duration(seconds: 30),
       ));
 
+  /// Copies a batch of library titles; the TV skips the ones it already has.
+  Future<RemoteLibraryReply> importLibrary(PairedTv tv, List<RemoteLibraryFile> files) async =>
+      RemoteLibraryReply.fromJson(await _ok(_send(
+        tv.host, tv.port, 'POST', '/library/import',
+        body: {'files': [for (final file in files) file.toJson()]},
+        auth: tv, timeout: const Duration(minutes: 2),
+      )));
+
   Future<void> control(PairedTv tv, RemoteAction action, {Duration? position}) => _ok(_send(
         tv.host, tv.port, 'POST', '/control',
         body: {'action': action.name, if (position != null) 'positionMs': position.inMilliseconds},

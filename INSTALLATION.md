@@ -37,6 +37,8 @@ La tele reproduce desde Usenet con su propia cuenta; el iPhone solo le pasa el N
 4. **Configura en la tele** tu proveedor de Usenet (y TMDB si quieres carátulas) en Ajustes. Las contraseñas se guardan solo en la tele.
 5. **Empareja**: deja Marea abierta en la tele, y en el iPhone abre una película → *Enviar a la TV*. Elige la tele y escribe el código de 6 cifras que aparece en pantalla. Solo hace falta una vez.
 
+**Sin indexador:** en el iPhone, *Gestionar biblioteca → Copiar biblioteca a la tele* pasa todos tus NZB a la tele de una vez, para elegir allí sin el móvil. Repetirlo solo envía lo nuevo.
+
 Si el iPhone no la encuentra: misma Wi-Fi (no la de invitados), permiso de *Red local* para Marea en Ajustes de iOS, o escribe la IP de la tele en *Introducir la IP de la tele*. Puerto usado: TCP 47820.
 
 ## Recuperación y reversión

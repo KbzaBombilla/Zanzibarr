@@ -325,6 +325,10 @@ class LocalLibraryStore {
   /// read cache is loaded once instead of once per widget.
   static final LocalLibraryStore shared = LocalLibraryStore();
 
+  /// Bumped when titles arrive from outside the visible screen (a phone
+  /// sending to the TV) so open library screens rescan.
+  static final ValueNotifier<int> changes = ValueNotifier<int>(0);
+
   /// Testlerde geçici kök; null ise uygulama destek dizini.
   final Directory? directory;
 

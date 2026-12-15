@@ -6,6 +6,7 @@
 - Nuevo botón «Enviar a la TV» en la ficha de película y en cada episodio (iPhone y Android). La tele (app Marea para LG webOS o Samsung Tizen) reproduce desde Usenet con su propia cuenta, en calidad original; el móvil hace de mando (pausa, ±10/30 s, barra, detener) y guarda el punto en «Seguir viendo».
 - Emparejado con código de 6 cifras en pantalla, órdenes firmadas, sin credenciales en tránsito. Descubrimiento por la red local sin multicast, con entrada manual de IP.
 - Texto del permiso de red local de iOS actualizado para mencionar Marea TV.
+- «Copiar biblioteca a la tele» (Gestionar biblioteca): pasa todos los NZB del teléfono a Marea TV en lotes firmados para verlos allí sin el móvil ni indexador. La tele descarta los que ya tiene; el móvil recuerda lo enviado y la siguiente vez solo manda lo nuevo. Se puede detener y reanudar; la biblioteca de la tele se actualiza sola.
 
 ### Diseño e identidad (propuesta E, nombre Marea)
 - Filtros rápidos en Catálogo y Mi lista: Todas · 4K · 1080p · HDR · Géneros · Año (por décadas). La calidad se aplica solo a películas; el contador muestra «X de Y» con filtros activos.

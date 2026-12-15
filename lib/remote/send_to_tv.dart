@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../player/playback_history.dart';
 import '../theme/marea_theme.dart';
+import 'library_sync.dart';
 import 'remote_client.dart';
 import 'remote_protocol.dart';
 
@@ -29,12 +30,7 @@ Future<void> showSendToTv(
   String? entryKey,
 }) async {
   final client = SendToTv.clientFactory();
-  final tv = await showModalBottomSheet<PairedTv>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (_) => _TvPickerSheet(client: client),
-  );
+  final tv = await pickMareaTv(context, client);
   if (tv == null || !context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
   try {
@@ -77,6 +73,15 @@ Future<void> showSendToTv(
     ))));
   }
 }
+
+/// Lets the user pick a Marea TV on the network, pairing it if needed.
+Future<PairedTv?> pickMareaTv(BuildContext context, MareaRemoteClient client) =>
+    showModalBottomSheet<PairedTv>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _TvPickerSheet(client: client),
+    );
 
 class _TvPickerSheet extends StatefulWidget {
   const _TvPickerSheet({required this.client});
@@ -218,6 +223,8 @@ class _TvPickerSheetState extends State<_TvPickerSheet> {
     } catch (_) {
       await widget.client.store.remove(tv.id);
     }
+    // A later pairing starts a full copy again.
+    await LibrarySyncLedger().clear(tv.id);
     if (mounted) setState(() => _paired.remove(tv.id));
   }
 

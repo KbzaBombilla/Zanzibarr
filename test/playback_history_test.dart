@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:zanzibarr/player/media_preferences.dart';
 import 'package:zanzibarr/player/playback_history.dart';
 
@@ -343,6 +346,23 @@ void main() {
       });
       expect(await watchedStore.watchedKeys('/media/a.nzb'), {'rar:e01'});
       expect(await watchedStore.watchedKeys('/media/b.nzb'), {'rar:e02'});
+    });
+  });
+
+  group('shrinkThumbnail', () {
+    test('downscales a full HD frame to 640 px wide', () {
+      final frame = img.Image(width: 1920, height: 1080);
+      img.fill(frame, color: img.ColorRgb8(255, 138, 92));
+      final big = Uint8List.fromList(img.encodeJpg(frame, quality: 95));
+      final small = shrinkThumbnail(big)!;
+      final decoded = img.decodeJpg(small)!;
+      expect(decoded.width, thumbnailWidth);
+      expect(decoded.height, 360);
+      expect(small.length, lessThan(big.length));
+    });
+
+    test('returns null for bytes that are not an image', () {
+      expect(shrinkThumbnail(Uint8List.fromList(List.filled(200, 7))), isNull);
     });
   });
 }

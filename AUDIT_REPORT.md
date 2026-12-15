@@ -36,16 +36,16 @@ Estados: **Corregido** (cambio de código + verificación automática), **Correg
 | M4 | `local_library.dart` `_saveFolders`, `saveFavorites` | Escritura no atómica / nombre temporal fijo. | temp único + rename. | Corregido |
 | M5 | `app_shell.dart` `_removeHistoryEntry` | Al quitar del historial el fotograma quedaba en disco. | `PlaybackThumbnailStore.delete`. | Corregido |
 | M6 | `player_screen.dart` `_closePlayer` | Cerrar esperaba hasta 2 s a la captura. | 0,9 s al cerrar. | Corregido sin verificar en dispositivo |
-| M7 | `player_screen.dart` `_captureResumeFrame` | Fotograma JPEG a resolución completa (4K ≈ 1–3 MB). Límite de 60 archivos acota el disco, pero no la memoria/tiempo de codificación. | Reescalar a ~640 px (requiere decodificar/codificar fuera de UI). | **Pendiente** |
+| M7 | `player_screen.dart` `_captureResumeFrame` | Fotograma JPEG a resolución completa (4K ≈ 1–3 MB). Límite de 60 archivos acota el disco, pero no la memoria/tiempo de codificación. | Reescalar a ~640 px (requiere decodificar/codificar fuera de UI). | **Corregido**: `shrinkThumbnail` reduce a 640 px en segundo plano (paquete `image`, MIT). |
 | M8 | `app_shell.dart` `_HistoryCard` | Jerarquía de imagen incompleta (fotograma → carátula). | Fotograma → fondo oficial (nuevo `backdropPath`) → carátula → marcador. Imagen oficial de episodio aún no. | Parcial · episodio **pendiente** |
-| M9 | `local_library.dart` `scan` | Cada recarga hace 2–3 `stat` por archivo (9 s con 30 000). | Mitigado por la instantánea (ya no bloquea la UI). Escaneo incremental por mtime de carpeta. | **Pendiente** |
+| M9 | `local_library.dart` `scan` | Cada recarga hace 2–3 `stat` por archivo (9 s con 30 000). | Mitigado por la instantánea (ya no bloquea la UI). Escaneo incremental por mtime de carpeta. | **Corregido**: consultas en lotes paralelos y existencia del manifiesto desde el listado; relanzar con 30 000 títulos ≈2× más rápido. |
 
 ## Bajos
 
 | # | Archivo | Problema | Estado |
 |---|---|---|---|
-| B1 | `app_shell.dart` `_looksLikeNzb` | Lee el archivo completo para mirar 64 KB de cabecera. | Pendiente |
-| B2 | `local_library.dart` `itemAtPath` | Devuelve siempre `imported: false`. Solo afecta a la tarjeta del historial. | Pendiente |
+| B1 | `app_shell.dart` `_looksLikeNzb` | Lee el archivo completo para mirar 64 KB de cabecera. | **Corregido**: lee solo los primeros 64 KB. |
+| B2 | `local_library.dart` `itemAtPath` | Devuelve siempre `imported: false`. Solo afecta a la tarjeta del historial. | **Corregido**: `imported` es cierto si el archivo está en la biblioteca propia. |
 | B3 | Analizador | 15 avisos `info` en la versión inicial (llaves, `__`, import innecesario, campo no final). | Corregido: `flutter analyze` sin incidencias |
 | B4 | `.github/workflows/ios-fixed-build.yml` | `runs-on: macos-26-intel` compila `aarch64-apple-ios` (compilación cruzada válida). Sin cambios. | No es un fallo |
 

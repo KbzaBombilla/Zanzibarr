@@ -20,8 +20,21 @@
 | 10 000 | 6 370 | 5 953 | 2 858 | 2 581 | 2 750 | 2 555 |
 | 30 000 | 21 958 | 17 139 | 9 083 | 7 674 | 9 346 | 7 387 |
 
+### Escaneo por lotes (M9, 2026-12-15)
+
+El escaneo ahora consulta en paralelo, en lotes de 32, y usa el listado de la carpeta para saber qué NZB tienen manifiesto, en vez de preguntar al disco por cada uno. Dos pasadas completas en el mismo equipo, en ms:
+
+| Títulos | Frío (1.ª / 2.ª) | Relanzar (1.ª / 2.ª) | Re-escaneo (1.ª / 2.ª) |
+|---:|---:|---:|---:|
+| 500 | 305 | 94 | 75 |
+| 5 000 | 1 322 | 667 | 569 |
+| 10 000 | 3 039 / 2 607 | 2 780 / 1 441 | 1 677 / 1 435 |
+| 30 000 | 24 304 / 13 769 | 3 533 / 4 001 | 3 384 / 3 543 |
+
+Frente a la columna «después» de arriba: relanzar con 30 000 títulos baja de 7,7 s a 3,5–4,0 s (≈2×) y con 5 000 de 1,4 s a 0,7 s. El frío de 30 000 varía mucho entre pasadas (24,3 s y 13,8 s): el benchmark crea los 30 000 archivos justo antes de medir y el disco aún los está escribiendo. La 2.ª pasada es la representativa; la 1.ª se deja anotada por transparencia.
+
 - *Frío*: primera indexación (sin caché de lectura). *Relanzar*: nueva instancia del almacén con caché en disco (equivale a abrir la app). *Re-escaneo*: misma instancia.
-- La mejora del escaneo es modesta (≈5–20 %; a 500 títulos el frío es ligeramente peor, dentro del ruido de una sola pasada). El coste dominante son los `stat` del sistema de archivos por cada NZB (M9 en AUDIT_REPORT, escaneo incremental pendiente).
+- La mejora del escaneo es modesta (≈5–20 %; a 500 títulos el frío es ligeramente peor, dentro del ruido de una sola pasada). El coste dominante son los `stat` del sistema de archivos por cada NZB (M9 en AUDIT_REPORT, ver «Escaneo por lotes»).
 
 ## Apertura instantánea del catálogo (nuevo)
 

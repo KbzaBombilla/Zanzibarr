@@ -7,7 +7,7 @@ Entorno: Windows 11, Flutter 3.44.6 / Dart 3.12.2, Rust estable. `flutter pub ge
 | Comprobación | Versión inicial | Rama de auditoría |
 |---|---|---|
 | `flutter analyze lib test` | 15 avisos `info` | **Sin incidencias** |
-| `flutter test` | 382 pasan · 11 fallan | **402 pasan · 8 fallan** (solo los 8 de entorno), tras la fase 2 del diseño Marea |
+| `flutter test` | 382 pasan · 11 fallan | **407 pasan · 8 fallan** (solo los 8 de entorno), tras la fase 2 de Marea y los pendientes M7/M9/B1/B2 |
 | `cargo test` (motor Rust, sin cambios) | — | 350 pasan · 0 fallan |
 | `cargo clippy` | — | **No ejecutado** |
 | Compilación iOS / IPA | — | **No ejecutada** (requiere macOS; workflow `iOS build (Fixed)`) |

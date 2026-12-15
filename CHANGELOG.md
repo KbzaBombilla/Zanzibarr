@@ -11,6 +11,10 @@
 - Trabajo en segundo plano: corregido fallo silencioso con bibliotecas >2 000 títulos (`lib/storage/off_thread.dart`).
 
 ### Corregido
+- «Seguir viendo» guarda los fotogramas a 640 px en vez de a resolución completa (de 1–3 MB a decenas de KB).
+- Abrir la biblioteca con muchos títulos es ≈2× más rápido (escaneo en lotes paralelos).
+- Elegir un NZB sin extensión ya no carga el archivo entero en memoria para comprobarlo.
+- Las entradas de «Seguir viendo» abiertas desde el historial reconocen si el NZB es de la biblioteca propia.
 - Rutas guardadas (historial, episodios vistos, favoritos, papelera, fotogramas) siguen funcionando cuando iOS mueve el contenedor de la app al actualizar (`lib/storage/container_paths.dart`).
 - Los «no encontrado» de TMDB vuelven a cachearse 1 día (regresión reciente que repetía consultas en cada apertura).
 - Una sola instancia de `MetadataService` y `LocalLibraryStore`: evita que varias copias sobrescriban la caché de metadatos.

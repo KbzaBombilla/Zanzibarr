@@ -4,8 +4,10 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:image/image.dart' as img;
 
 import '../storage/container_paths.dart';
+import '../storage/off_thread.dart';
 import 'media_preferences.dart';
 
 Future<void> _historyMutationTail = Future<void>.value();
@@ -440,7 +442,14 @@ class PlaybackThumbnailStore {
     String? entryKey,
     Uint8List image,
   ) async {
-    if (image.isEmpty || image.length > 4 * 1024 * 1024) return;
+    if (image.isEmpty || image.length > 16 * 1024 * 1024) return;
+    // Player screenshots are full resolution (4K ≈ 1–3 MB); cards show them
+    // at most ~780 px wide. Shrink off the UI thread, keep the original if
+    // decoding fails.
+    if (image.length > 96 * 1024) {
+      image = await runOffThread(shrinkThumbnail, image) ?? image;
+    }
+    if (image.length > 4 * 1024 * 1024) return;
     final file = await _file(path, entryKey);
     final temp = File(
       '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
@@ -467,5 +476,28 @@ class PlaybackThumbnailStore {
         } catch (_) {}
       }
     }
+  }
+}
+
+/// Width of stored "continue watching" frames.
+const thumbnailWidth = 640;
+
+/// Re-encodes a JPEG/PNG frame at [thumbnailWidth] px (JPEG, quality 82).
+/// Returns null when the bytes cannot be decoded. Pure and top-level so it
+/// can run in a background isolate.
+Uint8List? shrinkThumbnail(Uint8List bytes) {
+  try {
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null) return null;
+    final resized = decoded.width > thumbnailWidth
+        ? img.copyResize(
+            decoded,
+            width: thumbnailWidth,
+            interpolation: img.Interpolation.average,
+          )
+        : decoded;
+    return Uint8List.fromList(img.encodeJpg(resized, quality: 82));
+  } catch (_) {
+    return null;
   }
 }

@@ -437,8 +437,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<bool> _looksLikeNzb(XFile file) async {
     if (file.name.toLowerCase().endsWith('.nzb')) return true;
     try {
-      final bytes = await file.readAsBytes();
-      final head = bytes.length > 65536 ? bytes.sublist(0, 65536) : bytes;
+      // Only the first 64 KB are inspected: never load a multi-MB NZB fully.
+      final head = <int>[];
+      await for (final chunk in file.openRead(0, 65536)) {
+        head.addAll(chunk);
+      }
       final text = String.fromCharCodes(head).toLowerCase();
       return text.contains('<nzb') || text.contains('newzbin.com/dtd/2003/nzb');
     } catch (_) {

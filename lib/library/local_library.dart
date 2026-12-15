@@ -370,11 +370,22 @@ class LocalLibraryStore {
     return '${st.size}:${st.modified.microsecondsSinceEpoch}:${st.changed.microsecondsSinceEpoch}';
   }
 
-  Future<String> _pairStamp(File file) async =>
-      '${await _stamp(file)}|${await _stamp(_sidecarFor(file.path))}';
-  Future<Map<String, dynamic>> _cacheRecord(File file) async {
+  /// [sidecarExists] comes from the directory listing during scans: when the
+  /// listing proves there is no manifest, its stat (always '-') is skipped.
+  Future<String> _pairStamp(File file, {bool? sidecarExists}) async {
+    final own = await _stamp(file);
+    final side = sidecarExists == false
+        ? '-'
+        : await _stamp(_sidecarFor(file.path));
+    return '$own|$side';
+  }
+
+  Future<Map<String, dynamic>> _cacheRecord(
+    File file, {
+    bool? sidecarExists,
+  }) async {
     await _ensureReadCache();
-    final stamp = await _pairStamp(file);
+    final stamp = await _pairStamp(file, sidecarExists: sidecarExists);
     final old = _readCache[file.path];
     if (old is Map<String, dynamic> && old['stamp'] == stamp) return old;
     final record = <String, dynamic>{'stamp': stamp};
@@ -409,7 +420,12 @@ class LocalLibraryStore {
       if (!path.toLowerCase().endsWith('.nzb') || !await file.exists()) {
         return null;
       }
-      return await _itemFor(file, imported: false);
+      final library = await libraryDirectory();
+      return await _itemFor(
+        file,
+        // Only files directly inside the app's own library are deletable.
+        imported: file.parent.path == library.path,
+      );
     } catch (_) {
       return null;
     }
@@ -752,18 +768,50 @@ class LocalLibraryStore {
     } catch (_) {
       return items;
     }
+    // Names in this listing: lets the scan know which NZBs have a manifest
+    // without one stat per file (case-insensitive, like APFS/NTFS defaults).
+    final listed = <String>{
+      for (final entry in entries)
+        if (entry is File) entry.path.toLowerCase(),
+    };
+    final candidates = <File>[];
     for (final entry in entries) {
       if (entry is! File) continue;
       final path = entry.path;
       if (!path.toLowerCase().endsWith('.nzb')) continue;
-      if (stableOnly && !await _completeNzb(entry)) continue;
       if (!seen.add(path)) continue;
-      // Tek bir bozuk dosya taramanın tamamını düşürmesin.
-      try {
-        items.add(await _itemFor(entry, imported: imported, folder: folder));
-      } catch (_) {
-        // Okunamayan dosya atlanır.
-      }
+      candidates.add(entry);
+    }
+    await _ensureReadCache();
+    // Bounded parallel batches: file-system round trips overlap instead of
+    // running one after another; order is preserved.
+    const batch = 32;
+    for (var start = 0; start < candidates.length; start += batch) {
+      final chunk = candidates.sublist(
+        start,
+        start + batch > candidates.length ? candidates.length : start + batch,
+      );
+      final results = await Future.wait(
+        chunk.map((file) async {
+          try {
+            if (stableOnly && !await _completeNzb(file)) {
+              seen.remove(file.path);
+              return null;
+            }
+            final sidecar = _sidecarFor(file.path).path.toLowerCase();
+            return await _itemFor(
+              file,
+              imported: imported,
+              folder: folder,
+              sidecarExists: listed.contains(sidecar),
+            );
+          } catch (_) {
+            // Tek bir bozuk dosya taramanın tamamını düşürmesin.
+            return null;
+          }
+        }),
+      );
+      items.addAll(results.whereType<LocalLibraryItem>());
     }
     return items;
   }
@@ -772,8 +820,9 @@ class LocalLibraryStore {
     File nzb, {
     required bool imported,
     String? folder,
+    bool? sidecarExists,
   }) async {
-    final record = await _cacheRecord(nzb);
+    final record = await _cacheRecord(nzb, sidecarExists: sidecarExists);
     final saved = record['item'];
     if (saved is Map) {
       return LocalLibraryItem(
@@ -792,7 +841,7 @@ class LocalLibraryStore {
     final fileName = nzb.path.split(RegExp(r'[\\/]')).last;
     final sidecar = _sidecarFor(nzb.path);
     String? manifest;
-    if (await sidecar.exists()) {
+    if (sidecarExists ?? await sidecar.exists()) {
       try {
         manifest = await sidecar.readAsString();
       } catch (_) {

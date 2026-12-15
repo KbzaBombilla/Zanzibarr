@@ -162,6 +162,45 @@ void main() {
       expect((await store.scan()).map((i) => i.title), ['Zeta Film']);
     });
 
+    test('a manifest added after a scan is picked up on rescan', () async {
+      final store = LocalLibraryStore(directory: root);
+      final library = await store.libraryDirectory();
+      File('${library.path}/0f1e2d.nzb').writeAsStringSync('<nzb/>');
+      expect((await store.scan()).single.title, '0f1e2d');
+
+      File('${library.path}/0f1e2d.manifest.json').writeAsStringSync(
+        '{"files":[{"original_name":"Late.Manifest.2012.mkv"}]}',
+      );
+      final fresh = LocalLibraryStore(directory: root);
+      expect((await fresh.scan()).single.title, 'Late Manifest');
+    });
+
+    test('batched scan keeps every file of a large folder', () async {
+      final store = LocalLibraryStore(directory: root);
+      final external = Directory('${root.path}/bulk')..createSync();
+      for (var i = 0; i < 150; i++) {
+        final n = i.toString().padLeft(3, '0');
+        File('${external.path}/Film.$n.2000.nzb').writeAsStringSync('<nzb/>');
+      }
+      await store.addFolder(external.path);
+      final items = await store.scan();
+      expect(items, hasLength(150));
+      expect(items.first.title, 'Film 000');
+      expect(items.last.title, 'Film 149');
+    });
+
+    test('itemAtPath marks only library files as imported', () async {
+      final store = LocalLibraryStore(directory: root);
+      final library = await store.libraryDirectory();
+      final own = File('${library.path}/Own.Film.2001.nzb')
+        ..writeAsStringSync('<nzb/>');
+      final external = Directory('${root.path}/ext')..createSync();
+      final other = File('${external.path}/Other.Film.2002.nzb')
+        ..writeAsStringSync('<nzb/>');
+      expect((await store.itemAtPath(own.path))!.imported, isTrue);
+      expect((await store.itemAtPath(other.path))!.imported, isFalse);
+    });
+
     test('remove deletes an imported NZB and its sidecar only', () async {
       final store = LocalLibraryStore(directory: root);
       final library = await store.libraryDirectory();

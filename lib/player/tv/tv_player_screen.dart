@@ -7,6 +7,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../remote/remote_playback_hub.dart';
+import '../../remote/remote_protocol.dart';
 import '../../settings/opensubtitles_settings.dart';
 import '../../settings/provider_settings.dart';
 import '../../src/rust/api/streaming.dart';
@@ -117,9 +119,12 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   Timer? _controlsTimer;
   Timer? _historyTimer;
 
+  late final _remote = _TvRemoteHandle(this);
+
   @override
   void initState() {
     super.initState();
+    RemotePlaybackHub.instance.attach(_remote);
     unawaited(_start());
   }
 
@@ -249,6 +254,11 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     controller.setCaptionOffset(_subtitleDelay);
     await _loadAudioTracks();
     await _resumeHistory();
+    // A title sent from the phone starts where the phone left it.
+    final remoteSeek = RemotePlaybackHub.instance.takePendingSeek();
+    if (remoteSeek != null && remoteSeek < controller.value.duration) {
+      await controller.seekTo(remoteSeek);
+    }
     if (!mounted) return;
     setState(() {
       _ready = true;
@@ -695,6 +705,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
 
   @override
   void dispose() {
+    RemotePlaybackHub.instance.detach(_remote);
     _controlsTimer?.cancel();
     _historyTimer?.cancel();
     _keyboardFocusNode.dispose();
@@ -974,4 +985,42 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       ),
     );
   }
+}
+
+/// Remote-control bridge for "Enviar a Marea TV".
+class _TvRemoteHandle implements RemotePlayerHandle {
+  _TvRemoteHandle(this._state);
+
+  final _TvPlayerScreenState _state;
+
+  @override
+  RemoteStatus get status => RemoteStatus(
+        active: true,
+        title: _state._info?.filename ?? '',
+        position: _state._position,
+        duration: _state._duration,
+        playing: _state._playing,
+        buffering: _state._buffering || !_state._ready,
+      );
+
+  @override
+  Future<void> play() async {
+    if (_state._ready) await _state._controller?.play();
+  }
+
+  @override
+  Future<void> pause() async {
+    if (_state._ready) await _state._controller?.pause();
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    final controller = _state._controller;
+    if (controller == null || !_state._ready) return;
+    final duration = controller.value.duration;
+    await controller.seekTo(position > duration ? duration : position);
+  }
+
+  @override
+  Future<void> stop() => _state._close();
 }

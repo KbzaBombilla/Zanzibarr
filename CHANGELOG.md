@@ -2,6 +2,11 @@
 
 ## [Sin publicar] — rama `audit/optimizacion-y-rediseno` (2026-12-14)
 
+### Enviar a Marea TV
+- Nuevo botón «Enviar a la TV» en la ficha de película y en cada episodio (iPhone y Android). La tele (app Marea para LG webOS o Samsung Tizen) reproduce desde Usenet con su propia cuenta, en calidad original; el móvil hace de mando (pausa, ±10/30 s, barra, detener) y guarda el punto en «Seguir viendo».
+- Emparejado con código de 6 cifras en pantalla, órdenes firmadas, sin credenciales en tránsito. Descubrimiento por la red local sin multicast, con entrada manual de IP.
+- Texto del permiso de red local de iOS actualizado para mencionar Marea TV.
+
 ### Diseño e identidad (propuesta E, nombre Marea)
 - Filtros rápidos en Catálogo y Mi lista: Todas · 4K · 1080p · HDR · Géneros · Año (por décadas). La calidad se aplica solo a películas; el contador muestra «X de Y» con filtros activos.
 - Fase 2: pestaña Inicio «Tu corriente de hoy», dock con botón central, ficha a sangre con hoja de calidades, paleta Marea en el reproductor y transiciones de 240 ms.

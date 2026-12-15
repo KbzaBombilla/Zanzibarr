@@ -9,6 +9,7 @@ import '../l10n/app_localizations.dart';
 import '../metadata/metadata_service.dart';
 import '../player/player_launcher.dart';
 import '../player/playback_history.dart';
+import '../remote/send_to_tv.dart';
 import '../theme/marea_theme.dart';
 import 'local_library.dart';
 
@@ -1849,6 +1850,16 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                 label: Text(AppLocalizations.of(context).play),
                 style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
               ),
+              if (SendToTv.enabled) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _removing ? null : () => unawaited(showSendToTv(context,
+                      nzbPath: selected.nzbPath, title: title)),
+                  icon: const Icon(Icons.tv_rounded),
+                  label: Text(_detailLabel(context, 'Enviar a la TV', 'Send to TV')),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                ),
+              ],
               const SizedBox(height: 12),
               Material(
                 color: theme.colorScheme.surfaceContainerLow,
@@ -2016,7 +2027,18 @@ class _SeriesScreenState extends State<_SeriesScreen> {
           leading: CircleAvatar(child: Text('${item.episode}')),
           title: Text(item.episodeTitle ?? code),
           subtitle: Text(versions.length == 1 ? code : '$code · ${versions.length} ${_detailLabel(context, 'versiones', 'versions')}'),
-          trailing: const Icon(Icons.play_arrow_rounded),
+          trailing: SendToTv.enabled
+              ? Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    tooltip: _detailLabel(context, 'Enviar a la TV', 'Send to TV'),
+                    icon: const Icon(Icons.tv_rounded),
+                    onPressed: () => unawaited(showSendToTv(context,
+                        nzbPath: _bestVersion(versions).nzbPath,
+                        title: '${widget.series.title.isNotEmpty ? widget.series.title : item.title} $code')),
+                  ),
+                  const Icon(Icons.play_arrow_rounded),
+                ])
+              : const Icon(Icons.play_arrow_rounded),
           onTap: () async {
             if (versions.length == 1) {
               await widget.onPlay(item);

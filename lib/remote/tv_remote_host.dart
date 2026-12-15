@@ -1,0 +1,88 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../player/player_launcher.dart';
+import '../theme/marea_theme.dart';
+import 'remote_receiver.dart';
+
+/// TV-side UI for the receiver: pairing code dialog and opening the player.
+class TvRemoteHost implements RemoteReceiverHost {
+  TvRemoteHost(this.navigatorKey);
+
+  final GlobalKey<NavigatorState> navigatorKey;
+  Route<void>? _pairingRoute;
+
+  bool _es(BuildContext context) => Localizations.localeOf(context).languageCode == 'es';
+
+  @override
+  void showPairingCode(String code, String phoneName) {
+    hidePairingCode();
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) return;
+    final route = DialogRoute<void>(
+      context: navigator.context,
+      builder: (context) {
+        final theme = Theme.of(context);
+        final es = _es(context);
+        return AlertDialog(
+          icon: const MareaMark(size: 48),
+          title: Text(es ? 'Emparejar con $phoneName' : 'Pair with $phoneName'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(es
+                  ? 'Escribe este código en el móvil:'
+                  : 'Type this code on the phone:'),
+              const SizedBox(height: 16),
+              Text(
+                '${code.substring(0, 3)} ${code.substring(3)}',
+                style: theme.textTheme.displayMedium?.copyWith(
+                  color: MareaColors.coral,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 6,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                es ? 'Caduca en 2 minutos.' : 'Expires in 2 minutes.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(es ? 'Cerrar' : 'Close'),
+            ),
+          ],
+        );
+      },
+    );
+    _pairingRoute = route;
+    unawaited(navigator.push(route).whenComplete(() {
+      if (identical(_pairingRoute, route)) _pairingRoute = null;
+    }));
+  }
+
+  @override
+  void hidePairingCode() {
+    final route = _pairingRoute;
+    _pairingRoute = null;
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
+
+  @override
+  Future<void> openPlayer(String nzbPath, {String? entryKey}) async {
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) throw StateError('app not ready');
+    // One player at a time: close whatever is open (player, settings,
+    // dialogs) and return to the home screen first.
+    navigator.popUntil((route) => route.isFirst);
+    final route = MaterialPageRoute<void>(
+      builder: (_) => PlayerLauncher.create(nzbPath: nzbPath, initialEntryKey: entryKey),
+    );
+    unawaited(navigator.push(route));
+  }
+}

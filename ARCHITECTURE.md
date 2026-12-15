@@ -46,6 +46,24 @@ Evaluado y **no introducido** por ahora:
 - El coste dominante medido es el escaneo del sistema de archivos (stat por archivo), que una base de datos no elimina; lo elimina un escaneo incremental (pendiente, AUDIT M9).
 - Reconsiderar Drift/SQLite si: (a) la caché de metadatos supera ~30 MB y su carga en isolate se nota, (b) se añaden consultas con filtros combinados persistentes, o (c) se necesita historial/estadísticas con miles de eventos. La migración sería por versión de archivo (`*_v1.json` → tabla), sin tocar los NZB.
 
+## Enviar a Marea TV (`lib/remote/`)
+
+```
+iPhone (main.dart)                         TV (tv_main.dart, Tizen/webOS)
+ send_to_tv.dart ── descubre ─────────────▶ remote_receiver.dart (HTTP :47820)
+   barrido /24 por HTTP GET /hello            │
+ remote_client.dart ── empareja ──────────▶  código de 6 cifras en pantalla
+   clave derivada (código + 2 nonces)        (tv_remote_host.dart)
+ ── POST /play (NZB + manifiesto + minuto) ▶ importa a su biblioteca → abre el reproductor
+ ── /control, /status (firmados HMAC) ─────▶ remote_playback_hub.dart ⇄ TvPlayerScreen
+```
+
+- Descubrimiento sin multicast (en iOS el multicast exige un permiso especial de Apple): se pregunta a las 254 direcciones de la red local en paralelo, 700 ms cada una.
+- Seguridad: el código y la clave nunca viajan; las órdenes llevan HMAC-SHA256 con marca de tiempo (±120 s) y se rechazan repeticiones. Quien capture el emparejado en la misma red podría probar el millón de códigos sin conexión, así que conviene emparejar en la red de casa. Las credenciales de Usenet no salen de cada aparato.
+- La tele guarda los móviles emparejados y el móvil las teles en el almacenamiento seguro (llavero / CKMC).
+- Al cerrar el mando, el móvil guarda la posición en su «Seguir viendo».
+- Pendiente: receptor en Android TV (usa `main.dart` y el reproductor media_kit, aún no conectado al hub) y lista de móviles emparejados en los Ajustes de la tele (hoy se olvida desde el móvil).
+
 ## Concurrencia
 
 - Un único `MetadataService.shared` (semáforo de 3 peticiones, deduplicación de peticiones en vuelo) y un único `LocalLibraryStore.shared`.

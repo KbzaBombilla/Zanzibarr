@@ -80,10 +80,15 @@ class ZanzibarrBootstrap extends StatefulWidget {
     this.initialize,
     this.uiPreferences,
     this.debugNzbPath,
+    this.navigatorKey,
   });
 
   final Future<void> Function()? initialize;
   final UiPreferencesController? uiPreferences;
+
+  /// Lets services outside the widget tree (the TV remote receiver) show
+  /// dialogs and open the player.
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   /// Teşhis kancası: verilirse uygulama doğrudan bu NZB ile açılır.
   final String? debugNzbPath;
@@ -133,6 +138,7 @@ class _ZanzibarrBootstrapState extends State<ZanzibarrBootstrap> {
           !snapshot.hasError) {
         return ZanzibarrApp(
           uiPreferences: widget.uiPreferences,
+          navigatorKey: widget.navigatorKey,
           home: widget.debugNzbPath != null
               ? PlayerLauncher.create(nzbPath: widget.debugNzbPath!)
               : null,
@@ -153,7 +159,9 @@ class _ZanzibarrBootstrapState extends State<ZanzibarrBootstrap> {
 }
 
 class ZanzibarrApp extends StatelessWidget {
-  const ZanzibarrApp({super.key, this.home, this.uiPreferences});
+  const ZanzibarrApp({super.key, this.home, this.uiPreferences, this.navigatorKey});
+
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   final Widget? home;
   final UiPreferencesController? uiPreferences;
@@ -164,6 +172,7 @@ class ZanzibarrApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller ?? UiPreferencesController(UiPreferencesStore()),
       builder: (context, _) => MaterialApp(
+        navigatorKey: navigatorKey,
         title: kAppName,
         debugShowCheckedModeBanner: false,
         localizationsDelegates: const [

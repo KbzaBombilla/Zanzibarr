@@ -8,6 +8,7 @@ import 'player/local_video_player.dart';
 import 'player/playback_tabs.dart';
 import 'player/player_launcher.dart';
 import 'player/player_screen.dart';
+import 'remote/send_to_tv.dart';
 import 'settings/ui_preferences.dart';
 import 'storage/container_paths.dart';
 
@@ -36,6 +37,8 @@ Future<void> main() async {
   if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
     PlaybackTabsCoordinator.enable();
   }
+  // "Enviar a Marea TV" from phones (the TV builds use tv_main.dart).
+  SendToTv.enabled = Platform.isIOS || Platform.isAndroid;
 
   // Developer diagnostics: open an NZB directly at startup.
   final debugNzb = Platform.environment['ZANZIBARR_DEBUG_NZB'];

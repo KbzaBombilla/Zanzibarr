@@ -994,7 +994,12 @@ class LocalLibraryStore {
     return index;
   }
 
-  Future<int> importFiles(List<XFile> files) async {
+  /// [imported], when given, receives the library file each incoming NZB
+  /// ended up as (lower-case stem → file), including existing duplicates.
+  Future<int> importFiles(
+    List<XFile> files, {
+    Map<String, File>? imported,
+  }) async {
     final dir = await libraryDirectory();
     final index = await _referenceIndex(dir);
     final retired = <String>{};
@@ -1102,6 +1107,7 @@ class LocalLibraryStore {
         if (!await sidecar.exists()) await file.saveTo(sidecar.path);
       }
       await _flushReadCache();
+      imported?.addAll(destinations);
       return nzbs;
     } finally {
       await temp.delete(recursive: true);

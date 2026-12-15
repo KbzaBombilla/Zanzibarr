@@ -25,6 +25,20 @@ GitHub → Actions → **iOS build (Fixed)** → *Run workflow* sobre la rama `a
 
 Comprobación tras actualizar (manual, en el iPhone): la biblioteca aparece al instante; «Seguir viendo» conserva entradas y fotogramas; favoritos, papelera (Restaurar) y ajustes siguen presentes.
 
+## Enviar a Marea TV (LG webOS)
+
+La tele reproduce desde Usenet con su propia cuenta; el iPhone solo le pasa el NZB y el minuto, y hace de mando.
+
+1. **Comprueba la versión de webOS** de la tele (Ajustes → General → Información del TV / Acerca de). El paquete actual se compila para **webOS 26** (Re:New+). En versiones anteriores puede no instalarse.
+2. **Activa el modo desarrollador** en la tele: instala la app *Developer Mode* desde la tienda de LG, inicia sesión con una cuenta de desarrollador de LG (gratuita), activa *Dev Mode Status* y reinicia la tele. LG caduca esta sesión pasado un tiempo; la app *Developer Mode* permite ampliarla.
+3. **Instala el IPK** (`zanzibarr-webos26-arm.ipk`, del workflow *TV build*) desde el PC, con la tele y el PC en la misma red y la CLI de webOS (`npm install -g @webos-tools/cli`):
+   - `ares-setup-device` (añade la tele con la IP y la clave que muestra *Developer Mode*)
+   - `ares-install --device <nombre> zanzibarr-webos26-arm.ipk`
+4. **Configura en la tele** tu proveedor de Usenet (y TMDB si quieres carátulas) en Ajustes. Las contraseñas se guardan solo en la tele.
+5. **Empareja**: deja Marea abierta en la tele, y en el iPhone abre una película → *Enviar a la TV*. Elige la tele y escribe el código de 6 cifras que aparece en pantalla. Solo hace falta una vez.
+
+Si el iPhone no la encuentra: misma Wi-Fi (no la de invitados), permiso de *Red local* para Marea en Ajustes de iOS, o escribe la IP de la tele en *Introducir la IP de la tele*. Puerto usado: TCP 47820.
+
 ## Recuperación y reversión
 
 - Estado inicial guardado en el tag `baseline/pre-audit-2026-12-14` (= `70f22e7`, `main` intacto).

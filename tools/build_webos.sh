@@ -79,6 +79,11 @@ mkdir -p "$WORK/rust_builder/webos/lib"
 cp "$ENGINE" "$WORK/rust_builder/webos/lib/"
 cp "$LIBSTDCXX" "$WORK/rust_builder/webos/lib/"
 
+# Include the Ubuntu build host's maintained public CA roots for the Cloud
+# HTTPS client on LG; SSL verification remains enabled.
+CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+test -s "$CA_BUNDLE"
+cp "$CA_BUNDLE" "$WORK/assets/marea-cloud-ca-bundle.pem"
 cd "$WORK"
 flutter-webos precache
 flutter-webos build webos \

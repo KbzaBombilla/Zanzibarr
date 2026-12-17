@@ -9,6 +9,7 @@ import '../library/local_library.dart';
 import 'remote_playback_hub.dart';
 import 'remote_protocol.dart';
 import 'device_setup_crypto.dart';
+import 'device_setup_settings.dart';
 
 /// UI side of the TV receiver, implemented by the TV app shell.
 abstract class RemoteReceiverHost {
@@ -469,6 +470,8 @@ class MareaRemoteReceiver {
       final int count;
       try {
         count = await applySetup!(data);
+      } on DeviceSetupFailure catch (error) {
+        throw _HttpError(422, error.code);
       } catch (_) {
         throw const _HttpError(422, 'settings could not be applied');
       }

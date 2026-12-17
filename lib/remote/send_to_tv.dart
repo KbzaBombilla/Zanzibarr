@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../player/playback_history.dart';
 import '../theme/marea_theme.dart';
 import 'library_sync.dart';
+import '../library/cloud_library.dart';
 import 'device_setup_settings.dart';
 import 'device_setup_crypto.dart';
 import 'remote_client.dart';
@@ -153,6 +154,38 @@ String _setupError(BuildContext context, Object error) {
         'A setup is pending. Cancel it on the TV and try again.');
     }
     if (error.status == 422) {
+      for (final reason in CloudFailure.values) {
+        final saved = error.message == 'cloud-${reason.name}-pending';
+        if (saved || error.message == 'cloud-${reason.name}-unsaved') {
+          final es = Localizations.localeOf(context).languageCode == 'es';
+          final detail = cloudFailureText(reason, spanish: es);
+          final next = saved
+            ? _t(context, 'URL y token guardados en la TV para reintentar en Biblioteca Cloud. No los vuelvas a escribir.',
+                'URL and token saved on the TV. Retry in Cloud library without retyping.')
+            : _t(context, 'No se pudo conservar la configuración. Repite el envío.',
+                'Could not retain the configuration. Send again.');
+          return '$detail $next';
+        }
+      }
+      final stage = switch (error.message) {
+        'setup-storage-provider' => _t(context, 'cuenta Usenet', 'Usenet account'),
+        'setup-storage-metadata' => _t(context, 'metadatos', 'metadata'),
+        'setup-storage-locale' => _t(context, 'idioma', 'language'),
+        'setup-storage-playback' => _t(context, 'reproducción', 'playback'),
+        'setup-storage-cloud' => _t(context, 'Biblioteca Cloud', 'Cloud library'),
+        _ => null,
+      };
+      if (stage != null) {
+        return _t(context, 'La TV no pudo guardar: $stage. No se completó la configuración.',
+          'TV could not save: $stage. Setup was not completed.');
+      }
+      if (error.message == 'setup-storage-read') {
+        return _t(context, 'La TV no pudo leer sus ajustes guardados.', 'TV could not read its saved settings.');
+      }
+      if (error.message == 'setup-invalid-payload') {
+        return _t(context, 'La TV rechazó el formato de los ajustes. Comprueba las cuentas y versiones.',
+          'TV rejected the settings format. Check account details and app versions.');
+      }
       return _t(context, 'La TV no pudo validar Cloud o guardar los ajustes. Comprueba la conexión e inténtalo de nuevo.',
         'The TV could not validate Cloud or save settings. Check the connection and try again.');
     }

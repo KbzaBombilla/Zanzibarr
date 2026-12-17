@@ -69,6 +69,9 @@ def main() -> None:
         )
     else:
         text = replace_once(text, "  sdk: ^3.12.2\n", "  sdk: '>=3.10.0 <4.0.0'\n")
+        # webOS build script supplies the current distro trust bundle.
+        text = replace_once(text, "    - assets/zanzibarr-logo.png\n",
+                            "    - assets/zanzibarr-logo.png\n    - assets/marea-cloud-ca-bundle.pem\n")
         text = replace_once(text, "  flutter_secure_storage: ^10.3.1\n", "  flutter_secure_storage: 9.2.4\n")
         text = replace_once(text, "  package_info_plus: ^9.0.0\n", "  package_info_plus: 4.2.0\n")
         additions = (

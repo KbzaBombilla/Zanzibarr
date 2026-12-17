@@ -1,13 +1,71 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:zanzibarr/remote/device_setup_settings.dart';
+import 'package:zanzibarr/settings/provider_settings.dart';
 import 'package:zanzibarr/library/cloud_library.dart';
 
+class _TestCloud extends CloudLibrary {
+  CloudFailure? failure;
+  @override
+  Future<int> verifyConnection(CloudLibraryConfig c) async {
+    final reason = failure;
+    if (reason != null) throw CloudConnectionException(reason);
+    return 3;
+  }
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   const token = 'abcdefghijklmnopqrstuvwxyz0123456789';
   final nzb = sha256.convert(utf8.encode('synthetic file')).toString();
   final id = sha256.convert(utf8.encode('$nzb:')).toString();
   final entry = {'id': id, 'releaseName': 'Sample (2026) 1080p', 'nzb': nzb};
+
+  test('failed TV verification retains pending credentials without replacing active settings', () async {
+    final stored = <String, String>{};
+    const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(channel, (call) async {
+        final args = (call.arguments as Map).cast<String, dynamic>();
+        final key = args['key'] as String;
+        switch (call.method) {
+          case 'read': return stored[key];
+          case 'write': stored[key] = args['value'] as String; return null;
+          case 'delete': stored.remove(key); return null;
+          default: return null;
+        }
+      });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(channel, null));
+    final cloud = _TestCloud();
+    final old = CloudLibraryConfig('https://old.example.com', token);
+    final next = CloudLibraryConfig('https://new.example.com', token);
+    await cloud.saveVerifiedConnection(old);
+    final payload = <String, Object?>{
+      'version': 1,
+      'provider': const ProviderProfile(id: 'test', host: 'news.example.com',
+        username: 'test', password: 'TESTPASS123').toJson(),
+      'cloud': next.toJson(),
+      'metadata': {'tmdbApiKey': '', 'omdbApiKey': '', 'enabled': true},
+      'locale': 'es',
+      'playback': {'seekStepSeconds': 10},
+    };
+    cloud.failure = CloudFailure.tls;
+    final settings = DeviceSetupSettings(cloud: cloud);
+    await expectLater(settings.apply(payload),
+      throwsA(isA<DeviceSetupFailure>().having((e) => e.code, 'code', 'cloud-tls-pending')));
+    expect((await cloud.config())?.endpoint.origin, old.endpoint.origin);
+    expect((await cloud.pendingConfig())?.endpoint.origin, next.endpoint.origin);
+    expect((await ProviderSettingsStore().load()).isComplete, isFalse);
+    cloud.failure = null;
+    expect(await cloud.connect((await cloud.pendingConfig())!), 3);
+    expect(await cloud.pendingConfig(), isNull);
+    expect((await cloud.config())?.endpoint.origin, next.endpoint.origin);
+    expect(await settings.apply(payload), 3);
+    expect((await settings.providers.load()).isComplete, isTrue);
+  });
 
   test('only HTTPS origins and URL-safe read tokens are accepted', () {
     final config = CloudLibraryConfig('https://example.workers.dev', token);

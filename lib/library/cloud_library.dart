@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../storage/container_paths.dart';
@@ -12,6 +13,31 @@ import '../storage/container_paths.dart';
 const _maxCatalog = 16 * 1024 * 1024;
 const _maxFile = 32 * 1024 * 1024;
 final _digest = RegExp(r'^[a-f0-9]{64}$');
+
+enum CloudFailure { auth, missing, rateLimit, http, tls, network, timeout, catalog, storage }
+
+class CloudConnectionException implements Exception {
+  const CloudConnectionException(this.reason);
+  final CloudFailure reason;
+  @override
+  String toString() => 'Cloud connection: ${reason.name}';
+}
+
+/// Safe, fixed diagnostics; never render URLs, response bodies or tokens.
+String cloudFailureText(CloudFailure reason, {required bool spanish}) {
+  final (es, en) = switch (reason) {
+    CloudFailure.auth => ('El Worker rechazó el token de lectura (401/403).', 'The Worker rejected the read token (401/403).'),
+    CloudFailure.missing => ('El Worker no encuentra el catálogo (404).', 'The Worker could not find the catalog (404).'),
+    CloudFailure.rateLimit => ('El Worker está limitando las peticiones (429).', 'The Worker is rate limiting requests (429).'),
+    CloudFailure.http => ('El Worker devolvió un error HTTP.', 'The Worker returned an HTTP error.'),
+    CloudFailure.tls => ('La TV no pudo validar el certificado HTTPS. Comprueba también la fecha y hora.', 'The TV could not validate the HTTPS certificate. Also check the clock.'),
+    CloudFailure.network => ('No se pudo llegar al Worker. Comprueba Internet y DNS.', 'Could not reach the Worker. Check Internet and DNS.'),
+    CloudFailure.timeout => ('El Worker tardó demasiado en responder.', 'The Worker took too long to respond.'),
+    CloudFailure.catalog => ('El catálogo recibido no es válido o supera el límite.', 'The catalog was invalid or exceeded the limit.'),
+    CloudFailure.storage => ('No se pudo guardar o leer la configuración o el catálogo en el dispositivo.', 'Could not save or read settings or the catalog on this device.'),
+  };
+  return spanish ? es : en;
+}
 
 class CloudLibraryConfig {
   CloudLibraryConfig(String endpoint, this.token)
@@ -93,14 +119,57 @@ class CloudLibrary {
   final FlutterSecureStorage _storage;
   final Directory? _directory;
   static const _key = 'marea.cloud.read.v1';
+  static const _pendingKey = 'marea.cloud.pending.read.v1';
+  static const _webos = String.fromEnvironment('ZANZIBARR_TV_OS') == 'webos';
+  static Future<SecurityContext>? _webosTrust;
   Future<int?>? _refreshing;
   final Map<String, Future<String>> _downloads = {};
 
-  Future<CloudLibraryConfig?> config() async {
-    final raw = await _storage.read(key: _key);
-    if (raw == null) return null;
+  Future<CloudLibraryConfig?> _readConfig(String key) async {
+    final raw = await _storage.read(key: key);
+    if (raw == null || raw.isEmpty) return null;
     final value = jsonDecode(raw) as Map;
     return CloudLibraryConfig(value['endpoint'] as String, value['token'] as String);
+  }
+
+  Future<CloudLibraryConfig?> config() => _readConfig(_key);
+
+  Future<CloudLibraryConfig?> pendingConfig() => _readConfig(_pendingKey);
+
+  Future<void> _writeConfig(String key, CloudLibraryConfig value) async {
+    try {
+      await _storage.write(key: key, value: jsonEncode(value.toJson()));
+      final saved = await _readConfig(key);
+      if (saved?.endpoint.origin != value.endpoint.origin || saved?.token != value.token) {
+        throw const CloudConnectionException(CloudFailure.storage);
+      }
+    } catch (_) {
+      throw const CloudConnectionException(CloudFailure.storage);
+    }
+  }
+
+  /// A user-authorized transfer can be retried without retyping the token.
+  /// Pending credentials never replace the active connection before validation.
+  Future<void> rememberPending(CloudLibraryConfig c) => _writeConfig(_pendingKey, c);
+
+  Future<void> clearPending() => _storage.delete(key: _pendingKey);
+
+  static Future<SecurityContext> _loadWebosTrust() async {
+    // The isolated webOS build packages the Ubuntu CA store. Supplement the
+    // platform roots; do not disable certificate/hostname verification.
+    final bundle = await rootBundle.load('assets/marea-cloud-ca-bundle.pem');
+    return SecurityContext(withTrustedRoots: true)
+      ..setTrustedCertificatesBytes(bundle.buffer.asUint8List(bundle.offsetInBytes, bundle.lengthInBytes));
+  }
+
+  static Future<HttpClient> _httpClient() async {
+    if (!_webos) return HttpClient();
+    try {
+      return HttpClient(context: await (_webosTrust ??= _loadWebosTrust()));
+    } catch (_) {
+      _webosTrust = null;
+      throw const CloudConnectionException(CloudFailure.tls);
+    }
   }
 
   Future<Directory> _root(CloudLibraryConfig config) async {
@@ -143,7 +212,8 @@ class CloudLibrary {
 
   Future<({int status, Uint8List bytes, String? etag})> _get(
       CloudLibraryConfig config, String path, int maxBytes, {String? etag}) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final client = await _httpClient();
+    client.connectionTimeout = const Duration(seconds: 15);
     try {
       final req = await client.getUrl(config.endpoint.resolve(path)).timeout(const Duration(seconds: 20));
       req.followRedirects = false;
@@ -154,7 +224,12 @@ class CloudLibrary {
         return (status: 304, bytes: Uint8List(0), etag: etag);
       }
       if (response.statusCode != 200) {
-        throw HttpException('Cloud library HTTP ${response.statusCode}');
+        throw CloudConnectionException(switch (response.statusCode) {
+          401 || 403 => CloudFailure.auth,
+          404 => CloudFailure.missing,
+          429 => CloudFailure.rateLimit,
+          _ => CloudFailure.http,
+        });
       }
       if (response.contentLength > maxBytes) {
         throw const FormatException('Cloud object exceeds size limit');
@@ -186,19 +261,42 @@ class CloudLibrary {
     return next;
   }
 
-  Future<int> verifyConnection(CloudLibraryConfig c) async =>
-      (await _fetchCatalog(c, force: true)).entries.length;
+  Future<int> verifyConnection(CloudLibraryConfig c) async {
+    try {
+      return (await _fetchCatalog(c, force: true)).entries.length;
+    } on CloudConnectionException {
+      rethrow;
+    } on HandshakeException {
+      throw const CloudConnectionException(CloudFailure.tls);
+    } on TlsException {
+      throw const CloudConnectionException(CloudFailure.tls);
+    } on SocketException {
+      throw const CloudConnectionException(CloudFailure.network);
+    } on HttpException {
+      throw const CloudConnectionException(CloudFailure.network);
+    } on TimeoutException {
+      throw const CloudConnectionException(CloudFailure.timeout);
+    } on FormatException {
+      throw const CloudConnectionException(CloudFailure.catalog);
+    } catch (_) {
+      throw const CloudConnectionException(CloudFailure.storage);
+    }
+  }
 
-  Future<void> saveVerifiedConnection(CloudLibraryConfig c) =>
-      _storage.write(key: _key, value: jsonEncode(c.toJson()));
+  Future<void> saveVerifiedConnection(CloudLibraryConfig c) => _writeConfig(_key, c);
 
   Future<int> connect(CloudLibraryConfig c) async {
     final count = await verifyConnection(c);
     await saveVerifiedConnection(c);
+    // The verified config is already active. Stale pending cleanup is best effort.
+    try { await clearPending(); } catch (_) {}
     return count;
   }
 
-  Future<void> disconnect() => _storage.delete(key: _key);
+  Future<void> disconnect() async {
+    await _storage.delete(key: _key);
+    await clearPending();
+  }
 
   Future<int?> refresh() => _refreshing ??= (() async {
     final c = await config();

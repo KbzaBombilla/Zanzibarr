@@ -15,6 +15,7 @@ class _CloudLibrarySettingsState extends State<CloudLibrarySettings> {
   String? _message;
   CloudCatalog? _catalog;
   bool _connected = false;
+  bool _pending = false;
 
   bool get _es => Localizations.localeOf(context).languageCode == 'es';
   String _t(String es, String en) => _es ? es : en;
@@ -28,11 +29,19 @@ class _CloudLibrarySettingsState extends State<CloudLibrarySettings> {
   Future<void> _load() async {
     try {
       final config = await _cloud.config();
+      final pending = await _cloud.pendingConfig();
       final catalog = await _cloud.cachedCatalog();
       if (!mounted) return;
-      _endpoint.text = config?.endpoint.origin ?? '';
-      _token.text = config?.token ?? '';
-      setState(() { _connected = config != null; _catalog = catalog; });
+      final hasPending = pending != null && (pending.endpoint.origin != config?.endpoint.origin ||
+        pending.token != config?.token);
+      final formConfig = hasPending ? pending : config;
+      _endpoint.text = formConfig?.endpoint.origin ?? '';
+      _token.text = formConfig?.token ?? '';
+      setState(() {
+        _connected = config != null; _catalog = catalog; _pending = hasPending;
+        if (hasPending) _message = _t('Configuración recibida del móvil. Pulsa Conectar y actualizar para verificarla.',
+          'Configuration received from phone. Tap Connect and refresh to verify.');
+      });
     } catch (_) {
       if (mounted) setState(() => _message = _t('No se pudo leer la configuración', 'Could not load configuration'));
     } finally {
@@ -47,11 +56,14 @@ class _CloudLibrarySettingsState extends State<CloudLibrarySettings> {
       final catalog = await _cloud.cachedCatalog();
       if (mounted) setState(() {
         _connected = true;
+        _pending = false;
         _catalog = catalog;
         _message = _t('Biblioteca conectada: $count archivos', 'Library connected: $count files');
       });
     } catch (error) {
-      if (mounted) setState(() => _message = _t('No se pudo conectar: $error', 'Connection failed: $error'));
+      if (mounted) setState(() => _message = error is CloudConnectionException
+        ? cloudFailureText(error.reason, spanish: _es)
+        : _t('No se pudo conectar. Verifica la URL HTTPS y el token.', 'Connection failed. Check HTTPS URL and token.'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -62,13 +74,26 @@ class _CloudLibrarySettingsState extends State<CloudLibrarySettings> {
     try {
       await _cloud.disconnect();
       if (mounted) setState(() {
-        _connected = false; _catalog = null; _token.clear();
+        _connected = false; _pending = false; _catalog = null; _token.clear();
         _message = _t('Biblioteca desconectada', 'Library disconnected');
       });
     } catch (_) {
       if (mounted) setState(() => _message = _t('No se pudo desconectar', 'Could not disconnect'));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _discardPending() async {
+    setState(() { _busy = true; _message = null; });
+    try {
+      await _cloud.clearPending();
+      await _load();
+    } catch (_) {
+      if (mounted) setState(() {
+        _busy = false;
+        _message = _t('No se pudo borrar la configuración pendiente.', 'Could not discard pending configuration.');
+      });
     }
   }
 
@@ -101,6 +126,9 @@ class _CloudLibrarySettingsState extends State<CloudLibrarySettings> {
         icon: const Icon(Icons.cloud_sync_outlined),
         label: Text(_t('Conectar y actualizar', 'Connect and refresh'))),
       if (_busy) const LinearProgressIndicator(),
+      if (_pending)
+        OutlinedButton(onPressed: _busy ? null : _discardPending,
+          child: Text(_t('Descartar configuración pendiente', 'Discard pending configuration'))),
       if (_connected) ...[
         const SizedBox(height: 16),
         ListTile(leading: const Icon(Icons.check_circle_outline),

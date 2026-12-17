@@ -66,8 +66,24 @@ class MetadataSettingsStore {
       key: _kEnabled,
       value: settings.enabled ? 'true' : 'false',
     );
-    await _storage.write(key: _kTmdbApiKey, value: settings.tmdbApiKey.trim());
-    await _storage.write(key: _kOmdbApiKey, value: settings.omdbApiKey.trim());
+    // Blank optional keys mean absence. Some TV secure-storage providers
+    // cannot persist an empty encrypted value.
+    final tmdb = settings.tmdbApiKey.trim();
+    final omdb = settings.omdbApiKey.trim();
+    if (tmdb.isEmpty) {
+      if ((await _storage.read(key: _kTmdbApiKey))?.isNotEmpty == true) {
+        await _storage.delete(key: _kTmdbApiKey);
+      }
+    } else {
+      await _storage.write(key: _kTmdbApiKey, value: tmdb);
+    }
+    if (omdb.isEmpty) {
+      if ((await _storage.read(key: _kOmdbApiKey))?.isNotEmpty == true) {
+        await _storage.delete(key: _kOmdbApiKey);
+      }
+    } else {
+      await _storage.write(key: _kOmdbApiKey, value: omdb);
+    }
   }
 
   Future<void> clear() async {

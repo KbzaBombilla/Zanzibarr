@@ -4,6 +4,13 @@ import '../player/media_preferences.dart';
 import '../settings/provider_settings.dart';
 import '../settings/ui_preferences.dart';
 
+/// Only these fixed codes cross the LAN; never include underlying exceptions,
+/// request data, credentials, or local file paths.
+class DeviceSetupFailure implements Exception {
+  const DeviceSetupFailure(this.code);
+  final String code;
+}
+
 /// Explicit transfer of the active account and read-only library connection.
 /// No indexer passwords, admin R2 keys, media, history or filesystem paths.
 class DeviceSetupSettings {
@@ -60,6 +67,20 @@ class DeviceSetupSettings {
   }
 
   Future<int> apply(Map<String, Object?> data) async {
+    try {
+      return await _apply(data);
+    } on DeviceSetupFailure {
+      rethrow;
+    } on FormatException {
+      throw const DeviceSetupFailure('setup-invalid-payload');
+    } on TypeError {
+      throw const DeviceSetupFailure('setup-invalid-payload');
+    } catch (_) {
+      throw const DeviceSetupFailure('setup-storage-read');
+    }
+  }
+
+  Future<int> _apply(Map<String, Object?> data) async {
     if (data['version'] != 1 || data['provider'] is! Map ||
         data['cloud'] is! Map || data['metadata'] is! Map ||
         data['playback'] is! Map) {
@@ -106,13 +127,37 @@ class DeviceSetupSettings {
 
     // Verify the cloud connection before committing any other settings.
     final previousCloud = await cloud.config();
-    final verified = await cloud.verifyConnection(config);
+    final int verified;
+    try {
+      verified = await cloud.verifyConnection(config);
+    } on CloudConnectionException catch (error) {
+      // The TV user approved this transfer. Keep the read-only credentials in
+      // protected storage for retry, without promoting an unverified library.
+      var saved = false;
+      try {
+        await cloud.rememberPending(config);
+        saved = true;
+      } catch (_) {}
+      throw DeviceSetupFailure('cloud-${error.reason.name}-${saved ? "pending" : "unsaved"}');
+    }
+    var stage = 'provider';
     try {
       await providers.saveProfile(provider);
+      final readBack = await providers.load();
+      if (readBack.host != provider.host || readBack.port != provider.port ||
+          readBack.username != provider.username || readBack.password != provider.password ||
+          readBack.maxConnections != provider.maxConnections) {
+        throw StateError('Provider not persisted');
+      }
+      stage = 'metadata';
       await metadata.save(meta);
+      stage = 'locale';
       await ui.saveLocale(locale);
+      stage = 'playback';
       await ui.savePlaybackDefaults(nextDefaults);
+      stage = 'cloud';
       await cloud.saveVerifiedConnection(config);
+      try { await cloud.clearPending(); } catch (_) {}
       return verified;
     } catch (_) {
       // Best-effort rollback of each independently stored setting.
@@ -127,7 +172,8 @@ class DeviceSetupSettings {
           await cloud.saveVerifiedConnection(previousCloud);
         }
       } catch (_) {}
-      rethrow;
+      try { await cloud.rememberPending(config); } catch (_) {}
+      throw DeviceSetupFailure('setup-storage-$stage');
     }
   }
 }

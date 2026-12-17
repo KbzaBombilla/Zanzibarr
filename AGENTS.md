@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-14)
 
+**2026-12-17 — Marea Build 24:** user’s Build 23 setup reached HTTP 422 after successful verification. Build 24 adds safe Cloud/setup diagnostics, CA bundle for LG Cloud HTTPS, pending encrypted read-only config with retry, and readback checks. Cause not proven on device; no TLS bypass.
+
 **2026-12-17 — Marea Build 23 setup v2:** based on the visual TV branch (which includes the successful trailer CI fix). Six-digit physical verification, ephemeral X25519 exchange and explicit TV approval replace the long setup code; both apps must be updated together. No legacy fallback. CI and real-device validation pending.
 
 **Audit + Marea redesign on branch `audit/optimizacion-y-rediseno` (2026-12-14, fork KbzaBombilla/Zanzibarr, pushed as a branch, not merged):** baseline tag `baseline/pre-audit-2026-12-14`. Fixes: iOS container-move path rebasing (`lib/storage/container_paths.dart`), TMDB negative cache restored, shared `MetadataService`/`LocalLibraryStore`, queued reloads, catalog snapshot for instant open (13–203 ms at 500–30 000 synthetic titles), off-thread JSON/XML via top-level helpers (`lib/storage/off_thread.dart`; closures in instance methods captured `this` and failed silently). Visible name is now **Marea** (CFBundleDisplayName, android:label, `appTitle`); bundle IDs, storage, keychain, Dart package and subtitle font names unchanged on purpose. Design system `lib/theme/marea_theme.dart` (coral action / lagoon state). iOS catalog home: home tab "Tu corriente de hoy" (continue hero + rails), floating dock with central continue button, full-bleed detail with quality bottom sheet, Marea palette in player controls, 240 ms tide motion. Reports: AUDIT_REPORT, PERFORMANCE_REPORT, TEST_REPORT, DESIGN_PROPOSALS, CHANGELOG. Windows gate: analyze clean; flutter test all green except 8 environment-only failures (CRLF/bash, native lib, macOS fonts); cargo test 350 pass, clippy not run; iOS build and device test not run.
@@ -239,6 +241,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Marea Cloud setup 422 on physical LG: validate new error code and pending secure-storage retry; confirm TLS trust and cache writes. Do not mark the actual failure resolved without device feedback.
+
 - **Marea Build 23:** verify physical LG and iPhone setup after installing both packages; verify Cloud validation and persisted settings. Existing remote pairing remains unchanged and is for trusted LANs only.
 
 - *Android OTA / website update rejection (Reddit Shield Pro report):* the consolidated **v2.3** release now contains persistent-signed Android packages at `95f50e9`; independent four-APK certificate/version/archive checks and fresh-download comparisons pass. Original v2.3 and older random-debug-signed installations require a one-time uninstall/reinstall (local settings/history cleared) because their old certificates cannot be matched retroactively. Previous persistent-test and future persistent-signed packages retain the same certificate. Physical confirmation of installation and a subsequent OTA remains pending. The separate `ota-signing-test` release was removed after migration; use the v2.3 direct links. Historical response drafts: `dist/reddit-android-ota-signing-reply.md` and `dist/reddit-android-ota-direct-link-reply.md`.
@@ -271,6 +275,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Build 24: CI for iOS/webOS, physical transfer and Cloud retry; re-run full setup after a successful manual Cloud retry.
 
 - Marea setup: validate Build 23 iOS and webOS artifacts and complete a physical-device pairing test before calling it released.
 
@@ -422,6 +428,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-17 — Proposals canvas and blocks A/B/C implemented.** Canvas artifact «Marea — Propuestas: reproductor, calidades y tráilers» (owner-private) with 3 player, 4 version-selector and 4 trailer options. Owner picked A2 «Mínimo», B1 «Tarjetas», C1 «Solo botón», and «no mostrar nada» when no castellano trailer exists. Implemented on the branch; `initState` must not read `Localizations` (TV tests caught it, title now resolved in `didChangeDependencies`, instant name-based title then library refinement). Recommended version on phones: anything above 1080p scores just under 1080p but above 720p. Full suite 445 pass, same 8 environment failures; analyze clean; cargo not run (no Rust changes). Block D (full UI audit + 5 redesigns) is next.
 
 - **2026-12-17 — Marea Build 23:** setup v2 six-digit verification and local TV approval, no credentials sent before confirmation, differentiated sanitized errors, test coverage for key agreement/approval/replay. Both platforms to be compiled on integration branch; physical validation pending.
+
+- **2026-12-17 — Marea Build 24 Cloud setup:** 422 means encrypted transfer reached settings apply; split safe Cloud errors, preserve pending read-only credentials in secure store, supplement webOS trust using build host CA bundle, reject invalid TLS, delete empty optional metadata keys. CI/real-device verification pending.
 
 ### Key technical decisions (the *why* — don't relitigate without cause)
 

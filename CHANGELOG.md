@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## [Marea 2.4.0+24] — 2026-12-17
+- Se conserva de forma segura una conexión Cloud pendiente tras recibirla por código si la validación falla; se puede reintentar sin escribir el token con el mando.
+- webOS incorpora un almacén adicional de CA públicas actualizado en compilación; nunca se desactiva la comprobación TLS.
+- Diagnósticos específicos de Cloud y de almacenamiento de ajustes; claves opcionales de metadatos vacías se eliminan en lugar de guardar valores vacíos. Pendiente de CI y prueba en LG.
+
 ## [Marea 2.4.0+23] — 2026-12-17
 - Configuración de Marea TV con código de seis dígitos y autorización en la tele, cifrado con claves efímeras independientes del PIN.
 - Mensajes de error específicos para versiones incompatibles, código, autorización y validación Cloud.

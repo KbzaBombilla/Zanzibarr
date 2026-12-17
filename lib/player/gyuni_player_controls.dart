@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import '../l10n/app_localizations.dart';
 import '../tv_focus.dart';
 import '../theme/marea_theme.dart';
+import 'marea_startup_screen.dart';
 import 'player_format.dart';
 
 export 'player_format.dart' show formatPlayerDuration, formatPlayerRate;
@@ -168,7 +169,9 @@ class GyuniPlayerChrome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final editorActive = editorOverlay != null;
-    final chromeVisible = !editorActive && (visible || !playing || !ready);
+    // A2 "Mínimo": while the video starts only the Marea loading screen shows;
+    // the controls appear once it plays.
+    final chromeVisible = !editorActive && ready && (visible || !playing);
     // onDoubleTapDown ve onDoubleTap aynı jest dizisinde art arda tetiklenir
     // ve aynı build'in closure'ını paylaşır; çift tık konumu state tutmadan
     // güvenle okunur.
@@ -193,7 +196,17 @@ class GyuniPlayerChrome extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (!ready) _StartupStatus(status: status, buffering: buffering),
+            // Fades out into the video, then leaves the tree.
+            AnimatedSwitcher(
+              duration: MareaMotion.duration,
+              child: ready
+                  ? const SizedBox.shrink()
+                  : MareaStartupScreen(
+                      title: filename,
+                      status: status,
+                      onClose: onClose,
+                    ),
+            ),
             ?editorOverlay,
             // YouTube tarzı: ara belleğe alma göstergesi videonun ortasında
             // belirir; alt çubuk temiz kalır.
@@ -369,60 +382,6 @@ class _PeriodicPlaybackInfo extends StatelessWidget {
                         ),
                       ),
                     ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StartupStatus extends StatelessWidget {
-  const _StartupStatus({required this.status, required this.buffering});
-
-  final String status;
-  final bool buffering;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      liveRegion: true,
-      label: status,
-      child: Center(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: const Color(0xCC121922),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (buffering) ...[
-                  const SizedBox.square(
-                    dimension: 15,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white70,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                Flexible(
-                  child: Text(
-                    status,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
                   ),
                 ),
               ],

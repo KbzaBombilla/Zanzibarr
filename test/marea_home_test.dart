@@ -122,7 +122,7 @@ void main() {
     await pumpHome(tester);
     await tester.tap(find.text('Faro norte'));
     await tester.pumpAndSettle();
-    expect(find.text('4K UHD'), findsOneWidget);
+    expect(find.text('4K'), findsOneWidget);
     expect(find.text('2 versions available'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Oynat'));
@@ -131,10 +131,10 @@ void main() {
 
     await tester.tap(find.text('Quality'));
     await tester.pumpAndSettle();
-    expect(find.text('Choose quality'), findsOneWidget);
+    expect(find.text('Choose version'), findsOneWidget);
     await tester.tap(find.text('720p'));
     await tester.pumpAndSettle();
-    expect(find.text('Choose quality'), findsNothing);
+    expect(find.text('Choose version'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'Oynat'));
     await tester.pump();
     expect(played.last, endsWith('a720.nzb'));

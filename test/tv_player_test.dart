@@ -157,7 +157,9 @@ void main() {
 
       expect(stream.beganKeys, ['direct:e1']);
       expect(video.selectedAudioTrackIds[1], '2');
-      expect(find.textContaining('Episode.One.mkv'), findsWidgets);
+      // The human title is shown, never the file name.
+      expect(find.textContaining('Episode One'), findsWidgets);
+      expect(find.textContaining('Episode.One.mkv'), findsNothing);
       expect(find.textContaining('Tizen Media Player'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 2));
@@ -228,7 +230,9 @@ void main() {
       }
       expect(stream.beganKeys, ['direct:e1', 'direct:e2']);
       expect(stream.stoppedIds, isNotEmpty);
-      expect(find.textContaining('Episode.Two.mkv'), findsWidgets);
+      // The human title is shown, never the file name.
+      expect(find.textContaining('Episode Two'), findsWidgets);
+      expect(find.textContaining('Episode.Two.mkv'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 2));
     });

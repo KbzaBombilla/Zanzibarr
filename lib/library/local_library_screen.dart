@@ -15,6 +15,9 @@ import '../theme/marea_theme.dart';
 import 'local_library.dart';
 import 'cloud_library.dart';
 import 'cloud_library_settings.dart';
+import '../catalog/castilian_trailer.dart';
+import 'version_info.dart';
+import 'version_picker.dart';
 
 /// "NZB kitaplığım": kitaplık klasöründeki (ve Windows/Linux'ta eklenen
 /// klasörlerdeki) NZB'leri afiş ızgarası olarak gösterir; dokununca oynatır.
@@ -1699,79 +1702,6 @@ class _MediaDetailsHeader extends StatelessWidget {
   }
 }
 
-// Labels are inferred from the release name, not from playback inspection.
-String _versionLabel(BuildContext context, LocalLibraryItem item) {
-  final name = item.releaseName.toLowerCase();
-  final labels = <String>[
-    if (RegExp(r'\b(2160p|4k|uhd)\b').hasMatch(name)) '4K UHD'
-    else if (RegExp(r'\b1080[pi]\b').hasMatch(name)) '1080p'
-    else if (RegExp(r'\b720p\b').hasMatch(name)) '720p'
-    else if (RegExp(r'\b(480p|576p)\b').hasMatch(name)) 'SD'
-    else _detailLabel(context, 'Calidad desconocida', 'Unknown quality'),
-    if (RegExp(r'\b(dv|dovi|dolby[ ._-]?vision)\b').hasMatch(name)) 'Dolby Vision',
-    if (RegExp(r'\bhdr10(?:\+|plus)').hasMatch(name)) 'HDR10+'
-    else if (RegExp(r'\bhdr10\b').hasMatch(name)) 'HDR10'
-    else if (RegExp(r'\bhdr\b').hasMatch(name)) 'HDR',
-    if (RegExp(r'\bsdr\b').hasMatch(name)) 'SDR',
-    if (RegExp(r'\b(hevc|[xh][ ._-]?265)\b').hasMatch(name)) 'HEVC'
-    else if (RegExp(r'\b(avc|[xh][ ._-]?264)\b').hasMatch(name)) 'H.264',
-  ];
-  return labels.join(' · ');
-}
-
-// Group only exact release names for display, never for deletion.
-List<List<LocalLibraryItem>> _versionGroups(List<LocalLibraryItem> items) {
-  final groups = <String, List<LocalLibraryItem>>{};
-  for (final item in items) {
-    groups.putIfAbsent(item.releaseName, () => []).add(item);
-  }
-  return groups.values.toList();
-}
-
-String _versionFacts(BuildContext context, LocalLibraryItem item) {
-  final name = item.releaseName;
-  final size = RegExp(r'\((\d+(?:[.,]\d+)?)\s*(G(?:B|iB)?|M(?:B|iB)?)\)', caseSensitive: false).firstMatch(name);
-  final langs = <String>[];
-  final es = Localizations.localeOf(context).languageCode == 'es';
-  const codes = {'spa': ['Español','Spanish'], 'eng': ['Inglés','English'], 'fre': ['Francés','French'], 'fra': ['Francés','French'], 'ger': ['Alemán','German'], 'deu': ['Alemán','German'], 'ita': ['Italiano','Italian'], 'jpn': ['Japonés','Japanese']};
-  for (final match in RegExp(r'\[([^\]]+)\]').allMatches(name)) {
-    final parts = match.group(1)!.toLowerCase().split(',').map((e) => e.trim()).toList();
-    if (parts.every(codes.containsKey)) {
-      for (final code in parts) { final label = codes[code]![es ? 0 : 1]; if (!langs.contains(label)) langs.add(label); }
-    }
-  }
-  final audio = RegExp(r'\[(EAC3|AC3|AAC|DTS|TRUEHD|FLAC)(?:[^\]]*)\]', caseSensitive: false).firstMatch(name);
-  final channels = RegExp(r'\[(\d+)ch', caseSensitive: false).firstMatch(name);
-  return [if (size != null) '${size.group(1)} ${size.group(2)!.toUpperCase().startsWith('G') ? 'GB' : 'MB'}',
-    ...langs, if (audio != null) audio.group(1)!.toUpperCase(),
-    if (channels != null) (channels.group(1) == '6' ? '5.1' : '${channels.group(1)} ch')].join(' · ');
-}
-
-class _VersionTile extends StatelessWidget {
-  const _VersionTile({required this.item, this.onPlay, this.onRemove});
-  final LocalLibraryItem item;
-  final VoidCallback? onPlay;
-  final VoidCallback? onRemove;
-  @override
-  Widget build(BuildContext context) {
-    final facts = _versionFacts(context, item);
-    return Padding(padding: const EdgeInsets.all(12), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(_versionLabel(context, item), style: Theme.of(context).textTheme.titleMedium),
-      if (facts.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(facts)),
-      Row(children: [Expanded(child: FilledButton.icon(onPressed: onPlay,
-        icon: const Icon(Icons.play_arrow_rounded), label: Text(AppLocalizations.of(context).play))),
-        IconButton(icon: const Icon(Icons.info_outline), tooltip: _detailLabel(context, 'Información técnica', 'Technical details'),
-          onPressed: () => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
-            title: Text(_detailLabel(context, 'Información técnica', 'Technical details')),
-            content: SingleChildScrollView(child: SelectableText('${item.releaseName}\n\n${item.nzbPath}')),
-            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],))),
-        if (onRemove != null) IconButton(onPressed: onRemove, icon: const Icon(Icons.delete_outline),
-          tooltip: _detailLabel(context, 'Eliminar esta copia', 'Delete this copy'))]),
-      ]));
-  }
-}
-
 class _FavoriteButton extends StatefulWidget {
   const _FavoriteButton({required this.selected, required this.onToggle});
   final bool selected;
@@ -1847,33 +1777,8 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
   late LocalLibraryItem _selected = _bestVersion(_versions);
 
   Future<void> _chooseQuality() async {
-    final picked = await showModalBottomSheet<LocalLibraryItem>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.only(bottom: 16),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(_detailLabel(sheetContext, 'Elegir calidad', 'Choose quality'),
-                style: Theme.of(sheetContext).textTheme.titleLarge),
-          ),
-          for (final copies in _versionGroups(_versions)) ...[
-            _QualityOption(item: copies.first,
-                selected: copies.any((c) => c.nzbPath == _selected.nzbPath),
-                onTap: () => Navigator.pop(sheetContext, copies.first)),
-            if (copies.length > 1) ExpansionTile(
-              title: Text(_detailLabel(sheetContext, '${copies.length - 1} copias alternativas', '${copies.length - 1} alternative copies')),
-              subtitle: Text(_detailLabel(sheetContext, 'Mismos datos técnicos; contenido no verificado', 'Same technical labels; content not verified')),
-              children: [for (final copy in copies.skip(1))
-                _QualityOption(item: copy, selected: copy.nzbPath == _selected.nzbPath,
-                    onTap: () => Navigator.pop(sheetContext, copy))],
-            ),
-          ],
-        ],
-      )),
-    );
+    final picked = await showVersionPicker(context,
+        versions: _versions, selected: _selected);
     if (picked != null && mounted) setState(() => _selected = picked);
   }
 
@@ -1889,7 +1794,7 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
         }
         final selected = _selected;
         final theme = Theme.of(context);
-        final facts = _versionFacts(context, selected);
+        final info = VersionInfo.parse(selected.releaseName);
         return Scaffold(
           extendBodyBehindAppBar: true,
           appBar: AppBar(backgroundColor: Colors.transparent),
@@ -1916,6 +1821,10 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                   style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
                 ),
               ],
+              // Castellano trailer only; absent when there is none.
+              CastilianTrailerButton(mediaType: 'movie',
+                  tmdbId: widget.item.tmdbId ?? int.tryParse(data?.tmdbId ?? ''),
+                  title: title),
               const SizedBox(height: 12),
               Material(
                 color: theme.colorScheme.surfaceContainerLow,
@@ -1924,8 +1833,8 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                   side: BorderSide(color: theme.colorScheme.outlineVariant)),
                 child: Padding(padding: const EdgeInsets.fromLTRB(14, 10, 4, 10), child: Row(children: [
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(_versionLabel(context, selected), style: theme.textTheme.titleMedium),
-                    if (facts.isNotEmpty) Text(facts, style: theme.textTheme.bodySmall?.copyWith(
+                    Text(versionSummary(context, info), style: theme.textTheme.titleMedium),
+                    Text(versionAudioLabel(context, info.audio), style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant)),
                     if (_versions.length > 1) Text(
                       _detailLabel(context, '${_versions.length} versiones disponibles', '${_versions.length} versions available'),
@@ -1979,35 +1888,15 @@ int _qualityRank(LocalLibraryItem item) {
   return 0;
 }
 
-/// Highest resolution first; ties keep the library order.
+/// The version the selector marks «Recomendada» (Spanish audio, the best
+/// resolution this device plays well); the first one when there is no choice.
 LocalLibraryItem _bestVersion(List<LocalLibraryItem> versions) {
-  var best = versions.first;
-  for (final v in versions.skip(1)) {
-    if (_qualityRank(v) > _qualityRank(best)) best = v;
-  }
-  return best;
-}
-
-/// One row of the quality sheet: label, technical facts, selection mark.
-class _QualityOption extends StatelessWidget {
-  const _QualityOption({required this.item, required this.selected, required this.onTap});
-  final LocalLibraryItem item;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final facts = _versionFacts(context, item);
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-      title: Text(_versionLabel(context, item)),
-      subtitle: facts.isEmpty ? null : Text(facts),
-      trailing: Icon(selected ? Icons.check_circle_rounded : Icons.circle_outlined,
-          color: selected ? MareaColors.lagoon : null),
-      selected: selected,
-      onTap: onTap,
-    );
-  }
+  final badges = versionBadges(
+    [for (final v in versions) VersionInfo.parse(v.releaseName)],
+    maxRank: deviceMaxRank(),
+  );
+  final index = badges.indexWhere((b) => b.contains(VersionBadge.recommended));
+  return versions[index < 0 ? 0 : index];
 }
 
 /// Bir dizinin bölümleri, sezonlara göre.
@@ -2100,25 +1989,14 @@ class _SeriesScreenState extends State<_SeriesScreen> {
               await widget.onPlay(item);
               return;
             }
-            final selected = await showModalBottomSheet<LocalLibraryItem>(
-              context: context,
-              showDragHandle: true,
-              builder: (sheetContext) => SafeArea(child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final copies in _versionGroups(versions)) ...[
-                    _VersionTile(item: copies.first, onPlay: () => Navigator.pop(sheetContext, copies.first),
-                      onRemove: copies.first.imported ? () async { Navigator.pop(sheetContext); if (mounted) await _actions(copies.first); } : null),
-                    if (copies.length > 1) ExpansionTile(
-                      title: Text(_detailLabel(sheetContext, '${copies.length - 1} copias alternativas', '${copies.length - 1} alternative copies')),
-                      children: [for (final copy in copies.skip(1))
-                        _VersionTile(item: copy, onPlay: () => Navigator.pop(sheetContext, copy),
-                          onRemove: copy.imported ? () async { Navigator.pop(sheetContext); if (mounted) await _actions(copy); } : null)],
-                    ),
-                  ],
-                ],
-              )),
-            );
+            final selected = await showVersionPicker(context,
+                versions: versions,
+                title: item.episodeTitle ?? code,
+                onRemove: (copy) { if (mounted) unawaited(_actions(copy)); },
+                onInfo: (copy) => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+                  title: Text(_detailLabel(context, 'Información técnica', 'Technical details')),
+                  content: SingleChildScrollView(child: SelectableText('${copy.releaseName}\n\n${copy.nzbPath}')),
+                  actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))])));
             if (mounted && selected != null) await widget.onPlay(selected);
           },
           onLongPress: versions.length == 1 ? () => _actions(item) : null,
@@ -2148,6 +2026,10 @@ class _SeriesScreenState extends State<_SeriesScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   _FavoriteButton(selected: widget.favorite, onToggle: widget.onFavorite),
+                  // The series trailer, never an episode's.
+                  CastilianTrailerButton(mediaType: 'tv',
+                      tmdbId: widget.series.tmdbId ?? int.tryParse(data?.tmdbId ?? ''),
+                      title: title),
                   const SizedBox(height: 16),
                   Text(l10n.libraryEpisodes('${episodeGroups.length}'), style: theme.textTheme.titleMedium),
                   const SizedBox(height: 12),

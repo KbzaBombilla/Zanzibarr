@@ -45,6 +45,7 @@ import 'smart_canvas_overlay.dart';
 import 'subtitle_controls_overlay.dart';
 import 'subtitle_fonts.dart';
 import 'subtitle_search_dialog.dart';
+import 'display_title.dart';
 import 'up_next_overlay.dart';
 
 /// Seçilen NZB'yi Rust localhost server üzerinden media_kit ile oynatır.
@@ -338,12 +339,10 @@ class PlayerScreenState extends State<PlayerScreen>
 
   @override
   String get displayName {
-    final filename = _info?.filename;
-    if (filename != null && filename.isNotEmpty) return filename;
-    return widget.nzbPath
-        .split(RegExp(r'[\\/]'))
-        .where((part) => part.isNotEmpty)
-        .last;
+    final title = _displayTitle;
+    if (title != null && title.isNotEmpty) return title;
+    final parsed = playbackTitleFromName(widget.nzbPath);
+    return parsed.isNotEmpty ? parsed : 'Marea';
   }
 
   /// Pauses this tab without closing its Rust session or losing its position.
@@ -439,7 +438,7 @@ class PlayerScreenState extends State<PlayerScreen>
     WidgetsBinding.instance.addObserver(this);
     _player = Player(
       configuration: const PlayerConfiguration(
-        title: 'Zanzibarr',
+        title: 'Marea',
         // Desteklenen altyazıları libmpv'nin yerel video yüzeyinde işler;
         // Flutter metin katmanına bağımlı kalmaz.
         libass: true,
@@ -511,9 +510,43 @@ class PlayerScreenState extends State<PlayerScreen>
     unawaited(_start());
   }
 
+  bool _titleRequested = false;
+
+  // Human title shown everywhere in the player (never the file name).
+  String? _displayTitle;
+
+  String get _shownTitle {
+    final title = _displayTitle;
+    if (title != null && title.isNotEmpty) return title;
+    return AppLocalizations.of(context).videoPreparing;
+  }
+
+  Future<void> _resolveDisplayTitle({String? streamName}) async {
+    final language = mounted ? Localizations.localeOf(context).languageCode : 'es';
+    // Instant title from the name, refined below with the library data.
+    final quick = playbackTitleFromName(
+      streamName ?? widget.nzbPath,
+      languageCode: language,
+    );
+    if (quick.isNotEmpty && (_displayTitle == null || streamName != null)) {
+      setState(() => _displayTitle = quick);
+    }
+    final title = await resolvePlaybackTitle(
+      widget.nzbPath,
+      streamName: streamName,
+      languageCode: language,
+    );
+    if (!mounted || title.isEmpty || title == _displayTitle) return;
+    setState(() => _displayTitle = title);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_titleRequested) {
+      _titleRequested = true;
+      unawaited(_resolveDisplayTitle());
+    }
     // Alan başlatıcılarında context yok; ilk yerelleştirilmiş durum metinleri
     // burada, _start'ın ilk await'i tamamlanmadan önce yazılır.
     if (_status.isEmpty) _status = AppLocalizations.of(context).statusPreparing;
@@ -697,8 +730,10 @@ class PlayerScreenState extends State<PlayerScreen>
       _startupActive = true;
       _status = info.compressed
           ? l10n.statusPreparingCompressed
-          : l10n.statusReadingVideoStructure(info.filename);
+          : l10n.statusReadingVideoStructure(_shownTitle);
     });
+    // Season packs: the file inside the NZB names the episode.
+    unawaited(_resolveDisplayTitle(streamName: info.filename));
     // Sıkıştırılmış arşivlerde mpv'nin kuyruk sondası tam çözüm turu
     // gerektirebilir; standart 45 sn'lik demux koruması onları erken
     // öldürür. Bu içeriklerde guard uzatılır.
@@ -1134,8 +1169,8 @@ class PlayerScreenState extends State<PlayerScreen>
     final l10n = AppLocalizations.of(context);
     setState(() {
       _status = _buffering
-          ? l10n.statusBuffering(_info?.filename ?? 'video')
-          : l10n.statusPlaying(_info?.filename ?? 'video');
+          ? l10n.statusBuffering(_shownTitle)
+          : l10n.statusPlaying(_shownTitle);
     });
     _configurePeriodicInfoTimer();
     _revealControls();
@@ -1345,12 +1380,12 @@ class PlayerScreenState extends State<PlayerScreen>
     setState(() {
       if (_playbackReady) {
         _status = buffering
-            ? l10n.statusBuffering(_info!.filename)
-            : l10n.statusPlaying(_info!.filename);
+            ? l10n.statusBuffering(_shownTitle)
+            : l10n.statusPlaying(_shownTitle);
       } else if (_startupActive) {
         _status = buffering
             ? _startupBufferingMessage()
-            : l10n.statusWaitingTracks(_info!.filename);
+            : l10n.statusWaitingTracks(_shownTitle);
       }
     });
   }
@@ -1366,7 +1401,7 @@ class PlayerScreenState extends State<PlayerScreen>
     final progress = _bufferingPercentage > 0 && _bufferingPercentage < 100
         ? l10n.bufferingPercent(_bufferingPercentage.toStringAsFixed(0))
         : '';
-    return l10n.statusStartingVideo(progress, _info?.filename ?? 'video');
+    return l10n.statusStartingVideo(progress, _shownTitle);
   }
 
   void _onStartupTimeout() {
@@ -1448,7 +1483,7 @@ class PlayerScreenState extends State<PlayerScreen>
       final session = await _castService.startCasting(
         device,
         url: stream.castUrl,
-        title: _info?.filename ?? stream.filename,
+        title: _shownTitle,
         startPosition: _position,
         duration: _duration,
       );
@@ -3992,9 +4027,8 @@ class PlayerScreenState extends State<PlayerScreen>
                     buffering: _buffering,
                     volume: _volume,
                     periodicInfoVisible: _periodicInfoVisible,
-                    filename:
-                        _info?.filename ??
-                        AppLocalizations.of(context).videoPreparing,
+                    // The chrome only ever shows the human title.
+                    filename: _shownTitle,
                     status: _status,
                     engineBadge: _engineStatus,
                     position: _position,

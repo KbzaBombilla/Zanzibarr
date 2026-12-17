@@ -287,6 +287,7 @@ class CatalogVideo {
     this.name = '',
     this.official = false,
     this.language,
+    this.country,
   });
 
   /// YouTube video kimliği ya da siteye özgü kimlik.
@@ -301,6 +302,9 @@ class CatalogVideo {
   final String name;
   final bool official;
   final String? language;
+
+  /// TMDB `iso_3166_1`: "ES" for Spain, "MX"/"AR"… for Latin America.
+  final String? country;
 
   bool get isYouTube => site == 'YouTube';
 
@@ -323,6 +327,9 @@ class CatalogVideo {
       official: value['official'] == true,
       language: value['iso_639_1'] is String
           ? value['iso_639_1'] as String
+          : null,
+      country: value['iso_3166_1'] is String
+          ? value['iso_3166_1'] as String
           : null,
     );
   }
@@ -483,6 +490,21 @@ class CatalogService {
       'append_to_response': 'credits,videos',
     });
     return json == null ? null : CatalogTitle.fromTmdb(json, mediaTypeHint: 'tv');
+  }
+
+  /// Videos of a title in one language (`movie`/`tv`), or null when TMDB
+  /// is not configured or does not answer.
+  Future<List<CatalogVideo>?> videos(
+    String mediaType,
+    int id, {
+    required String language,
+  }) async {
+    final json = await _getJson('$mediaType/$id/videos', language: language, query: {
+      'include_video_language': language.split('-').first,
+    });
+    final results = json?['results'];
+    if (results is! List) return null;
+    return [for (final item in results) ?CatalogVideo.fromTmdb(item)];
   }
 
   /// Bir sezonun bölümleri (bölüm adı, tarih, özet).

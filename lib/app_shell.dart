@@ -9,6 +9,7 @@ import 'catalog/catalog_screen.dart';
 import 'l10n/app_localizations.dart';
 import 'library/local_library_screen.dart';
 import 'library/local_library.dart';
+import 'library/cloud_library.dart';
 import 'metadata/metadata_service.dart';
 import 'catalog/catalog_widgets.dart';
 import 'player/player_format.dart';
@@ -384,7 +385,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openPath(String path, {String? entryKey}) async {
-    await PlaybackTabsCoordinator.open(context, path, entryKey: entryKey);
+    try {
+      final local = await CloudLibrary.shared.preparePlayback(path);
+      if (!mounted) return;
+      await PlaybackTabsCoordinator.open(context, local, entryKey: entryKey);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(AppLocalizations.of(context).errorOpenNzb('$error')),
+      ));
+      return;
+    }
     // Oynatıcıdan dönüşte izleme ilerlemesi tazelenir.
     await _loadHistory();
   }

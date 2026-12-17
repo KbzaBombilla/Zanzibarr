@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../metadata/metadata_service.dart';
+import 'cloud_library.dart';
 import '../storage/off_thread.dart';
 import '../storage/container_paths.dart';
 
@@ -419,6 +420,13 @@ class LocalLibraryStore {
   // Read a known library item directly; history never needs a complete scan.
   Future<LocalLibraryItem?> itemAtPath(String path) async {
     try {
+      if (directory == null && CloudLibrary.isCloudPath(path)) {
+        final cloud = CloudLibrary.shared;
+        final config = await cloud.config();
+        final entry = await cloud.entryAtPath(path);
+        if (config == null || entry == null) return null;
+        return _cloudItem(entry, await cloud.pathFor(config, entry));
+      }
       path = await ContainerPaths.current.resolveExisting(path);
       final file = File(path);
       if (!path.toLowerCase().endsWith('.nzb') || !await file.exists()) {
@@ -710,6 +718,38 @@ class LocalLibraryStore {
     }
   }
 
+  LocalLibraryItem _cloudItem(CloudEntry entry, String path) {
+    final resolved = resolveNzbTitle(fileName: entry.releaseName);
+    final info = parseLibraryRelease(entry.releaseName);
+    return LocalLibraryItem(
+      nzbPath: path, releaseName: entry.releaseName,
+      title: info.season != null ? (info.seriesTitle ?? '') : resolved.title,
+      year: resolved.year, imported: false, tmdbId: info.tmdbId,
+      season: info.season, episode: info.episode, episodeTitle: info.episodeTitle,
+    );
+  }
+
+  Future<List<LocalLibraryItem>> _cloudItems() async {
+    if (directory != null) return const [];
+    try {
+      final cloud = CloudLibrary.shared;
+      final config = await cloud.config();
+      final catalog = await cloud.cachedCatalog();
+      if (config == null || catalog == null) return const [];
+      final items = <LocalLibraryItem>[];
+      // The path is stable even when the file has not been downloaded yet.
+      if (catalog.entries.isEmpty) return items;
+      final firstPath = await cloud.pathFor(config, catalog.entries.first);
+      final parent = File(firstPath).parent.path;
+      for (final entry in catalog.entries) {
+        items.add(_cloudItem(entry, '$parent/${entry.id}.nzb'));
+      }
+      return items;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<List<LocalLibraryItem>> scan() async {
     final items = await _scanAll();
     final unique = <LocalLibraryItem>[];
@@ -752,7 +792,10 @@ class LocalLibraryStore {
     }
     await _flushReadCache();
     await _saveSnapshot(unique);
-    return unique;
+    // Keep virtual cloud entries outside local cleanup and filesystem scans.
+    final combined = [...unique, ...await _cloudItems()];
+    combined.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    return combined;
   }
 
   Future<List<LocalLibraryItem>> _scanDirectory(

@@ -13,6 +13,8 @@ import '../remote/library_sync.dart';
 import '../remote/send_to_tv.dart';
 import '../theme/marea_theme.dart';
 import 'local_library.dart';
+import 'cloud_library.dart';
+import 'cloud_library_settings.dart';
 
 /// "NZB kitaplığım": kitaplık klasöründeki (ve Windows/Linux'ta eklenen
 /// klasörlerdeki) NZB'leri afiş ızgarası olarak gösterir; dokununca oynatır.
@@ -715,6 +717,35 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     }
   }
 
+  Future<void> _openCloudSettings() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => const CloudLibrarySettings(),
+    ));
+    if (mounted) await _reload();
+  }
+
+  Future<void> _refreshLibrary() async {
+    if (_busy || _refreshing) return;
+    if (_store.directory != null) {
+      await _reload();
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final count = await CloudLibrary.shared.refresh();
+      if (count != null && mounted) {
+        _showMessage(_label('Biblioteca Cloud: $count archivos', 'Cloud library: $count files'));
+      }
+    } catch (_) {
+      if (mounted) _showMessage(_label(
+        'No se pudo actualizar Cloud. Se conserva el último catálogo.',
+        'Cloud refresh failed. Keeping the last catalog.'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (mounted) await _reload();
+  }
+
   Future<void> _play(LocalLibraryItem item) => widget.onPlay(item.nzbPath);
 
   /// Uzun basma menüsü. Öğe ya da klasörü kitaplıktan kalktıysa true.
@@ -879,9 +910,15 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               'Files > On My iPhone > Marea > NZB. Includes subfolders. Source files are not deleted.')),
           ),
           ListTile(
+            leading: const Icon(Icons.cloud_outlined),
+            title: Text(_label('Biblioteca Cloud', 'Cloud library')),
+            subtitle: Text(_label('Conectar almacenamiento privado R2', 'Connect private R2 storage')),
+            onTap: _busy || _loading ? null : _openCloudSettings,
+          ),
+          ListTile(
             leading: const Icon(Icons.refresh_rounded),
             title: Text(_label('Actualizar biblioteca', 'Refresh library')),
-            onTap: _busy || _loading || _refreshing ? null : _reload,
+            onTap: _busy || _loading || _refreshing ? null : _refreshLibrary,
           ),
           if (SendToTv.enabled) ListTile(
             leading: const Icon(Icons.connected_tv_rounded),
@@ -891,7 +928,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               'Copies your NZBs to Marea TV so it plays them without the phone. Only new titles are sent.')),
             onTap: _busy || _loading ? null : () => unawaited(showCopyLibraryToTv(
               context,
-              nzbPaths: () async => [for (final item in await _store.scan()) item.nzbPath],
+              nzbPaths: () async => [for (final item in await _store.scan()) if (!CloudLibrary.isCloudPath(item.nzbPath)) item.nzbPath],
             )),
           ),
           ListTile(
@@ -957,7 +994,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             IconButton(
               tooltip: l10n.libraryRefresh,
               icon: const Icon(Icons.refresh_rounded),
-              onPressed: _loading || _busy || _refreshing ? null : _reload,
+              onPressed: _loading || _busy || _refreshing ? null : _refreshLibrary,
             ),
           ],
           bottom: showTabs
@@ -1190,7 +1227,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       onTap: () => _openSeries(item),
     );
     return RefreshIndicator(
-      onRefresh: _reload,
+      onRefresh: _refreshLibrary,
       child: ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
@@ -1469,7 +1506,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     required Widget Function(int index) builder,
   }) {
     return RefreshIndicator(
-      onRefresh: _reload,
+      onRefresh: _refreshLibrary,
       child: count == 0
           ? ListView(
               children: [
@@ -1869,7 +1906,7 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                 label: Text(AppLocalizations.of(context).play),
                 style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
               ),
-              if (SendToTv.enabled) ...[
+              if (SendToTv.enabled && !CloudLibrary.isCloudPath(selected.nzbPath)) ...[
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: _removing ? null : () => unawaited(showSendToTv(context,
@@ -2046,7 +2083,7 @@ class _SeriesScreenState extends State<_SeriesScreen> {
           leading: CircleAvatar(child: Text('${item.episode}')),
           title: Text(item.episodeTitle ?? code),
           subtitle: Text(versions.length == 1 ? code : '$code · ${versions.length} ${_detailLabel(context, 'versiones', 'versions')}'),
-          trailing: SendToTv.enabled
+          trailing: SendToTv.enabled && !CloudLibrary.isCloudPath(_bestVersion(versions).nzbPath)
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(
                     tooltip: _detailLabel(context, 'Enviar a la TV', 'Send to TV'),

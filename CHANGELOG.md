@@ -8,6 +8,14 @@
 - Texto del permiso de red local de iOS actualizado para mencionar Marea TV.
 - «Copiar biblioteca a la tele» (Gestionar biblioteca): pasa todos los NZB del teléfono a Marea TV en lotes firmados para verlos allí sin el móvil ni indexador. La tele descarta los que ya tiene; el móvil recuerda lo enviado y la siguiente vez solo manda lo nuevo. Se puede detener y reanudar; la biblioteca de la tele se actualiza sola.
 
+### Rediseño «Bajamar» (prototipo D3, elegido 2026-12-17)
+- Cada título tiñe la pantalla con su propio color (Inicio, ficha de película y de serie); el tinte cambia con suavidad y respeta «reducir movimiento».
+- Inicio: carrusel «Para esta noche» con carátulas grandes y centradas, las vecinas más pequeñas y atenuadas; «Ver ahora» reproduce la mejor versión (o abre la serie) y «Mi lista» se marca desde ahí. Es la propia biblioteca, barajada una vez al día; no hay recomendaciones inventadas.
+- Dock de cristal esmerilado: el Inicio se desliza por debajo. El resto de destinos terminan encima del dock, como antes.
+- Ficha: carátula centrada con halo de su color, título y datos centrados, «Reproducir» con un corazón redondo al lado y la versión elegida sobre cristal. El fondo oficial de TMDB, si existe, queda como un brillo difuminado detrás.
+- Reproductor (móvil y escritorio): controles inferiores en un panel flotante redondeado y botones superiores en píldoras; sin desenfoque sobre el vídeo para no gastar GPU.
+- La tele no cambia: tiene sus propias pantallas.
+
 ### Mejoras visuales (2026-12-17)
 - Sin carátula de TMDB, cada título tiene un póster propio: degradado de la paleta Marea según el título (siempre el mismo color para el mismo título), la onda y el título pintado como cartel. Sustituye a los cuadros grises con icono en Inicio, Catálogo, ficha y «Seguir viendo».
 - La ficha sin fondo usa el tono del título y ya no muestra «Sinopsis no disponible».

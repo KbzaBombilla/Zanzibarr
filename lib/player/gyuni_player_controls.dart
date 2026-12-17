@@ -645,19 +645,23 @@ class _BottomControls extends StatelessWidget {
       left: 0,
       right: 0,
       bottom: 0,
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.transparent, Color(0xD9000000)],
-            stops: [0, 0.72],
-          ),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 72, 16, 12),
+      // Bajamar: a floating glass panel instead of a full-width dark band.
+      // No backdrop blur: over video it would be re-rendered every frame.
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0xC70E141C),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+              boxShadow: const [
+                BoxShadow(color: Color(0x59000000), blurRadius: 28, offset: Offset(0, 10)),
+              ],
+            ),
+            child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -667,7 +671,7 @@ class _BottomControls extends StatelessWidget {
                     children: [
                       SliderTheme(
                         data: SliderTheme.of(context).copyWith(
-                          trackHeight: 2,
+                          trackHeight: 3,
                           activeTrackColor: MareaColors.lagoon,
                           inactiveTrackColor: Colors.white24,
                           thumbColor: _accent,
@@ -851,6 +855,7 @@ class _BottomControls extends StatelessWidget {
                 ),
               ],
             ),
+          ),
           ),
         ),
       ),
@@ -1061,14 +1066,15 @@ class _ToolbarGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
+      // Bajamar glass pill, matching the bottom panel.
       decoration: BoxDecoration(
-        color: const Color(0xB3121922),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        color: const Color(0xC70E141C),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
       ),
       child: Padding(
         padding: padding,
-        child: SizedBox(height: 32, child: Row(children: children)),
+        child: SizedBox(height: 36, child: Row(children: children)),
       ),
     );
   }

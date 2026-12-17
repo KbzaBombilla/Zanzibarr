@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ import '../player/player_launcher.dart';
 import '../player/playback_history.dart';
 import '../remote/library_sync.dart';
 import '../remote/send_to_tv.dart';
+import '../theme/marea_glass.dart';
 import '../theme/marea_theme.dart';
 import 'local_library.dart';
 import 'cloud_library.dart';
@@ -75,6 +77,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   // 0 catalog · 1 continue watching · 2 my list · 4 home (catalogHome only).
   late int _destination = widget.catalogHome ? _home : 0;
   static const _home = 4;
+  // Colour of the title in front of the home carousel (Bajamar ambient).
+  final ValueNotifier<Color?> _homeTint = ValueNotifier(null);
   // Catalog tab requested from a home "See all" link (0 movies, 1 series).
   int _catalogTab = 0;
   int _catalogTabRequest = 0;
@@ -378,6 +382,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   void dispose() {
     // Yalnızca kendi oluşturduğumuz servisi kapatırız.
     WidgetsBinding.instance.removeObserver(this);
+    _homeTint.dispose();
     LocalLibraryStore.changes.removeListener(_onLibraryChanged);
     _syncTimer?.cancel();
     _generation++;
@@ -996,8 +1001,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       // İçerik yalnızca dizilerse doğrudan Diziler sekmesi açılsın.
       initialIndex: _movies.isEmpty && _series.isNotEmpty ? 1 : _catalogTab,
       key: ValueKey((_movies.isEmpty && _series.isNotEmpty, _catalogTabRequest)),
-      child: Scaffold(
+      child: _withAmbient(context, Scaffold(
+        // Bajamar: the ambient tint shows through; content scrolls under the
+        // glass dock on the home only.
+        backgroundColor: widget.catalogHome ? Colors.transparent : null,
+        extendBody: widget.catalogHome,
         appBar: AppBar(
+          forceMaterialTransparency: widget.catalogHome && _destination == _home,
           title: widget.catalogHome && _destination == _home
               ? const MareaLockup()
               : Text(widget.catalogHome
@@ -1055,11 +1065,22 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           switchOutCurve: Curves.easeInCubic,
           child: KeyedSubtree(
             key: ValueKey(_destination),
-            child: widget.catalogHome && _destination == 1
-                ? widget.historyContent ?? const SizedBox.shrink()
-                : widget.catalogHome && _destination == _home && hasItems
-                    ? _buildHome(context, l10n)
-                    : _buildBody(context, l10n, canImport && !widget.catalogHome),
+            child: Builder(builder: (context) {
+              final home = widget.catalogHome && _destination == _home && hasItems;
+              final Widget child = widget.catalogHome && _destination == 1
+                  ? widget.historyContent ?? const SizedBox.shrink()
+                  : home
+                      ? _buildHome(context, l10n)
+                      : _buildBody(context, l10n, canImport && !widget.catalogHome);
+              if (home || !widget.catalogHome) return child;
+              // Other destinations still end above the floating dock.
+              final inset = MediaQuery.paddingOf(context).bottom;
+              return Padding(
+                padding: EdgeInsets.only(bottom: inset),
+                child: MediaQuery.removePadding(
+                    context: context, removeBottom: true, child: child),
+              );
+            }),
           ),
         ),
         bottomNavigationBar: widget.catalogHome
@@ -1075,7 +1096,23 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                 onSelect: _selectDestination,
               )
             : null,
+      )),
+    );
+  }
+
+  /// Home tint behind the whole catalog scaffold; flat page colour on the
+  /// other destinations.
+  Widget _withAmbient(BuildContext context, Widget scaffold) {
+    if (!widget.catalogHome) return scaffold;
+    return ValueListenableBuilder<Color?>(
+      valueListenable: _homeTint,
+      builder: (context, tint, child) => MareaAmbient(
+        tint: _destination == _home && tint != null
+            ? tint
+            : Theme.of(context).scaffoldBackgroundColor,
+        child: child,
       ),
+      child: scaffold,
     );
   }
 
@@ -1261,6 +1298,44 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         onTap: () => _openMovie(item, versions),
       );
     }
+    // «Para esta noche»: the library itself, shuffled once a day so the
+    // carousel changes daily without inventing recommendations.
+    final now = DateTime.now();
+    final seed = now.year * 10000 + now.month * 100 + now.day;
+    int rank(String key) {
+      var hash = seed;
+      for (final unit in key.codeUnits) {
+        hash = (hash * 31 + unit) & 0x7fffffff;
+      }
+      return hash;
+    }
+    final spotlight = <_SpotlightEntry>[
+      for (final m in movies)
+        (
+          key: _movieKey(m),
+          title: m.title,
+          year: _resolved[_movieKey(m)]?.year ?? m.year,
+          icon: Icons.movie_outlined,
+          metadata: _movieMeta(m),
+          open: () => _openMovie(m, groups[_movieGroupKey(m)] ?? [m]),
+          play: () => _play(_bestVersion(groups[_movieGroupKey(m)] ?? [m])),
+          favorite: (groups[_movieGroupKey(m)] ?? [m]).any(_isMovieFavorite),
+          toggleFavorite: () => _toggleFavorite(_movieFavorite(m),
+              oldKey: 'favorite:${_movieKey(m)}'),
+        ),
+      for (final x in series)
+        (
+          key: _seriesKey(x),
+          title: _seriesTitle(x),
+          year: null,
+          icon: Icons.tv_rounded,
+          metadata: _seriesMeta(x),
+          open: () => _openSeries(x),
+          play: () => _openSeries(x),
+          favorite: _favorites.contains(_seriesFavorite(x)),
+          toggleFavorite: () => _toggleFavorite(_seriesFavorite(x)),
+        ),
+    ]..sort((a, b) => rank(a.key).compareTo(rank(b.key)));
     Widget seriesTile(LocalSeries item) => _PosterTile(
       key: ValueKey('home:${_seriesKey(item)}'),
       metadata: _seriesMeta(item),
@@ -1272,7 +1347,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     return RefreshIndicator(
       onRefresh: _refreshLibrary,
       child: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
         children: [
           if (_refreshing) const LinearProgressIndicator(minHeight: 2),
           Padding(
@@ -1287,6 +1362,17 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               style: theme.textTheme.headlineSmall,
             ),
           ),
+          if (spotlight.isNotEmpty) ...[
+            _HomeSpotlight(
+              entries: spotlight.take(7).toList(),
+              label: _label('Para esta noche', 'For tonight'),
+              watchNow: _label('Ver ahora', 'Watch now'),
+              myList: _label('Mi lista', 'My list'),
+              inMyList: _label('En mi lista', 'In my list'),
+              onTint: (color) => _homeTint.value = color,
+            ),
+            const SizedBox(height: 18),
+          ],
           if (widget.homeContinue != null) ...[
             widget.homeContinue!,
             const Padding(
@@ -1649,12 +1735,16 @@ String _detailLabel(BuildContext context, String es, String en) =>
 
 class _MediaDetailsHeader extends StatelessWidget {
   const _MediaDetailsHeader({required this.data, required this.title,
-    required this.icon, this.fallbackYear});
+    required this.icon, this.fallbackYear, this.actions});
 
   final MediaMetadata? data;
   final String title;
   final IconData icon;
   final int? fallbackYear;
+
+  /// Play / list / version controls, placed between the title and the
+  /// synopsis (Bajamar layout).
+  final Widget? actions;
 
   @override
   Widget build(BuildContext context) {
@@ -1667,93 +1757,140 @@ class _MediaDetailsHeader extends StatelessWidget {
       if (info?.tmdbRating != null) 'TMDB ${info!.tmdbRating!.toStringAsFixed(1)}/10',
       if (info?.imdbRating != null) 'IMDb ${info!.imdbRating!.toStringAsFixed(1)}/10',
     ];
-    final backdrop = info?.backdropUrl(width: 1280);
-    final poster = info?.posterUrl(width: 342);
+    final backdrop = info?.backdropUrl(width: 780);
+    final poster = info?.posterUrl(width: 500);
     final top = MediaQuery.paddingOf(context).top;
-    // No backdrop: the title's own Marea tone, so every detail page has a
-    // colour of its own instead of a faded icon.
-    final (toneTop, toneBottom, _) = mareaPosterTone(title);
-    Widget placeholder() => DecoratedBox(
-      decoration: BoxDecoration(gradient: LinearGradient(
-        begin: Alignment.topRight, end: Alignment.bottomLeft,
-        colors: [toneTop, toneBottom])),
-    );
-    // Full-bleed hero: official backdrop (or a designed placeholder) fading
-    // into the page, poster with the Marea "drop" corner over it.
-    final hero = SizedBox(
-      height: 300 + top,
-      child: Stack(fit: StackFit.expand, children: [
-        Positioned(left: 0, right: 0, top: 0, bottom: 64,
-          child: backdrop == null ? placeholder() : Image.network(backdrop,
-              fit: BoxFit.cover, gaplessPlayback: true,
-              errorBuilder: (_, _, _) => placeholder())),
-        Positioned(left: 0, right: 0, top: 0, bottom: 64,
-          child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
-            begin: Alignment.topCenter, end: Alignment.bottomCenter,
-            stops: const [0, 0.35, 1],
-            colors: [
-              Colors.black.withValues(alpha: 0.45),
-              Colors.transparent,
-              theme.scaffoldBackgroundColor,
+    final (_, _, accent) = mareaPosterTone(title);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final posterWidth =
+        (MediaQuery.sizeOf(context).width * 0.42).clamp(140.0, 200.0);
+    // Bajamar: the page is tinted by the screen's MareaAmbient; the poster
+    // sits centred with a halo of its own colour, the official backdrop (if
+    // any) only as a soft blurred glow behind it.
+    return Stack(
+      children: [
+        if (backdrop != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: 340 + top,
+            child: IgnorePointer(
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (rect) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.white, Colors.transparent],
+                ).createShader(rect),
+                child: Opacity(
+                  opacity: 0.5,
+                  child: ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                    child: Image.network(
+                      backdrop,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(20, top + kToolbarHeight, 20, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: posterWidth,
+                  height: posterWidth * 1.5,
+                  decoration: BoxDecoration(
+                    borderRadius: MareaShapes.drop,
+                    boxShadow: [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.4),
+                        blurRadius: 44,
+                        spreadRadius: -8,
+                        offset: const Offset(0, 18),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: MareaShapes.drop,
+                    child: CatalogPoster(
+                      path: poster, icon: icon, title: title, year: year),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              if (facts.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  facts.join(' · '),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                ),
+              ],
+              if (info != null && info.genres.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  info.genres.join(' · '),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
+              ],
+              if (actions != null) ...[
+                const SizedBox(height: 20),
+                actions!,
+              ],
+              // Without an overview the section is left out instead of saying so.
+              if (info?.overview?.trim().isNotEmpty ?? false) ...[
+                const SizedBox(height: 20),
+                Text(_detailLabel(context, 'Sinopsis', 'Overview'),
+                    style: theme.textTheme.titleMedium),
+                const SizedBox(height: 8),
+                Text(info!.overview!),
+              ],
+              if (info?.director != null) ...[
+                const SizedBox(height: 16),
+                Text(_detailLabel(context, 'Dirección', 'Director'),
+                    style: theme.textTheme.titleMedium),
+                Text(info!.director!),
+              ],
+              if (info != null && info.cast.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(_detailLabel(context, 'Reparto', 'Cast'),
+                    style: theme.textTheme.titleMedium),
+                Text(info.cast.join(' · ')),
+              ],
             ],
-          )))),
-        Positioned(left: 20, right: 20, bottom: 0, child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            SizedBox(width: 104, child: AspectRatio(aspectRatio: 2 / 3,
-              child: ClipRRect(borderRadius: MareaShapes.drop,
-                child: CatalogPoster(path: poster, icon: icon, title: title, year: year)))),
-            const SizedBox(width: 16),
-            Expanded(child: Text(title, maxLines: 3, overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.headlineSmall)),
-          ],
-        )),
-      ]),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        hero,
-        Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 0), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (facts.isNotEmpty) ...[
-          Wrap(spacing: 8, runSpacing: 6, children: [
-            for (final fact in facts) Chip(label: Text(fact)),
-          ]),
-        ],
-        if (info != null && info.genres.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text(info.genres.join(' · '), style: theme.textTheme.bodyMedium),
-        ],
-        // Without an overview the section is left out instead of saying so.
-        if (info?.overview?.trim().isNotEmpty ?? false) ...[
-          const SizedBox(height: 20),
-          Text(_detailLabel(context, 'Sinopsis', 'Overview'), style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Text(info!.overview!),
-        ],
-        if (info?.director != null) ...[
-          const SizedBox(height: 16),
-          Text(_detailLabel(context, 'Dirección', 'Director'), style: theme.textTheme.titleMedium),
-          Text(info!.director!),
-        ],
-        if (info != null && info.cast.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Text(_detailLabel(context, 'Reparto', 'Cast'), style: theme.textTheme.titleMedium),
-          Text(info.cast.join(' · ')),
-        ],
-      ],
-    )),
+          ),
+        ),
       ],
     );
   }
 }
 
 class _FavoriteButton extends StatefulWidget {
-  const _FavoriteButton({required this.selected, required this.onToggle});
+  const _FavoriteButton({required this.selected, required this.onToggle,
+    this.compact = false});
   final bool selected;
   final Future<bool> Function() onToggle;
+
+  /// Round glass heart next to «Reproducir» (Bajamar).
+  final bool compact;
 
   @override
   State<_FavoriteButton> createState() => _FavoriteButtonState();
@@ -1780,7 +1917,17 @@ class _FavoriteButtonState extends State<_FavoriteButton> {
   }
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
+  Widget build(BuildContext context) => widget.compact
+      ? MareaGlassIconButton(
+          icon: _selected ? Icons.favorite : Icons.favorite_border,
+          color: _selected ? MareaColors.coral : null,
+          size: 52,
+          tooltip: _selected
+              ? _detailLabel(context, 'En mi lista', 'In my list')
+              : _detailLabel(context, 'Añadir a mi lista', 'Add to my list'),
+          onPressed: _busy ? null : _toggle,
+        )
+      : OutlinedButton.icon(
     onPressed: _busy ? null : _toggle,
     icon: Icon(_selected ? Icons.favorite : Icons.favorite_border),
     label: Text(_selected
@@ -1843,22 +1990,31 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
         final selected = _selected;
         final theme = Theme.of(context);
         final info = VersionInfo.parse(selected.releaseName);
-        return Scaffold(
+        return MareaAmbient(
+          tint: mareaAmbientTint(context, title),
+          center: const Alignment(0, -0.9),
+          child: Scaffold(
+          backgroundColor: Colors.transparent,
           extendBodyBehindAppBar: true,
           appBar: AppBar(backgroundColor: Colors.transparent),
           body: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
-            _MediaDetailsHeader(data: data, title: title,
-                fallbackYear: widget.item.year, icon: Icons.movie_outlined),
             if (snapshot.connectionState == ConnectionState.waiting)
               const LinearProgressIndicator(minHeight: 2),
-            Padding(padding: const EdgeInsets.fromLTRB(20, 20, 20, 0), child: Column(
+            _MediaDetailsHeader(data: data, title: title,
+                fallbackYear: widget.item.year, icon: Icons.movie_outlined,
+                actions: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              FilledButton.icon(
-                onPressed: _removing ? null : () => widget.onPlay(selected),
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: Text(AppLocalizations.of(context).play),
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
-              ),
+              Row(children: [
+                Expanded(child: FilledButton.icon(
+                  onPressed: _removing ? null : () => widget.onPlay(selected),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: Text(AppLocalizations.of(context).play),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+                )),
+                const SizedBox(width: 10),
+                _FavoriteButton(selected: widget.favorite,
+                    onToggle: widget.onFavorite, compact: true),
+              ]),
               if (SendToTv.enabled && !CloudLibrary.isCloudPath(selected.nzbPath)) ...[
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
@@ -1874,12 +2030,10 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                   tmdbId: widget.item.tmdbId ?? int.tryParse(data?.tmdbId ?? ''),
                   title: title),
               const SizedBox(height: 12),
-              Material(
-                color: theme.colorScheme.surfaceContainerLow,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(MareaShapes.radius),
-                  side: BorderSide(color: theme.colorScheme.outlineVariant)),
-                child: Padding(padding: const EdgeInsets.fromLTRB(14, 10, 4, 10), child: Row(children: [
+              // The chosen version on glass; «Calidad» opens the cards.
+              MareaGlass(
+                borderRadius: BorderRadius.circular(18),
+                child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 4, 12), child: Row(children: [
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(versionSummary(context, info), style: theme.textTheme.titleMedium),
                     Text(versionAudioLabel(context, info.audio), style: theme.textTheme.bodySmall?.copyWith(
@@ -1904,11 +2058,9 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                     tooltip: _detailLabel(context, 'Eliminar esta copia', 'Delete this copy')),
                 ])),
               ),
-              const SizedBox(height: 12),
-              _FavoriteButton(selected: widget.favorite, onToggle: widget.onFavorite),
             ])),
           ]),
-        );
+        ));
       },
     );
   }
@@ -2055,25 +2207,30 @@ class _SeriesScreenState extends State<_SeriesScreen> {
             (widget.series.title.isNotEmpty
                 ? widget.series.title
                 : 'TMDB ${widget.series.tmdbId ?? ''}');
-        return Scaffold(
+        return MareaAmbient(
+          tint: mareaAmbientTint(context, title),
+          center: const Alignment(0, -0.9),
+          child: Scaffold(
+          backgroundColor: Colors.transparent,
           extendBodyBehindAppBar: true,
           appBar: AppBar(backgroundColor: Colors.transparent),
           body: ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
-              _MediaDetailsHeader(data: data, title: title, icon: Icons.tv_rounded),
               if (snapshot.connectionState == ConnectionState.waiting)
                 const LinearProgressIndicator(minHeight: 2),
+              _MediaDetailsHeader(data: data, title: title, icon: Icons.tv_rounded,
+                  actions: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                    _FavoriteButton(selected: widget.favorite, onToggle: widget.onFavorite),
+                    // The series trailer, never an episode's.
+                    CastilianTrailerButton(mediaType: 'tv',
+                        tmdbId: widget.series.tmdbId ?? int.tryParse(data?.tmdbId ?? ''),
+                        title: title),
+                  ])),
               const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  _FavoriteButton(selected: widget.favorite, onToggle: widget.onFavorite),
-                  // The series trailer, never an episode's.
-                  CastilianTrailerButton(mediaType: 'tv',
-                      tmdbId: widget.series.tmdbId ?? int.tryParse(data?.tmdbId ?? ''),
-                      title: title),
-                  const SizedBox(height: 16),
                   Text(l10n.libraryEpisodes('${episodeGroups.length}'), style: theme.textTheme.titleMedium),
                   const SizedBox(height: 12),
                   Wrap(spacing: 8, runSpacing: 8, children: [
@@ -2090,7 +2247,7 @@ class _SeriesScreenState extends State<_SeriesScreen> {
               ...rows,
             ],
           ),
-        );
+        ));
       },
     );
   }
@@ -2219,14 +2376,17 @@ class _MareaDock extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: dark ? const Color(0xE60E141C) : const Color(0xF2FFFFFF),
             borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: theme.colorScheme.outlineVariant),
             boxShadow: const [
-              BoxShadow(color: Color(0x40000000), blurRadius: 24, offset: Offset(0, 8)),
+              BoxShadow(color: Color(0x33000000), blurRadius: 24, offset: Offset(0, 8)),
             ],
           ),
-          child: Padding(
+          // Bajamar glass: the page scrolls, frosted, under the dock.
+          child: MareaGlass(
+            blur: true,
+            borderRadius: BorderRadius.circular(26),
+            fillColor: dark ? const Color(0xA6121922) : const Color(0xCCFFFFFF),
+            child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
             child: Row(
               children: [
@@ -2273,6 +2433,250 @@ class _MareaDock extends StatelessWidget {
             ),
           ),
         ),
+      ),
+      ),
+    );
+  }
+}
+
+typedef _SpotlightEntry = ({
+  String key,
+  String title,
+  int? year,
+  IconData icon,
+  Future<MediaMetadata?> metadata,
+  VoidCallback open,
+  Future<void> Function() play,
+  bool favorite,
+  Future<bool> Function() toggleFavorite,
+});
+
+/// Bajamar home carousel: big centred posters, neighbours peeking smaller
+/// and dimmed; the one in front tints the whole screen.
+class _HomeSpotlight extends StatefulWidget {
+  const _HomeSpotlight({
+    required this.entries,
+    required this.label,
+    required this.watchNow,
+    required this.myList,
+    required this.inMyList,
+    required this.onTint,
+  });
+
+  final List<_SpotlightEntry> entries;
+  final String label;
+  final String watchNow;
+  final String myList;
+  final String inMyList;
+  final ValueChanged<Color> onTint;
+
+  @override
+  State<_HomeSpotlight> createState() => _HomeSpotlightState();
+}
+
+class _HomeSpotlightState extends State<_HomeSpotlight> {
+  final _controller = PageController(viewportFraction: 0.5);
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tint());
+  }
+
+  @override
+  void didUpdateWidget(_HomeSpotlight old) {
+    super.didUpdateWidget(old);
+    if (_index >= widget.entries.length) _index = 0;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _tint() {
+    if (!mounted || widget.entries.isEmpty) return;
+    widget.onTint(mareaAmbientTint(context, widget.entries[_index].title));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final entries = widget.entries;
+    final entry = entries[_index.clamp(0, entries.length - 1)];
+    final posterWidth =
+        (MediaQuery.sizeOf(context).width * 0.44).clamp(140.0, 230.0);
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return Column(
+      children: [
+        Text(
+          widget.label.toUpperCase(),
+          style: theme.textTheme.labelMedium?.copyWith(
+            letterSpacing: 2,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: posterWidth * 1.5 + 28,
+          child: PageView.builder(
+            controller: _controller,
+            // The coloured glow under each poster may spill past the row.
+            clipBehavior: Clip.none,
+            itemCount: entries.length,
+            onPageChanged: (index) {
+              setState(() => _index = index);
+              _tint();
+            },
+            itemBuilder: (context, index) => AnimatedBuilder(
+              animation: _controller,
+              builder: (context, child) {
+                var page = _index.toDouble();
+                if (_controller.hasClients &&
+                    _controller.position.haveDimensions) {
+                  page = _controller.page ?? page;
+                }
+                final distance = (page - index).abs().clamp(0.0, 1.0);
+                return Opacity(
+                  opacity: 1 - distance * 0.55,
+                  child: Transform.scale(
+                    scale: 1 - distance * 0.18,
+                    child: child,
+                  ),
+                );
+              },
+              child: _SpotlightPoster(
+                entry: entries[index],
+                width: posterWidth,
+                onTap: index == _index
+                    ? entries[index].open
+                    : () => _controller.animateToPage(
+                          index,
+                          duration: reduce
+                              ? const Duration(milliseconds: 1)
+                              : MareaMotion.duration,
+                          curve: Curves.easeOutCubic,
+                        ),
+              ),
+            ),
+          ),
+        ),
+        if (entries.length > 1) ...[
+          const SizedBox(height: 4),
+          ExcludeSemantics(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < entries.length; i++)
+                  AnimatedContainer(
+                    duration: MareaMotion.duration,
+                    margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                    width: i == _index ? 16 : 5,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(3),
+                      color: i == _index
+                          ? theme.colorScheme.onSurface
+                          : theme.colorScheme.onSurface.withValues(alpha: 0.3),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => unawaited(entry.play()),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: Text(widget.watchNow),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: MareaGlass(
+                  borderRadius: BorderRadius.circular(24),
+                  child: TextButton.icon(
+                    onPressed: () => unawaited(entry.toggleFavorite()),
+                    icon: Icon(entry.favorite
+                        ? Icons.favorite
+                        : Icons.favorite_border),
+                    label: Text(entry.favorite ? widget.inMyList : widget.myList),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                      foregroundColor: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SpotlightPoster extends StatelessWidget {
+  const _SpotlightPoster({
+    required this.entry,
+    required this.width,
+    required this.onTap,
+  });
+
+  final _SpotlightEntry entry;
+  final double width;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final (_, _, accent) = mareaPosterTone(entry.title);
+    return Center(
+      child: FutureBuilder<MediaMetadata?>(
+        future: entry.metadata,
+        builder: (context, snapshot) {
+          final data = snapshot.data;
+          final title = data?.title ?? entry.title;
+          return Semantics(
+            button: true,
+            label: title,
+            excludeSemantics: true,
+            child: GestureDetector(
+              onTap: onTap,
+              child: Container(
+                width: width,
+                height: width * 1.5,
+                decoration: BoxDecoration(
+                  borderRadius: MareaShapes.drop,
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.35),
+                      blurRadius: 36,
+                      spreadRadius: -6,
+                      offset: const Offset(0, 16),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: MareaShapes.drop,
+                  child: CatalogPoster(
+                    path: data?.posterUrl(width: 500),
+                    icon: entry.icon,
+                    title: title,
+                    year: data?.year ?? entry.year,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

@@ -67,6 +67,16 @@ const _posterTones = <(Color, Color, Color)>[
   (Color(0xFF332A18), Color(0xFF0E0D0B), Color(0xFFF2C46D)),
 ];
 
+/// Screen tint for a title (Bajamar): its deep tone nudged towards its
+/// accent in dark mode, the accent itself in light mode (MareaAmbient
+/// washes it into the sand background).
+Color mareaAmbientTint(BuildContext context, String title) {
+  final (top, _, accent) = mareaPosterTone(title);
+  return Theme.of(context).brightness == Brightness.dark
+      ? Color.lerp(top, accent, 0.18)!
+      : accent;
+}
+
 (Color, Color, Color) mareaPosterTone(String seed) {
   var hash = 0;
   for (final unit in seed.toLowerCase().codeUnits) {

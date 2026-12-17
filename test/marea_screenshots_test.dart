@@ -15,6 +15,9 @@ import 'package:zanzibarr/l10n/app_localizations.dart';
 import 'package:zanzibarr/library/local_library.dart';
 import 'package:zanzibarr/library/local_library_screen.dart';
 import 'package:zanzibarr/metadata/metadata_service.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:zanzibarr/catalog/catalog_widgets.dart';
+import 'package:zanzibarr/player/gyuni_player_controls.dart';
 import 'package:zanzibarr/player/marea_startup_screen.dart';
 import 'package:zanzibarr/theme/marea_theme.dart';
 
@@ -102,6 +105,8 @@ Future<void> _pumpLibrary(WidgetTester tester, Widget app) async {
     await Future<void>.delayed(const Duration(milliseconds: 300));
   });
   await tester.pump(const Duration(milliseconds: 400));
+  // Let the Bajamar ambient tint finish fading in.
+  await tester.pump(const Duration(milliseconds: 600));
 }
 
 void main() {
@@ -140,6 +145,8 @@ void main() {
     tester.view.physicalSize = const Size(880, 1912);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
+    // Draw soft shadows as a phone does (tests flatten them by default).
+    debugDisableShadows = false;
   }
 
   Future<void> open(WidgetTester tester, {ThemeMode mode = ThemeMode.dark}) {
@@ -159,10 +166,15 @@ void main() {
     );
   }
 
-  Future<void> shot(String name) => expectLater(
-    find.byType(MaterialApp),
-    matchesGoldenFile('../design_previews/marea_app/$name.png'),
-  );
+  Future<void> shot(String name) async {
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../design_previews/marea_app/$name.png'),
+    );
+    // Restored before the framework checks its debug flags; a later shot
+    // in the same test turns it off again.
+    debugDisableShadows = true;
+  }
 
   Future<void> settle(WidgetTester tester) async {
     await tester.runAsync(
@@ -198,9 +210,74 @@ void main() {
 
   testWidgets('iphone series detail', (tester) async {
     await open(tester);
+    // The series rail sits below the Bajamar carousel: scroll to it.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
+    await settle(tester);
     await tester.tap(find.text('Corrientes').first);
     await settle(tester);
     await shot('iphone-series');
+  }, skip: !_enabled);
+
+  testWidgets('iphone player controls', (tester) async {
+    // Landscape phone; a generated poster stands in for the video frame.
+    tester.view.physicalSize = const Size(1912, 880);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    debugDisableShadows = false;
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          backgroundColor: Colors.black,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              const MareaGeneratedPoster(
+                title: 'Faro norte',
+                icon: Icons.movie_outlined,
+              ),
+              GyuniPlayerChrome(
+                visible: true,
+                ready: true,
+                playing: true,
+                buffering: false,
+                periodicInfoVisible: false,
+                filename: 'Faro norte',
+                status: 'Listo',
+                position: const Duration(minutes: 72, seconds: 30),
+                duration: const Duration(minutes: 124),
+                rate: 1.0,
+                tracks: const Tracks(),
+                selectedTrack: const Track(),
+                volume: 80,
+                onActivity: () {},
+                onVideoTap: () {},
+                onTogglePlay: () {},
+                onClose: () {},
+                onToggleFullscreen: () {},
+                onTogglePictureInPicture: () {},
+                onToggleCanvas: () {},
+                onToggleVideoFit: () {},
+                onToggleSubtitleControls: () {},
+                onDoubleTapSeek: (_) {},
+                onFrameBackward: () {},
+                onFrameForward: () {},
+                onScrubStart: (_) {},
+                onScrubUpdate: (_) {},
+                onScrubEnd: (_) {},
+                onRateSelected: (_) {},
+                onSubtitleSelected: (_) {},
+                onAudioSelected: (_) {},
+                onShowAdvancedSettings: (_) {},
+                onVolumeChanged: (_) {},
+                onToggleMute: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await shot('iphone-player-controls');
   }, skip: !_enabled);
 
   testWidgets('iphone player loading', (tester) async {

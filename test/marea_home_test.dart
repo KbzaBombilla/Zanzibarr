@@ -106,6 +106,9 @@ void main() {
       120,
       scrollable: find.byType(Scrollable).first,
     );
+    // Lift the row clear of the floating glass dock before tapping.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -160));
+    await tester.pumpAndSettle();
     final seeAll = find.descendant(
       of: find
           .ancestor(of: find.text('Diziler (1)'), matching: find.byType(Column))
@@ -122,6 +125,10 @@ void main() {
     tester,
   ) async {
     await pumpHome(tester);
+    // The Bajamar carousel sits above the rails: scroll the poster out
+    // from under the dock first.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -320));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Faro norte'));
     await tester.pumpAndSettle();
     expect(find.text('4K'), findsOneWidget);

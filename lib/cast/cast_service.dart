@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/services.dart';
 
 import 'package:dart_cast/dart_cast.dart';
 
@@ -75,6 +77,8 @@ class AppCastService implements CastController {
       );
 
   final CastService _service;
+  static const _bonjour = MethodChannel('marea/cast_discovery');
+  int _scanGeneration = 0;
 
   static CastSession _createSession(CastDevice device) {
     switch (device.protocol) {
@@ -102,14 +106,48 @@ class AppCastService implements CastController {
   Stream<List<CastDevice>> discoverDevices({
     Duration timeout = const Duration(seconds: 10),
   }) {
+    if (Platform.isIOS) return _discoverIos(timeout);
     return _service.startDiscovery(
       protocols: {CastProtocol.chromecast, CastProtocol.airplay},
       timeout: timeout,
     );
   }
 
+  Stream<List<CastDevice>> _discoverIos(Duration timeout) async* {
+    final generation = ++_scanGeneration;
+    final watch = Stopwatch()..start();
+    await _bonjour.invokeMethod<void>('start');
+    try {
+      while (generation == _scanGeneration && watch.elapsed < timeout) {
+        final snapshot = await _bonjour.invokeMapMethod<String, dynamic>('snapshot');
+        if (generation != _scanGeneration) return;
+        final raw = snapshot?['devices'] as List? ?? const [];
+        final devices = [
+          for (final item in raw)
+            CastDevice.fromJson(Map<String, dynamic>.from(item as Map)),
+        ];
+        final errors = snapshot?['errors'] as List? ?? const [];
+        if (errors.isNotEmpty && devices.isEmpty && watch.elapsed >= timeout - const Duration(seconds: 1)) {
+          throw StateError(errors.join('; '));
+        }
+        yield devices;
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    } finally {
+      if (generation == _scanGeneration) {
+        await _bonjour.invokeMethod<void>('stop');
+      }
+    }
+  }
+
   @override
-  void stopDiscovery() => _service.stopDiscovery();
+  void stopDiscovery() {
+    _scanGeneration++;
+    if (Platform.isIOS) {
+      unawaited(_bonjour.invokeMethod<void>('stop').catchError((Object _) {}));
+    }
+    _service.stopDiscovery();
+  }
 
   /// Cihaza bağlanır ve verilen URL'yi yükleyip oynatmaya başlar.
   @override
@@ -147,5 +185,8 @@ class AppCastService implements CastController {
   }
 
   @override
-  Future<void> dispose() => _service.dispose();
+  Future<void> dispose() async {
+    stopDiscovery();
+    await _service.dispose();
+  }
 }

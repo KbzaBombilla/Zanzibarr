@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../library/local_library.dart';
 import 'remote_playback_hub.dart';
 import 'remote_protocol.dart';
+import 'device_setup_crypto.dart';
 
 /// UI side of the TV receiver, implemented by the TV app shell.
 abstract class RemoteReceiverHost {
@@ -105,6 +106,13 @@ class _Pairing {
   int attempts = 0;
 }
 
+class _DeviceSetup {
+  _DeviceSetup(this.challenge, this.code, this.expires);
+  final DeviceSetupChallenge challenge;
+  final String code;
+  final DateTime expires;
+}
+
 class _HttpError implements Exception {
   const _HttpError(this.status, this.message);
   final int status;
@@ -122,6 +130,9 @@ class MareaRemoteReceiver {
     this.port = kRemotePort,
     InternetAddress? address,
     DateTime Function()? clock,
+    this.showSetupCode,
+    this.hideSetupCode,
+    this.applySetup,
   })  : _library = library ?? LocalLibraryStore.shared,
         _keys = keys ?? SecureRemoteKeyStore(),
         _hub = hub ?? RemotePlaybackHub.instance,
@@ -136,6 +147,12 @@ class MareaRemoteReceiver {
   final RemotePlaybackHub _hub;
   final InternetAddress _address;
   final DateTime Function() _clock;
+  final void Function(String code, void Function() cancel)? showSetupCode;
+  final void Function()? hideSetupCode;
+  final Future<int> Function(Map<String, Object?> data)? applySetup;
+  _DeviceSetup? _setup;
+  Timer? _setupTimer;
+  bool _setupBusy = false;
 
   HttpServer? _server;
   _Pairing? _pairing;
@@ -165,6 +182,7 @@ class MareaRemoteReceiver {
     final server = _server;
     _server = null;
     _cancelPairing();
+    _cancelSetup();
     await server?.close(force: true);
   }
 
@@ -180,6 +198,7 @@ class MareaRemoteReceiver {
         result = {
           'app': 'marea',
           'protocol': kRemoteProtocolVersion,
+          'deviceSetup': applySetup != null && showSetupCode != null,
           'name': deviceName,
           'id': await _keys.deviceId(),
         };
@@ -189,10 +208,19 @@ class MareaRemoteReceiver {
         result = await _pairFinish(_json(await _readBody(request, 4096)));
       } else {
         final large = route == '/play' || route == '/library/import';
-        final limit = large ? kRemoteMaxNzbBytes * 4 ~/ 3 + 2 * 1024 * 1024 : 16 * 1024;
+        final limit = large ? kRemoteMaxNzbBytes * 4 ~/ 3 + 2 * 1024 * 1024 : route == '/setup/finish' ? 36 * 1024 : 16 * 1024;
         final body = await _readBody(request, limit);
         final client = await _authenticate(request, path, body);
-        if (method == 'POST' && route == '/play') {
+        if (method == 'POST' && route == '/setup/start') {
+          result = await _setupStart(client);
+        } else if (method == 'POST' && route == '/setup/finish') {
+          result = await _setupFinish(client, _json(body));
+        } else if (method == 'POST' && route == '/setup/cancel') {
+          final session = _setup;
+          if (session != null && session.challenge.clientId == client &&
+              session.challenge.id == _json(body)['id']) _cancelSetup();
+          result = {'ok': true};
+        } else if (method == 'POST' && route == '/play') {
           result = await _play(_json(body));
         } else if (method == 'POST' && route == '/library/import') {
           result = await _importLibrary(_json(body));
@@ -201,6 +229,7 @@ class MareaRemoteReceiver {
         } else if (method == 'GET' && route == '/status') {
           result = _hub.status.toJson();
         } else if (method == 'POST' && route == '/unpair') {
+          if (_setup?.challenge.clientId == client) _cancelSetup();
           await _keys.removeClient(client);
           result = {'ok': true};
         } else {
@@ -333,6 +362,69 @@ class MareaRemoteReceiver {
       _recentSignatures.remove(_recentSignatures.first);
     }
     return client;
+  }
+
+  void _cancelSetup() {
+    _setupTimer?.cancel();
+    _setupTimer = null;
+    if (_setup == null) return;
+    _setup = null;
+    hideSetupCode?.call();
+  }
+
+  Future<Object> _setupStart(String client) async {
+    if (applySetup == null || showSetupCode == null) {
+      throw const _HttpError(404, 'device setup unavailable');
+    }
+    if (_setupBusy || (_setup != null && _clock().isBefore(_setup!.expires))) {
+      throw const _HttpError(409, 'setup already in progress');
+    }
+    _cancelSetup();
+    final tvId = await _keys.deviceId();
+    if (_setup != null || _setupBusy) throw const _HttpError(409, 'setup already in progress');
+    final session = _DeviceSetup(
+      DeviceSetupChallenge(randomHex(16), client, tvId),
+      randomHex(12), _clock().add(const Duration(minutes: 3)),
+    );
+    _setup = session;
+    _setupTimer = Timer(const Duration(minutes: 3), _cancelSetup);
+    try {
+      showSetupCode!(session.code, () {
+        if (identical(_setup, session)) _cancelSetup();
+      });
+    } catch (_) {
+      _cancelSetup();
+      throw const _HttpError(409, 'TV not ready');
+    }
+    return {'id': session.challenge.id, 'tvId': tvId};
+  }
+
+  Future<Object> _setupFinish(String client, Map<String, Object?> body) async {
+    final session = _setup;
+    if (session == null || session.challenge.clientId != client ||
+        body['id'] != session.challenge.id || _clock().isAfter(session.expires)) {
+      throw const _HttpError(403, 'setup expired or unauthorized');
+    }
+    // Consume before decrypting: one attempt, no replay even on failure.
+    _setupBusy = true;
+    _cancelSetup();
+    try {
+      Map<String, Object?> data;
+      try {
+        data = await session.challenge.open(session.code, body);
+      } catch (_) {
+        throw const _HttpError(403, 'invalid setup code');
+      }
+      final int count;
+      try {
+        count = await applySetup!(data);
+      } catch (_) {
+        throw const _HttpError(422, 'settings could not be applied');
+      }
+      return {'count': count, 'receipt': session.challenge.receipt(session.code, count)};
+    } finally {
+      _setupBusy = false;
+    }
   }
 
   Future<Object> _play(Map<String, Object?> body) async {

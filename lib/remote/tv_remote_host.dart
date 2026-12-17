@@ -12,6 +12,7 @@ class TvRemoteHost implements RemoteReceiverHost {
 
   final GlobalKey<NavigatorState> navigatorKey;
   Route<void>? _pairingRoute;
+  Route<void>? _setupRoute;
 
   bool _es(BuildContext context) => Localizations.localeOf(context).languageCode == 'es';
 
@@ -70,6 +71,46 @@ class TvRemoteHost implements RemoteReceiverHost {
   void hidePairingCode() {
     final route = _pairingRoute;
     _pairingRoute = null;
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
+
+  void showDeviceSetupCode(String code, void Function() cancel) {
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) throw StateError('TV not ready');
+    hideDeviceSetupCode();
+    final route = DialogRoute<void>(
+      context: navigator.context,
+      barrierDismissible: false,
+      builder: (context) {
+        final es = _es(context);
+        return AlertDialog(
+          icon: const MareaMark(size: 48),
+          title: Text(es ? 'Configurar Marea TV' : 'Set up Marea TV'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(es ? 'Introduce este código de un solo uso en tu móvil. Solo si tú has iniciado la configuración.'
+                : 'Enter this one-time code on your phone. Only if you started setup.'),
+            const SizedBox(height: 20),
+            Text([for (var i = 0; i < code.length; i += 4) code.substring(i, i + 4)].join(' '),
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                color: MareaColors.coral, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            Text(es ? 'Caduca en 3 minutos.' : 'Expires in 3 minutes.'),
+          ]),
+          actions: [TextButton(autofocus: true, onPressed: () => Navigator.pop(context),
+            child: Text(es ? 'Cancelar' : 'Cancel'))],
+        );
+      },
+    );
+    _setupRoute = route;
+    unawaited(navigator.push(route).whenComplete(() {
+      if (identical(_setupRoute, route)) { _setupRoute = null; cancel(); }
+    }));
+  }
+
+  void hideDeviceSetupCode() {
+    final route = _setupRoute;
+    _setupRoute = null;
     if (route != null && route.isActive) route.navigator?.removeRoute(route);
   }
 

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'remote_protocol.dart';
+import 'device_setup_crypto.dart';
 
 /// A Marea TV answering on the local network.
 class MareaTv {
@@ -147,6 +148,7 @@ class MareaRemoteClient {
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       final request = await client.openUrl(method, Uri(scheme: 'http', host: host, port: port, path: path)).timeout(timeout);
+      request.followRedirects = false;
       request.headers.contentType = ContentType.json;
       if (auth != null) {
         final ts = _clock().millisecondsSinceEpoch;
@@ -276,6 +278,65 @@ class MareaRemoteClient {
     final tv = PairedTv(id: pairing.tv.id, name: pairing.tv.name, host: pairing.tv.host, port: pairing.tv.port, key: key);
     await store.save(tv);
     return tv;
+  }
+
+  Future<DeviceSetupChallenge> startDeviceSetup(PairedTv tv) async {
+    final response = await _ok(_send(tv.host, tv.port, 'POST', '/setup/start', auth: tv));
+    final id = response['id'];
+    if (id is! String || !RegExp(r'^[a-f0-9]{32} => _ok(_send(
+        tv.host, tv.port, 'POST', '/play',
+        body: request.toJson(), auth: tv, timeout: const Duration(seconds: 30),
+      ));
+
+  /// Copies a batch of library titles; the TV skips the ones it already has.
+  Future<RemoteLibraryReply> importLibrary(PairedTv tv, List<RemoteLibraryFile> files) async =>
+      RemoteLibraryReply.fromJson(await _ok(_send(
+        tv.host, tv.port, 'POST', '/library/import',
+        body: {'files': [for (final file in files) file.toJson()]},
+        auth: tv, timeout: const Duration(minutes: 2),
+      )));
+
+  Future<void> control(PairedTv tv, RemoteAction action, {Duration? position}) => _ok(_send(
+        tv.host, tv.port, 'POST', '/control',
+        body: {'action': action.name, if (position != null) 'positionMs': position.inMilliseconds},
+        auth: tv,
+      ));
+
+  Future<RemoteStatus> status(PairedTv tv) async =>
+      RemoteStatus.fromJson(await _ok(_send(tv.host, tv.port, 'GET', '/status', auth: tv, timeout: const Duration(seconds: 4))));
+
+  Future<void> unpair(PairedTv tv) async {
+    try {
+      await _ok(_send(tv.host, tv.port, 'POST', '/unpair', auth: tv));
+    } finally {
+      await store.remove(tv.id);
+    }
+  }
+}
+).hasMatch(id) ||
+        response['tvId'] != tv.id) {
+      throw const RemoteException(502, 'invalid setup challenge');
+    }
+    return DeviceSetupChallenge(id, await store.clientId(), tv.id);
+  }
+
+  Future<int> finishDeviceSetup(PairedTv tv, DeviceSetupChallenge challenge,
+      String code, Map<String, Object?> settings) async {
+    final encrypted = await challenge.seal(code, settings);
+    final response = await _ok(_send(tv.host, tv.port, 'POST', '/setup/finish',
+      auth: tv, body: encrypted, timeout: const Duration(minutes: 2)));
+    final count = response['count'];
+    final proof = response['receipt'];
+    if (count is! int || count < 0 || proof is! String ||
+        !safeEquals(proof, challenge.receipt(code, count))) {
+      throw const RemoteException(502, 'invalid setup receipt');
+    }
+    return count;
+  }
+
+  Future<void> cancelDeviceSetup(PairedTv tv, DeviceSetupChallenge challenge) async {
+    await _ok(_send(tv.host, tv.port, 'POST', '/setup/cancel',
+      auth: tv, body: {'id': challenge.id}));
   }
 
   Future<void> play(PairedTv tv, RemotePlayRequest request) => _ok(_send(

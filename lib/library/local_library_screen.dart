@@ -375,7 +375,14 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       _syncTimer = Timer.periodic(const Duration(seconds: 30),
           (_) => unawaited(_pollFolder()));
     }
-    unawaited(_reload());
+    if (_store.isNativeTv) {
+      unawaited(() async {
+        await _reload();
+        if (mounted) await _refreshLibrary();
+      }());
+    } else {
+      unawaited(_reload());
+    }
   }
 
   @override
@@ -962,11 +969,18 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             title: Text(_store.cloudOnly ? _label('Sincronizar biblioteca Cloud', 'Sync cloud library') : _label('Actualizar biblioteca', 'Refresh library')),
             onTap: _busy || _loading || _refreshing ? null : _refreshLibrary,
           ),
-          if (_store.cloudOnly) ListTile(
+          if (_store.cloudOnly && !_store.isNativeTv) ListTile(
             leading: const Icon(Icons.delete_sweep_outlined),
             title: Text(_label('Eliminar copias locales', 'Remove local copies')),
             subtitle: Text(_label('Solo copias idénticas registradas en Cloud; conserva historial y archivos no verificados.', 'Only identical copies listed in Cloud; keeps history and unverified files.')),
             onTap: _busy || _loading || _refreshing ? null : _clearCloudMirrors,
+          ),
+          if (SendToTv.enabled) ListTile(
+            leading: const Icon(Icons.connected_tv_rounded),
+            title: Text(_label('Configurar Marea TV', 'Set up Marea TV')),
+            subtitle: Text(_label('Copia tu configuración mediante un código seguro.',
+              'Copy your settings with a secure code.')),
+            onTap: _busy || _loading ? null : () => unawaited(showConfigureMareaTv(context)),
           ),
           if (!_store.cloudOnly && SendToTv.enabled) ListTile(
             leading: const Icon(Icons.connected_tv_rounded),
@@ -1016,9 +1030,14 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                       1 => _label('Seguir viendo', 'Continue watching'),
                       _ => _label('Mi lista', 'My list'),
                     }
-                  : l10n.libraryCardTitle),
+                  : _store.isNativeTv ? _label('Biblioteca Cloud', 'Cloud library') : l10n.libraryCardTitle),
           actions: [
             if (!widget.catalogHome) ...[
+            if (_store.isNativeTv) IconButton(
+              tooltip: _label('Biblioteca Cloud', 'Cloud library'),
+              icon: const Icon(Icons.cloud_outlined),
+              onPressed: _busy || _loading ? null : _openCloudSettings,
+            ),
             if (canImport && _canAddFolder)
               IconButton(
                 tooltip: l10n.libraryAddFolder,

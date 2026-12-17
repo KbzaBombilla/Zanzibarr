@@ -10,7 +10,9 @@
 //   trusted network (documented trade-off; no extra dependencies).
 // - Every later request carries an HMAC-SHA256 of method, path, timestamp and
 //   body hash. The TV rejects stale timestamps (±120 s) and replays.
-// - Usenet/indexer credentials never travel: each device keeps its own.
+// - The separate device-setup flow uses a 96-bit one-use physical code and
+//   AES-GCM, not the low-entropy remote-control pairing key. Other endpoints
+//   never carry provider credentials.
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';

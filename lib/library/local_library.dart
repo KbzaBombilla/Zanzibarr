@@ -491,8 +491,11 @@ class LocalLibraryStore {
   /// Kitaplık klasörünü ve eklenen dış klasörleri tarar; başlığa göre sıralı.
   // Marea's iPhone catalog has exactly one source: the private cloud.
   // Keep the other platform/test stores independent.
-  bool get cloudOnly => !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.iOS && directory == null;
+  bool get isNativeTv => directory == null &&
+      const String.fromEnvironment('ZANZIBARR_TV_OS').isNotEmpty;
+
+  bool get cloudOnly => !kIsWeb && directory == null &&
+      (defaultTargetPlatform == TargetPlatform.iOS || isNativeTv);
 
   // The legacy inbox no longer participates in scanning or polling on iOS.
   bool get supportsSyncFolder => false;
@@ -502,7 +505,7 @@ class LocalLibraryStore {
   Future<({int removed, int retained, int failed})> clearCloudMirrors({
     required Set<String> protectedPaths,
   }) async {
-    if (!cloudOnly) throw StateError('Cloud-only cleanup is for iPhone');
+    if (!cloudOnly || isNativeTv) throw StateError('Cloud-only cleanup is for iPhone');
     final cloud = CloudLibrary.shared;
     final count = await cloud.refresh();
     final catalog = await cloud.cachedCatalog();

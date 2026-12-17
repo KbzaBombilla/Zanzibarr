@@ -186,10 +186,16 @@ class CloudLibrary {
     return next;
   }
 
+  Future<int> verifyConnection(CloudLibraryConfig c) async =>
+      (await _fetchCatalog(c, force: true)).entries.length;
+
+  Future<void> saveVerifiedConnection(CloudLibraryConfig c) =>
+      _storage.write(key: _key, value: jsonEncode(c.toJson()));
+
   Future<int> connect(CloudLibraryConfig c) async {
-    final catalog = await _fetchCatalog(c, force: true);
-    await _storage.write(key: _key, value: jsonEncode(c.toJson()));
-    return catalog.entries.length;
+    final count = await verifyConnection(c);
+    await saveVerifiedConnection(c);
+    return count;
   }
 
   Future<void> disconnect() => _storage.delete(key: _key);

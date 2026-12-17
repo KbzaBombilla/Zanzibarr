@@ -4,6 +4,14 @@ name: TV build
 # Real-device validation is a separate owner step; these jobs prove packaging
 # and native ARM/softfp compatibility without using production credentials.
 on:
+  push:
+    branches:
+      - integrate/marea-2.4-r2-reproductor
+    paths:
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/tv-build.yml'
   workflow_dispatch:
     inputs:
       tizen_ui_thread:
@@ -18,6 +26,7 @@ on:
 
 jobs:
   tizen:
+    if: github.event_name != 'push'
     name: Tizen ${{ matrix.api }}
     runs-on: ubuntu-22.04
     timeout-minutes: 60

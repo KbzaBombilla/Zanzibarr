@@ -8,6 +8,8 @@ import 'player/player_launcher.dart';
 import 'player/tv/tv_platform.dart';
 import 'player/tv/tv_player_screen.dart';
 import 'remote/remote_receiver.dart';
+import 'remote/device_setup_settings.dart';
+import 'library/local_library.dart';
 import 'remote/tv_remote_host.dart';
 import 'settings/ui_preferences.dart';
 
@@ -26,9 +28,11 @@ void main() {
 
   final debugNzb = Platform.environment['ZANZIBARR_DEBUG_NZB'];
   final navigatorKey = GlobalKey<NavigatorState>();
+  final uiPreferences = UiPreferencesController(UiPreferencesStore());
+  final remoteHost = TvRemoteHost(navigatorKey);
   runApp(
     ZanzibarrBootstrap(
-      uiPreferences: UiPreferencesController(UiPreferencesStore()),
+      uiPreferences: uiPreferences,
       debugNzbPath: debugNzb?.isNotEmpty == true ? debugNzb : null,
       navigatorKey: navigatorKey,
     ),
@@ -37,7 +41,15 @@ void main() {
   // "Enviar a Marea TV": accept titles from paired phones on the home LAN.
   // A failure here (port taken, sandbox) must never affect the TV app.
   final receiver = MareaRemoteReceiver(
-    host: TvRemoteHost(navigatorKey),
+    host: remoteHost,
+    showSetupCode: remoteHost.showDeviceSetupCode,
+    hideSetupCode: remoteHost.hideDeviceSetupCode,
+    applySetup: (data) async {
+      final count = await DeviceSetupSettings().apply(data);
+      try { await uiPreferences.load(); } catch (_) {}
+      LocalLibraryStore.changes.value++;
+      return count;
+    },
     deviceName: platform == TvPlatform.webos ? 'Marea TV (LG)' : 'Marea TV (Samsung)',
   );
   unawaited(receiver.start().catchError((Object _) {}));

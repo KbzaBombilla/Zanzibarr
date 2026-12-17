@@ -76,6 +76,11 @@ void main() {
       );
     });
 
+    test('Latin Spanish with English is not labelled Castilian dual', () {
+      expect(VersionInfo.parse('Sample 1080p [spa,eng] LATINO').audio,
+          VersionAudio.latino);
+    });
+
     test('codec, source and channels', () {
       final v = VersionInfo.parse('Faro.Norte.1080p.WEB-DL.DDP5.1.H.264-GRP');
       expect(v.codec, 'H.264');

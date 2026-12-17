@@ -2084,12 +2084,13 @@ int _qualityRank(LocalLibraryItem item) => versionInfoFor(item).rank;
 /// The version the selector marks «Recomendada» (Spanish audio, the best
 /// resolution this device plays well); the first one when there is no choice.
 LocalLibraryItem _bestVersion(List<LocalLibraryItem> versions) {
+  final heads = [for (final group in groupedQualityVersions(versions)) group.first];
   final badges = versionBadges(
-    [for (final v in versions) versionInfoFor(v)],
+    [for (final v in heads) versionInfoFor(v)],
     maxRank: deviceMaxRank(),
   );
   final index = badges.indexWhere((b) => b.contains(VersionBadge.recommended));
-  return versions[index < 0 ? 0 : index];
+  return heads[index < 0 ? 0 : index];
 }
 
 /// Bir dizinin bölümleri, sezonlara göre.
@@ -2166,7 +2167,7 @@ class _SeriesScreenState extends State<_SeriesScreen> {
           // Without an episode name the title says "Capítulo 3" and the code
           // stays in the subtitle, instead of "1x03" twice.
           title: Text(item.episodeTitle ?? _detailLabel(context, 'Capítulo ${item.episode}', 'Episode ${item.episode}')),
-          subtitle: Text(versions.length == 1 ? code : '$code · ${versions.length} ${_detailLabel(context, 'versiones', 'versions')}'),
+          subtitle: Text(versions.length == 1 ? code : '$code · ${groupedQualityVersions(versions).length} ${_detailLabel(context, 'calidades', 'qualities')}'),
           trailing: SendToTv.enabled && !CloudLibrary.isCloudPath(_bestVersion(versions).nzbPath)
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(

@@ -155,7 +155,9 @@ class VersionInfo {
     final latino = has(r'\b(latino|lat|latam|spanish la)\b');
     final english = has(r'\b(eng|english|ingles|inglés)\b');
     final VersionAudio audio;
-    if (has(r'\bdual\b') ||
+    if (latino && !has(r'\b(castellano|cast|es es|españa|espana)\b')) {
+      audio = VersionAudio.latino;
+    } else if (has(r'\bdual\b') ||
         (castellano && english) ||
         (spanishCode && english)) {
       audio = VersionAudio.dual;
@@ -307,10 +309,7 @@ List<Set<VersionBadge>> versionBadges(
   final recommended = argBest((v) {
     // Above what the device plays well: just below its best, above the rest.
     final fit = v.rank > maxRank ? maxRank * 1000 - 500 : v.rank * 1000;
-    return (v.hasSpanish ? 100000 : 0) +
-        (v.audio == VersionAudio.castellano || v.audio == VersionAudio.dual
-            ? 20000
-            : 0) +
+    return v.languagePreference * 30000 +
         fit +
         (v.codec == 'HEVC' || v.codec == 'H.264' ? 300 : 0) +
         v.qualityScore % 1000;

@@ -275,7 +275,9 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     unawaited(_resolveDisplayTitle(streamName: info.filename));
     final controller = VideoPlayerController.networkUrl(
       Uri.parse(info.url),
-      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
+      videoPlayerOptions: widget.platform == TvPlatform.webos
+          ? null
+          : VideoPlayerOptions(mixWithOthers: false),
     );
     _controller = controller;
     controller.addListener(_onControllerChanged);

@@ -14,6 +14,7 @@ import 'package:zanzibarr/player/tv/tv_platform.dart';
 import 'package:zanzibarr/player/tv/tv_player_controls.dart';
 import 'package:zanzibarr/player/tv/tv_player_screen.dart';
 import 'package:zanzibarr/player/tv/tv_stream_backend.dart';
+import 'package:zanzibarr/player/tv/webos_video_platform.dart';
 import 'package:zanzibarr/settings/provider_settings.dart';
 import 'package:zanzibarr/src/rust/api/streaming.dart';
 
@@ -165,10 +166,12 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
 
-    testWidgets('webOS omits in-app volume and unsupported audio picker', (
+    testWidgets('webOS starts even when native audio options are unsupported', (
       tester,
     ) async {
       video.audioSupported = false;
+      video.rejectAudioOptions = true;
+      WebOsVideoPlatform.install();
       await pumpPlayer(
         tester,
         entryKey: 'direct:e1',
@@ -176,6 +179,10 @@ void main() {
       );
 
       expect(video.selectedAudioTrackIds, isEmpty);
+      expect(video.mixCalls, 0);
+      expect(video.volumeCalls, 0);
+      expect(video.playCalls, greaterThan(0));
+      expect(tester.takeException(), isNull);
       expect(find.textContaining('webOS Media'), findsOneWidget);
       expect(find.byIcon(Icons.volume_up_rounded), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -361,6 +368,10 @@ class _FakeStreamBackend implements TvStreamBackend {
 
 class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
   bool audioSupported = true;
+  bool rejectAudioOptions = false;
+  int volumeCalls = 0;
+  int mixCalls = 0;
+  int playCalls = 0;
   final selectedAudioTrackIds = <int, String>{};
   final seekTargets = <Duration>[];
   final _events = <int, StreamController<platform_interface.VideoEvent>>{};
@@ -397,7 +408,10 @@ class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
   }
 
   @override
-  Future<void> play(int playerId) async => _emitPlaying(playerId, true);
+  Future<void> play(int playerId) async {
+    playCalls++;
+    _emitPlaying(playerId, true);
+  }
 
   @override
   Future<void> pause(int playerId) async => _emitPlaying(playerId, false);
@@ -423,7 +437,10 @@ class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
   Future<void> setLooping(int playerId, bool looping) async {}
 
   @override
-  Future<void> setVolume(int playerId, double volume) async {}
+  Future<void> setVolume(int playerId, double volume) async {
+    volumeCalls++;
+    if (rejectAudioOptions) throw PlatformException(code: 'unsupported');
+  }
 
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}
@@ -440,7 +457,10 @@ class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
   Widget buildView(int playerId) => const ColoredBox(color: Colors.black);
 
   @override
-  Future<void> setMixWithOthers(bool mixWithOthers) async {}
+  Future<void> setMixWithOthers(bool mixWithOthers) async {
+    mixCalls++;
+    if (rejectAudioOptions) throw PlatformException(code: 'unsupported');
+  }
 
   @override
   bool isAudioTrackSupportAvailable() => audioSupported;

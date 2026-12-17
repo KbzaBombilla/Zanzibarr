@@ -7,6 +7,7 @@ import 'app_shell.dart';
 import 'player/player_launcher.dart';
 import 'player/tv/tv_platform.dart';
 import 'player/tv/tv_player_screen.dart';
+import 'player/tv/webos_video_platform.dart';
 import 'remote/remote_receiver.dart';
 import 'remote/device_setup_settings.dart';
 import 'library/local_library.dart';
@@ -17,6 +18,7 @@ import 'settings/ui_preferences.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final platform = currentTvPlatform;
+  if (platform == TvPlatform.webos) WebOsVideoPlatform.install();
   PlayerLauncher.register(
     ({key, required nzbPath, initialEntryKey, tabProfile, onRequestClose}) => TvPlayerScreen(
       nzbPath: nzbPath,

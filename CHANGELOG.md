@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [Marea 2.4.0+25] — 2026-12-17
+- LG webOS: se elimina la opción de mezcla de audio no compatible y se neutraliza la petición interna de volumen predeterminado del controlador Flutter. El volumen sigue dependiendo del mando de la TV.
+- Se añade una prueba de arranque del reproductor con un backend que rechaza ambas operaciones; no se modifican las rutas iOS/Tizen.
+
 ## [Marea 2.4.0+24] — 2026-12-17
 - Se conserva de forma segura una conexión Cloud pendiente tras recibirla por código si la validación falla; se puede reintentar sin escribir el token con el mando.
 - webOS incorpora un almacén adicional de CA públicas actualizado en compilación; nunca se desactiva la comprobación TLS.

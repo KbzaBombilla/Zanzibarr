@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-14)
 
+**2026-12-17 — Marea Build 25:** user confirms Cloud setup works on LG; playback reached native video initialization but failed at `VideoPlayerOptions.mixWithOthers`. Pinned webOS plugin rejects mixing and stream volume; Flutter controller also invokes default volume internally after initialization. New LG-only adapter skips default audio requests and delegates actual playback; CI/device playback pending.
+
 **2026-12-17 — Marea Build 24:** user’s Build 23 setup reached HTTP 422 after successful verification. Build 24 adds safe Cloud/setup diagnostics, CA bundle for LG Cloud HTTPS, pending encrypted read-only config with retry, and readback checks. Cause not proven on device; no TLS bypass.
 
 **2026-12-17 — Marea Build 23 setup v2:** based on the visual TV branch (which includes the successful trailer CI fix). Six-digit physical verification, ephemeral X25519 exchange and explicit TV approval replace the long setup code; both apps must be updated together. No legacy fallback. CI and real-device validation pending.
@@ -241,6 +243,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Marea physical LG playback: Build 24 reports unsupported mixWithOthers; Build 25 must be verified with a supported test video on the actual TV. Do not equate packaging success with hardware playback.
+
 - Marea Cloud setup 422 on physical LG: validate new error code and pending secure-storage retry; confirm TLS trust and cache writes. Do not mark the actual failure resolved without device feedback.
 
 - **Marea Build 23:** verify physical LG and iPhone setup after installing both packages; verify Cloud validation and persisted settings. Existing remote pairing remains unchanged and is for trusted LANs only.
@@ -275,6 +279,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Build 25: verify LG player initialization, playback, seek and remote functions with authorized test video. iOS player path unchanged.
 
 - Build 24: CI for iOS/webOS, physical transfer and Cloud retry; re-run full setup after a successful manual Cloud retry.
 
@@ -430,6 +436,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-17 — Marea Build 23:** setup v2 six-digit verification and local TV approval, no credentials sent before confirmation, differentiated sanitized errors, test coverage for key agreement/approval/replay. Both platforms to be compiled on integration branch; physical validation pending.
 
 - **2026-12-17 — Marea Build 24 Cloud setup:** 422 means encrypted transfer reached settings apply; split safe Cloud errors, preserve pending read-only credentials in secure store, supplement webOS trust using build host CA bundle, reject invalid TLS, delete empty optional metadata keys. CI/real-device verification pending.
+
+- **2026-12-17 — Marea Build 25:** physical Cloud connection confirmed by owner. Native webOS player rejects mixWithOthers and default volume call; adapter for LG only, no-op for default calls, forwards actual playback, regression fake rejects unsupported operations. CI/device playback pending.
 
 ### Key technical decisions (the *why* — don't relitigate without cause)
 

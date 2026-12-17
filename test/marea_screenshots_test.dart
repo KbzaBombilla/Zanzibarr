@@ -18,7 +18,12 @@ import 'package:zanzibarr/metadata/metadata_service.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:zanzibarr/catalog/catalog_widgets.dart';
 import 'package:zanzibarr/player/gyuni_player_controls.dart';
+import 'package:zanzibarr/app_shell.dart';
 import 'package:zanzibarr/player/marea_startup_screen.dart';
+import 'package:zanzibarr/player/media_preferences.dart';
+import 'package:zanzibarr/player/playback_history.dart';
+import 'package:zanzibarr/player/player_launcher.dart';
+import 'package:zanzibarr/update/update_service.dart';
 import 'package:zanzibarr/theme/marea_theme.dart';
 
 final _enabled = Platform.environment['GENERATE_MAREA_SCREENSHOTS'] == '1';
@@ -107,6 +112,21 @@ Future<void> _pumpLibrary(WidgetTester tester, Widget app) async {
   await tester.pump(const Duration(milliseconds: 400));
   // Let the Bajamar ambient tint finish fading in.
   await tester.pump(const Duration(milliseconds: 600));
+}
+
+class _MemoryStorage implements PlayerPreferenceStorage {
+  final values = <String, String>{};
+  @override
+  Future<String?> read(String key) async => values[key];
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+  @override
+  Future<void> delete(String key) async => values.remove(key);
+}
+
+class _NoUpdates extends UpdateService {
+  @override
+  Future<ReleaseInfo?> checkForUpdate() async => null;
 }
 
 void main() {
@@ -216,6 +236,54 @@ void main() {
     await tester.tap(find.text('Corrientes').first);
     await settle(tester);
     await shot('iphone-series');
+  }, skip: !_enabled);
+
+  // LG webOS / Tizen: 1920×1080 at 1×, no file picker, two titles started.
+  testWidgets('tv home', (tester) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    debugDisableShadows = false;
+    final previous = PlayerLauncher.supportsFileSelection;
+    PlayerLauncher.supportsFileSelection = false;
+    addTearDown(() => PlayerLauncher.supportsFileSelection = previous);
+    final store = PlaybackHistoryStore(storage: _MemoryStorage());
+    await tester.runAsync(() async {
+      await store.save(
+        const PlaybackHistoryEntry(
+          nzbPath: '/tv/faro.nzb',
+          title: 'Faro norte (2022) 1080p.mkv',
+          positionSeconds: 2400,
+          durationSeconds: 6600,
+          updatedAtMs: 2,
+        ),
+      );
+      await store.save(
+        const PlaybackHistoryEntry(
+          nzbPath: '/tv/corrientes.nzb',
+          title: 'Corrientes S01E03 1080p.mkv',
+          entryKey: 'e3',
+          positionSeconds: 600,
+          durationSeconds: 2700,
+          updatedAtMs: 1,
+        ),
+      );
+      await tester.pumpWidget(
+        _app(
+          HomeScreen(
+            historyStore: store,
+            updateService: _NoUpdates(),
+            tvLayout: true,
+          ),
+        ),
+      );
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+    });
+    await tester.pump(const Duration(milliseconds: 600));
+    await shot('tv-home');
   }, skip: !_enabled);
 
   testWidgets('iphone player controls', (tester) async {

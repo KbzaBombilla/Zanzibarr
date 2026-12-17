@@ -8,6 +8,13 @@
 - Texto del permiso de red local de iOS actualizado para mencionar Marea TV.
 - «Copiar biblioteca a la tele» (Gestionar biblioteca): pasa todos los NZB del teléfono a Marea TV en lotes firmados para verlos allí sin el móvil ni indexador. La tele descarta los que ya tiene; el móvil recuerda lo enviado y la siguiente vez solo manda lo nuevo. Se puede detener y reanudar; la biblioteca de la tele se actualiza sola.
 
+### Inicio de la tele (LG / Samsung) con Bajamar
+- Inicio propio para la tele, pensado para verse a 3 metros: saludo grande, tarjetas de 560×220 con iconos de 56 px (antes 21 px) y textos de 34 px (antes 14 px). Al enfocarlas con el mando crecen y se iluminan en coral.
+- El fondo toma el tono de lo último que viste, como en el iPhone; «Sigue la corriente» aparece en fila con carátulas y textos más grandes.
+- «Quitar del historial» pasa a un botón debajo de cada tarjeta. Antes, al bajar con el mando, el foco caía en la «×» y se podía borrar un título sin querer.
+- Textos del Inicio traducidos al español («Catálogo», «Buscar en el indexador»).
+- Móvil y ordenador no cambian.
+
 ### Nuevo logo e icono «Marea alta» (propuesta L1, elegida 2026-12-17)
 - Icono nuevo en todos los aparatos: iPhone, Android, Android TV (también el banner), Mac, Windows, tele LG y Samsung. Es un play coral con la marea subiendo dentro, con volumen, espuma y un halo cálido. La tele deja de usar el logo antiguo de Zanzibarr.
 - El mismo símbolo dentro de la app: logo de la barra superior, botón central del dock (en un solo tono sobre coral), emparejamiento con la tele y pantallas de inicio.

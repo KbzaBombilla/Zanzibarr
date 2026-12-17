@@ -23,7 +23,9 @@ import 'settings/indexer_settings.dart';
 import 'settings/settings_screen.dart';
 import 'settings/ui_preferences.dart';
 import 'engine/native_engine_loader.dart';
+import 'theme/marea_glass.dart';
 import 'theme/marea_theme.dart';
+import 'tv_focus.dart';
 
 const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
 const _startupBuildLabel = String.fromEnvironment('ZANZIBARR_BUILD_LABEL');
@@ -309,9 +311,14 @@ class HomeScreen extends StatefulWidget {
     this.uiPreferences,
     this.historyStore,
     this.updateService,
+    this.tvLayout,
   });
 
   final UiPreferencesController? uiPreferences;
+
+  /// 10-foot home for LG webOS / Samsung Tizen. Null = the build decides
+  /// (`ZANZIBARR_TV_OS`); tests and previews force it.
+  final bool? tvLayout;
 
   /// Testlerde sahte depo enjekte etmek için; null ise gerçek depo kullanılır.
   final PlaybackHistoryStore? historyStore;
@@ -588,6 +595,24 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
       );
     }
+    if (widget.tvLayout ?? isNativeTvBuild()) {
+      return _TvHome(
+        history: _history,
+        busyIndexer: _openingIndexer,
+        busyFile: _pickingFile,
+        onCatalog: () => _openCatalog(context),
+        onIndexer: () => _openIndexerSearch(context),
+        onPickFile: PlayerLauncher.supportsFileSelection
+            ? () => _pickAndPlay(context)
+            : null,
+        onLibrary: PlayerLauncher.supportsFileSelection
+            ? () => _openLibrary(context)
+            : null,
+        onSettings: () => _openSettings(context),
+        onOpen: (entry) => _openPath(entry.nzbPath, entryKey: entry.entryKey),
+        onRemove: _removeHistoryEntry,
+      );
+    }
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final foreground = isDark ? Colors.white : Colors.black;
     return Scaffold(
@@ -721,6 +746,400 @@ Route<T> _fadeRoute<T>(Widget page, {bool opaque = true}) =>
         ),
       ),
     );
+
+/// Bajamar home for the TV (seen from the sofa, ~3 m): designed on a
+/// 1920×1080 canvas and scaled to the screen, big focus targets with a
+/// coral halo, the tide tint of what you were watching behind it.
+class _TvHome extends StatelessWidget {
+  const _TvHome({
+    required this.history,
+    required this.busyIndexer,
+    required this.busyFile,
+    required this.onCatalog,
+    required this.onIndexer,
+    required this.onPickFile,
+    required this.onLibrary,
+    required this.onSettings,
+    required this.onOpen,
+    required this.onRemove,
+  });
+
+  final List<PlaybackHistoryEntry> history;
+  final bool busyIndexer;
+  final bool busyFile;
+  final VoidCallback onCatalog;
+  final VoidCallback onIndexer;
+  final VoidCallback? onPickFile;
+  final VoidCallback? onLibrary;
+  final VoidCallback onSettings;
+  final ValueChanged<PlaybackHistoryEntry> onOpen;
+  final ValueChanged<PlaybackHistoryEntry> onRemove;
+
+  static String _greeting(bool es) {
+    final hour = DateTime.now().hour;
+    if (hour >= 6 && hour < 13) return es ? 'Buenos días.' : 'Good morning.';
+    if (hour >= 13 && hour < 21) {
+      return es ? 'Buenas tardes.' : 'Good afternoon.';
+    }
+    return es ? 'Buenas noches.' : 'Good evening.';
+  }
+
+  /// «Corrientes S01E03 1080p.mkv» → «Corrientes»: the tint follows the
+  /// title, like its generated poster.
+  static String _displayTitle(PlaybackHistoryEntry entry) {
+    final info = parseLibraryRelease(entry.title);
+    final title = info.season != null
+        ? info.seriesTitle
+        : MetadataService.parseRelease(entry.title).title;
+    return (title ?? entry.title).trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    final theme = Theme.of(context);
+    final size = MediaQuery.sizeOf(context);
+    // Everything below is measured on 1920×1080; 720p panels scale down.
+    final scale = (size.width / 1920).clamp(0.5, 2.0);
+    final tint = history.isEmpty
+        ? MareaColors.deepGlow
+        : mareaAmbientTint(context, _displayTitle(history.first));
+    final tiles = <Widget>[
+      _TvActionTile(
+        primary: true,
+        autofocus: true,
+        icon: Icons.local_movies_rounded,
+        title: l10n.catalogCardTitle,
+        subtitle: es
+            ? 'Películas y series para esta noche'
+            : 'Movies and series for tonight',
+        onPressed: onCatalog,
+      ),
+      _TvActionTile(
+        busy: busyIndexer,
+        icon: Icons.travel_explore_rounded,
+        title: l10n.searchIndexerCard,
+        subtitle: l10n.searchIndexerCardHint,
+        onPressed: onIndexer,
+      ),
+      if (onPickFile != null)
+        _TvActionTile(
+          busy: busyFile,
+          icon: Icons.folder_open_rounded,
+          title: l10n.selectNzbAndPlay,
+          subtitle: l10n.selectNzbHint,
+          onPressed: onPickFile!,
+        ),
+      if (onLibrary != null)
+        _TvActionTile(
+          icon: Icons.video_library_rounded,
+          title: l10n.libraryCardTitle,
+          subtitle: l10n.libraryCardHint,
+          onPressed: onLibrary!,
+        ),
+    ];
+    return Scaffold(
+      backgroundColor: theme.scaffoldBackgroundColor,
+      body: MareaAmbient(
+        tint: tint,
+        center: const Alignment(-0.55, -0.9),
+        radius: 1.25,
+        child: FittedBox(
+          fit: BoxFit.contain,
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: 1920,
+            height: size.height / scale,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(96, 44, 96, 64),
+              clipBehavior: Clip.none,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const MareaLockup(size: 44),
+                      const Spacer(),
+                      _TvFocusHalo(
+                        radius: 40,
+                        child: Tooltip(
+                          message: l10n.providerSettingsTooltip,
+                          child: IconButton(
+                            onPressed: onSettings,
+                            iconSize: 40,
+                            padding: const EdgeInsets.all(18),
+                            color: MareaColors.foam,
+                            style: IconButton.styleFrom(
+                              backgroundColor: MareaGlass.fill(context),
+                              shape: const CircleBorder(
+                                side: BorderSide(color: Color(0x24FFFFFF)),
+                              ),
+                            ),
+                            icon: const Icon(Icons.settings_rounded),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 40),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '${_greeting(es)}\n',
+                          style: TextStyle(
+                            fontSize: 40,
+                            fontWeight: FontWeight.w700,
+                            color: MareaColors.foam.withValues(alpha: 0.62),
+                          ),
+                        ),
+                        TextSpan(
+                          text: es
+                              ? 'Tu corriente de hoy'
+                              : 'Your stream today',
+                          style: const TextStyle(
+                            fontSize: 72,
+                            height: 1.1,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -1.5,
+                            color: MareaColors.foam,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 40),
+                  Row(
+                    children: [
+                      for (var i = 0; i < tiles.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 32),
+                        SizedBox(
+                          width: tiles.length > 3 ? 400 : 560,
+                          height: 220,
+                          child: tiles[i],
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (history.isNotEmpty) ...[
+                    const SizedBox(height: 48),
+                    Text(
+                      es ? 'Sigue la corriente' : 'Keep watching',
+                      style: const TextStyle(
+                        fontSize: 40,
+                        fontWeight: FontWeight.w800,
+                        color: MareaColors.foam,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      height: 444,
+                      // History cards are phone-sized: enlarge their text.
+                      child: MediaQuery(
+                        data: MediaQuery.of(
+                          context,
+                        ).copyWith(textScaler: const TextScaler.linear(1.5)),
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          clipBehavior: Clip.none,
+                          itemCount: history.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 32),
+                          itemBuilder: (_, index) => SizedBox(
+                            width: 400,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _TvFocusHalo(
+                                  radius: 18,
+                                  child: _HistoryCard(
+                                    key: ValueKey(
+                                      'tv:${history[index].nzbPath}:${history[index].entryKey}',
+                                    ),
+                                    entry: history[index],
+                                    inlineRemove: false,
+                                    onOpen: () => onOpen(history[index]),
+                                    onRemove: () => onRemove(history[index]),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                _TvFocusHalo(
+                                  radius: 24,
+                                  child: TextButton.icon(
+                                    onPressed: () => onRemove(history[index]),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: MareaColors.foam
+                                          .withValues(alpha: 0.75),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 18,
+                                        vertical: 10,
+                                      ),
+                                    ),
+                                    icon: const Icon(Icons.close_rounded, size: 20),
+                                    label: Text(
+                                      l10n.historyRemoveTooltip,
+                                      style: const TextStyle(fontSize: 14),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Grows its child a little and lights a coral halo while anything inside
+/// it has the remote's focus.
+class _TvFocusHalo extends StatefulWidget {
+  const _TvFocusHalo({required this.child, required this.radius});
+
+  final Widget child;
+  final double radius;
+
+  @override
+  State<_TvFocusHalo> createState() => _TvFocusHaloState();
+}
+
+class _TvFocusHaloState extends State<_TvFocusHalo> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onFocusChange: (value) => setState(() => _focused = value),
+    child: AnimatedScale(
+      scale: _focused ? 1.05 : 1,
+      duration: MareaMotion.duration,
+      curve: MareaMotion.curve,
+      child: AnimatedContainer(
+        duration: MareaMotion.duration,
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(widget.radius + 4),
+          border: Border.all(
+            color: _focused ? MareaColors.foam : Colors.transparent,
+            width: 4,
+          ),
+          boxShadow: [
+            if (_focused)
+              BoxShadow(
+                color: MareaColors.coral.withValues(alpha: 0.45),
+                blurRadius: 40,
+                spreadRadius: 2,
+              ),
+          ],
+        ),
+        child: widget.child,
+      ),
+    ),
+  );
+}
+
+class _TvActionTile extends StatelessWidget {
+  const _TvActionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onPressed,
+    this.primary = false,
+    this.autofocus = false,
+    this.busy = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onPressed;
+  final bool primary;
+  final bool autofocus;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = primary ? MareaColors.onCoral : MareaColors.foam;
+    return _TvFocusHalo(
+      radius: 28,
+      child: Material(
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+          side: primary
+              ? BorderSide.none
+              : const BorderSide(color: Color(0x24FFFFFF)),
+        ),
+        color: primary ? null : MareaGlass.fill(context),
+        child: Ink(
+          decoration: primary
+              ? const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFFFFA77A), MareaColors.coral],
+                  ),
+                )
+              : null,
+          child: InkWell(
+            autofocus: autofocus,
+            onTap: busy ? null : onPressed,
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox.square(
+                    dimension: 56,
+                    child: busy
+                        ? Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 4,
+                              color: ink,
+                            ),
+                          )
+                        : Icon(icon, size: 56, color: ink),
+                  ),
+                  const Spacer(),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w800,
+                      color: ink,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 22,
+                      color: ink.withValues(alpha: 0.72),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _AppLogoMark extends StatelessWidget {
   const _AppLogoMark();
@@ -1005,11 +1424,16 @@ class _HistoryCard extends StatefulWidget {
     required this.entry,
     required this.onOpen,
     required this.onRemove,
+    this.inlineRemove = true,
   });
 
   final PlaybackHistoryEntry entry;
   final VoidCallback onOpen;
   final VoidCallback onRemove;
+
+  /// The corner «×». The TV puts «Quitar» under the card instead, so the
+  /// remote never lands on delete when moving down onto the card.
+  final bool inlineRemove;
 
   @override
   State<_HistoryCard> createState() => _HistoryCardState();
@@ -1110,7 +1534,7 @@ class _HistoryCardState extends State<_HistoryCard> {
               const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter,
                 end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xB8000000)]))),
               const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 52)),
-              Positioned(top: 6, right: 6, child: IconButton(tooltip: l10n.historyRemoveTooltip,
+              if (widget.inlineRemove) Positioned(top: 6, right: 6, child: IconButton(tooltip: l10n.historyRemoveTooltip,
                 style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
                 onPressed: widget.onRemove, icon: const Icon(Icons.close_rounded))),
               Positioned(left: 12, right: 12, bottom: 10, child: ClipRRect(borderRadius: BorderRadius.circular(4),

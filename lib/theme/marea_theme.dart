@@ -403,7 +403,6 @@ abstract final class MareaTheme {
   );
 }
 
-/// The Marea symbol: a coral play button over two lagoon waves.
 /// The Marea symbol, «Marea alta»: a rounded coral play with the tide
 /// rising inside it. With the default colours it is drawn in full brand
 /// colour (gradients and foam lines); any other pair draws it flat, e.g.

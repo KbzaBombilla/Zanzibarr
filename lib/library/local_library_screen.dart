@@ -1879,14 +1879,7 @@ class _Pick<T> {
   final T? value;
 }
 
-int _qualityRank(LocalLibraryItem item) {
-  final name = item.releaseName.toLowerCase();
-  if (RegExp(r'\b(2160p|4k|uhd)\b').hasMatch(name)) return 4;
-  if (RegExp(r'\b1080[pi]\b').hasMatch(name)) return 3;
-  if (RegExp(r'\b720p\b').hasMatch(name)) return 2;
-  if (RegExp(r'\b(480p|576p)\b').hasMatch(name)) return 1;
-  return 0;
-}
+int _qualityRank(LocalLibraryItem item) => VersionInfo.parse(item.releaseName).rank;
 
 /// The version the selector marks «Recomendada» (Spanish audio, the best
 /// resolution this device plays well); the first one when there is no choice.

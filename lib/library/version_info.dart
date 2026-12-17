@@ -91,15 +91,33 @@ class VersionInfo {
         ' ${raw.toLowerCase().replaceAll(RegExp(r'[._\[\]\(\)\{\}\-,+]'), ' ')} ';
     bool has(String pattern) => RegExp(pattern).hasMatch(n);
 
+    final lowerName = raw.toLowerCase();
+    // Use explicit resolution tags or pixel dimensions. HDR/DV/HEVC do not
+    // imply 4K. Bare numbers must be bracketed or follow a quality label,
+    // so years or movie titles are not accidentally treated as resolution.
+    bool explicitNumber(String height) =>
+        RegExp(r'\[\s*' + height + r'\s*\]|\(\s*' + height +
+            r'\s*\)|\b(?:quality|calidad|resolution|resolucion)\s*[:=]?\s*' +
+            height + r'\b').hasMatch(lowerName);
+    bool dimensions(String widths, String heights) =>
+        RegExp(r'\b(?:' + widths + r')\s*[x×]\s*(?:' +
+            heights + r')\b').hasMatch(lowerName);
     final int rank;
     final String? resolution;
-    if (has(r'\b(2160p|4k|uhd)\b')) {
+    if (has(r'\b(?:2160\s*[pi]|4\s*k|u\s*hd|ultra\s*hd)\b') ||
+        dimensions('3840|4096', '2160|1600|1608|1644|1716|1720|1800|2024') ||
+        explicitNumber('2160')) {
       (rank, resolution) = (4, '4K');
-    } else if (has(r'\b1080[pi]\b')) {
+    } else if (has(r'\b(?:1080\s*[pi]|full\s*hd|fhd)\b') ||
+        dimensions('1920', '1080|800|804|808|816|960') ||
+        explicitNumber('1080')) {
       (rank, resolution) = (3, '1080p');
-    } else if (has(r'\b720p\b')) {
+    } else if (has(r'\b720\s*[pi]\b') ||
+        dimensions('1280', '720|534|536|544') ||
+        explicitNumber('720')) {
       (rank, resolution) = (2, '720p');
-    } else if (has(r'\b(480p|576p|sd|dvdrip|xvid)\b')) {
+    } else if (has(r'\b(?:480\s*[pi]|576\s*[pi]|sd|dvdrip|xvid)\b') ||
+        dimensions('640|720', '480|576')) {
       (rank, resolution) = (1, 'SD');
     } else {
       (rank, resolution) = (0, null);
@@ -194,7 +212,9 @@ class VersionInfo {
         : null;
 
     int? sizeBytes;
-    final size = _sizePattern.firstMatch(raw);
+    final size = _sizePattern.firstMatch(raw) ??
+        RegExp(r'\((\d+(?:[.,]\d+)?)\s*(t|g|m)\s*\)',
+            caseSensitive: false).firstMatch(raw);
     if (size != null) {
       final value = double.tryParse(size.group(1)!.replaceAll(',', '.'));
       if (value != null) {

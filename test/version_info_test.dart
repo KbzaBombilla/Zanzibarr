@@ -32,6 +32,23 @@ void main() {
       expect(v.sizeBytes, closeTo(58.3 * (1 << 30), 1 << 20));
     });
 
+    test('recognizes alternative resolution tags and cropped dimensions', () {
+      for (final tag in ['4K', '4 K', '2160 p', 'Ultra-HD', 'UHD',
+          '3840x2160', '3840×1608', '4096x1716', '[2160]', 'calidad:2160']) {
+        expect(VersionInfo.parse('Sample $tag HEVC DV').resolution, '4K',
+            reason: tag);
+      }
+      for (final tag in ['1080 p', 'Full-HD', 'FHD', '1920x804', '[1080]']) {
+        expect(VersionInfo.parse('Sample $tag H.264').resolution, '1080p',
+            reason: tag);
+      }
+      expect(VersionInfo.parse('Sample 1280x720').resolution, '720p');
+      expect(VersionInfo.parse('Sample 2026 DV HDR10 HEVC').resolution, isNull);
+      expect(VersionInfo.parse('Sample 2160 HEVC').resolution, isNull);
+      expect(VersionInfo.parse('Sample (2,43 G)').sizeBytes,
+          closeTo(2.43 * (1 << 30), 1 << 20));
+    });
+
     test('dual, latino, VOSE, multi and unknown', () {
       expect(
         VersionInfo.parse('Faro.Norte.1080p.DUAL.x265').audio,

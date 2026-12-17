@@ -344,7 +344,7 @@ class VersionCard extends StatelessWidget {
                         children: [
                           Text(
                             info.resolution ??
-                                _t(context, 'Calidad ?', 'Quality ?'),
+                                _t(context, 'Resolución no indicada', 'Resolution not stated'),
                             style: const TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w700,

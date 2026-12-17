@@ -2001,7 +2001,12 @@ class _QualityOption extends StatelessWidget {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 20),
       title: Text(_versionLabel(context, item)),
-      subtitle: facts.isEmpty ? null : Text(facts),
+      subtitle: Text([
+        if (facts.isNotEmpty) facts,
+        CloudLibrary.isCloudPath(item.nzbPath)
+            ? _detailLabel(context, 'Cloud', 'Cloud')
+            : _detailLabel(context, 'Local', 'Local'),
+      ].join(' · ')),
       trailing: Icon(selected ? Icons.check_circle_rounded : Icons.circle_outlined,
           color: selected ? MareaColors.lagoon : null),
       selected: selected,

@@ -23,11 +23,20 @@ void main() {
   test('catalog preserves content identity and rejects malformed entries', () {
     final catalog = CloudCatalog.parse({'version': 1, 'entries': [entry]});
     expect(catalog.entries.single.id, id);
+    expect(catalog.entries.single.contentSignature, '$nzb|-');
     expect(catalog.entries.single.releaseName, 'Sample (2026) 1080p');
     expect(() => CloudCatalog.parse({'version': 1, 'entries': [entry, entry]}), throwsFormatException);
     expect(() => CloudEntry.fromJson({...entry, 'nzb': '../secret'}), throwsFormatException);
     expect(() => CloudEntry.fromJson({...entry, 'id': nzb}), throwsFormatException);
     expect(() => CloudCatalog.parse({'version': 2, 'entries': []}), throwsFormatException);
+  });
+
+  test('file pair identity preserves distinct manifests', () {
+    final manifest = sha256.convert(utf8.encode('synthetic metadata')).toString();
+    final pairId = sha256.convert(utf8.encode('$nzb:$manifest')).toString();
+    final pair = CloudEntry.fromJson({...entry, 'id': pairId, 'manifest': manifest});
+    expect(pair.contentSignature, '$nzb|$manifest');
+    expect(pair.contentSignature, isNot(CloudEntry.fromJson(entry).contentSignature));
   });
 
   test('recognizes virtual cloud paths without matching local imports', () {

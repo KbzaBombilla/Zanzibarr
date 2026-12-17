@@ -8,6 +8,14 @@
 - Texto del permiso de red local de iOS actualizado para mencionar Marea TV.
 - «Copiar biblioteca a la tele» (Gestionar biblioteca): pasa todos los NZB del teléfono a Marea TV en lotes firmados para verlos allí sin el móvil ni indexador. La tele descarta los que ya tiene; el móvil recuerda lo enviado y la siguiente vez solo manda lo nuevo. Se puede detener y reanudar; la biblioteca de la tele se actualiza sola.
 
+### Toda la app de la tele con Bajamar
+- La tele dibuja toda la app 1,5 veces más grande (lienzo de 1280×720 en una pantalla 1080p): Ajustes, búsqueda y diálogos se leen desde el sofá.
+- Biblioteca: fondo Marea y carátulas que crecen y se iluminan en coral al enfocarlas con el mando.
+- Ficha de película: carátula a la izquierda e información a la derecha; «Reproducir» enfocado al entrar.
+- Ficha de serie: los capítulos al lado de la carátula, en filas de cristal con halo de foco; el mando empieza en el primer capítulo.
+- Las fichas de la biblioteca ya no se desbordan cuando el texto de calidades no cabe («2 calidades» en una línea con «…»).
+- Pruebas: se actualizan las dos que buscaban los textos antiguos de calidad y se añaden pruebas de mando para la biblioteca y las fichas.
+
 ### Inicio de la tele (LG / Samsung) con Bajamar
 - Inicio propio para la tele, pensado para verse a 3 metros: saludo grande, tarjetas de 560×220 con iconos de 56 px (antes 21 px) y textos de 34 px (antes 14 px). Al enfocarlas con el mando crecen y se iluminan en coral.
 - El fondo toma el tono de lo último que viste, como en el iPhone; «Sigue la corriente» aparece en fila con carátulas y textos más grandes.

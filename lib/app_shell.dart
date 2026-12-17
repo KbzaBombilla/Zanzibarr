@@ -25,6 +25,7 @@ import 'settings/ui_preferences.dart';
 import 'engine/native_engine_loader.dart';
 import 'theme/marea_glass.dart';
 import 'theme/marea_theme.dart';
+import 'theme/marea_tv.dart';
 import 'tv_focus.dart';
 
 const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
@@ -193,6 +194,10 @@ class ZanzibarrApp extends StatelessWidget {
         themeMode: controller?.themeMode ?? ThemeMode.dark,
         theme: MareaTheme.light(),
         darkTheme: MareaTheme.dark(),
+        // TV: every screen drawn 1.5× so it reads from the sofa.
+        builder: MareaTv.enabled
+            ? (context, child) => MareaTvScale(child: child!)
+            : null,
         home: home ?? HomeScreen(uiPreferences: controller),
       ),
     );
@@ -864,7 +869,7 @@ class _TvHome extends StatelessWidget {
                     children: [
                       const MareaLockup(size: 44),
                       const Spacer(),
-                      _TvFocusHalo(
+                      MareaFocusHalo(
                         radius: 40,
                         child: Tooltip(
                           message: l10n.providerSettingsTooltip,
@@ -953,7 +958,7 @@ class _TvHome extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _TvFocusHalo(
+                                MareaFocusHalo(
                                   radius: 18,
                                   child: _HistoryCard(
                                     key: ValueKey(
@@ -966,7 +971,7 @@ class _TvHome extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(height: 14),
-                                _TvFocusHalo(
+                                MareaFocusHalo(
                                   radius: 24,
                                   child: TextButton.icon(
                                     onPressed: () => onRemove(history[index]),
@@ -1002,54 +1007,6 @@ class _TvHome extends StatelessWidget {
   }
 }
 
-/// Grows its child a little and lights a coral halo while anything inside
-/// it has the remote's focus.
-class _TvFocusHalo extends StatefulWidget {
-  const _TvFocusHalo({required this.child, required this.radius});
-
-  final Widget child;
-  final double radius;
-
-  @override
-  State<_TvFocusHalo> createState() => _TvFocusHaloState();
-}
-
-class _TvFocusHaloState extends State<_TvFocusHalo> {
-  bool _focused = false;
-
-  @override
-  Widget build(BuildContext context) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    onFocusChange: (value) => setState(() => _focused = value),
-    child: AnimatedScale(
-      scale: _focused ? 1.05 : 1,
-      duration: MareaMotion.duration,
-      curve: MareaMotion.curve,
-      child: AnimatedContainer(
-        duration: MareaMotion.duration,
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(widget.radius + 4),
-          border: Border.all(
-            color: _focused ? MareaColors.foam : Colors.transparent,
-            width: 4,
-          ),
-          boxShadow: [
-            if (_focused)
-              BoxShadow(
-                color: MareaColors.coral.withValues(alpha: 0.45),
-                blurRadius: 40,
-                spreadRadius: 2,
-              ),
-          ],
-        ),
-        child: widget.child,
-      ),
-    ),
-  );
-}
-
 class _TvActionTile extends StatelessWidget {
   const _TvActionTile({
     required this.icon,
@@ -1072,7 +1029,7 @@ class _TvActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = primary ? MareaColors.onCoral : MareaColors.foam;
-    return _TvFocusHalo(
+    return MareaFocusHalo(
       radius: 28,
       child: Material(
         clipBehavior: Clip.antiAlias,

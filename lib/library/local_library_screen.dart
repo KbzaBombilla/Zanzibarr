@@ -14,6 +14,7 @@ import '../remote/library_sync.dart';
 import '../remote/send_to_tv.dart';
 import '../theme/marea_glass.dart';
 import '../theme/marea_theme.dart';
+import '../theme/marea_tv.dart';
 import 'local_library.dart';
 import 'cloud_library.dart';
 import 'cloud_library_settings.dart';
@@ -1018,7 +1019,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       child: _withAmbient(context, Scaffold(
         // Bajamar: the ambient tint shows through; content scrolls under the
         // glass dock on the home only.
-        backgroundColor: widget.catalogHome ? Colors.transparent : null,
+        backgroundColor: widget.catalogHome || MareaTv.enabled ? Colors.transparent : null,
         extendBody: widget.catalogHome,
         appBar: AppBar(
           forceMaterialTransparency: widget.catalogHome && _destination == _home,
@@ -1122,6 +1123,14 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   /// Home tint behind the whole catalog scaffold; flat page colour on the
   /// other destinations.
   Widget _withAmbient(BuildContext context, Widget scaffold) {
+    // TV library: the deep Marea glow behind the shelves.
+    if (!widget.catalogHome && MareaTv.enabled) {
+      return MareaAmbient(
+        tint: MareaColors.deepGlow,
+        center: const Alignment(-0.6, -1),
+        child: scaffold,
+      );
+    }
     if (!widget.catalogHome) return scaffold;
     return ValueListenableBuilder<Color?>(
       valueListenable: _homeTint,
@@ -1705,7 +1714,7 @@ class _PosterTile extends StatelessWidget {
       future: metadata,
       builder: (context, snapshot) {
         final data = snapshot.data;
-        return InkWell(
+        final tile = InkWell(
           borderRadius: MareaShapes.drop,
           onTap: onTap,
           onLongPress: onLongPress,
@@ -1736,6 +1745,8 @@ class _PosterTile extends StatelessWidget {
               if (subtitle != null)
                 Text(
                   subtitle!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -1743,6 +1754,9 @@ class _PosterTile extends StatelessWidget {
             ],
           ),
         );
+        return MareaTv.enabled
+            ? MareaFocusHalo(radius: 18, scale: 1.06, child: tile)
+            : tile;
       },
     );
   }
@@ -1754,7 +1768,8 @@ String _detailLabel(BuildContext context, String es, String en) =>
 
 class _MediaDetailsHeader extends StatelessWidget {
   const _MediaDetailsHeader({required this.data, required this.title,
-    required this.icon, this.fallbackYear, this.actions});
+    required this.icon, this.fallbackYear, this.actions,
+    this.tvActionsWidth = 520});
 
   final MediaMetadata? data;
   final String title;
@@ -1764,6 +1779,10 @@ class _MediaDetailsHeader extends StatelessWidget {
   /// Play / list / version controls, placed between the title and the
   /// synopsis (Bajamar layout).
   final Widget? actions;
+
+  /// TV: how wide the actions column may grow (series put their episodes
+  /// there).
+  final double tvActionsWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -1783,6 +1802,10 @@ class _MediaDetailsHeader extends StatelessWidget {
     final muted = theme.colorScheme.onSurfaceVariant;
     final posterWidth =
         (MediaQuery.sizeOf(context).width * 0.42).clamp(140.0, 200.0);
+    if (MareaTv.enabled) {
+      return _tvLayout(context, theme, info, facts, poster, accent, muted, top,
+          year);
+    }
     // Bajamar: the page is tinted by the screen's MareaAmbient; the poster
     // sits centred with a halo of its own colour, the official backdrop (if
     // any) only as a soft blurred glow behind it.
@@ -1898,6 +1921,108 @@ class _MediaDetailsHeader extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+extension on _MediaDetailsHeader {
+  /// TV detail (10-foot): poster on the left with its halo, title, facts,
+  /// actions and synopsis on the right; nothing stretches the full width.
+  Widget _tvLayout(BuildContext context, ThemeData theme, MediaMetadata? info,
+      List<String> facts, String? poster, Color accent, Color muted,
+      double top, int? year) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(56, top + kToolbarHeight, 56, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 240,
+            height: 360,
+            decoration: BoxDecoration(
+              borderRadius: MareaShapes.drop,
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withValues(alpha: 0.45),
+                  blurRadius: 48,
+                  spreadRadius: -6,
+                  offset: const Offset(0, 18),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: MareaShapes.drop,
+              child: CatalogPoster(
+                  path: poster, icon: icon, title: title, year: year),
+            ),
+          ),
+          const SizedBox(width: 48),
+          Expanded(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: tvActionsWidth + 160),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 8),
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.displaySmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.8,
+                    ),
+                  ),
+                  if (facts.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(facts.join('  ·  '),
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(color: muted)),
+                  ],
+                  if (info != null && info.genres.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(info.genres.join(' · '),
+                        style: theme.textTheme.bodyLarge
+                            ?.copyWith(color: muted)),
+                  ],
+                  if (actions != null) ...[
+                    const SizedBox(height: 24),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: tvActionsWidth),
+                      child: actions!,
+                    ),
+                  ],
+                  if (info?.overview?.trim().isNotEmpty ?? false) ...[
+                    const SizedBox(height: 24),
+                    Text(
+                      info!.overview!,
+                      maxLines: 5,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                  ],
+                  if (info?.director != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      '${_detailLabel(context, 'Dirección', 'Director')}: ${info!.director!}',
+                      style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                    ),
+                  ],
+                  if (info != null && info.cast.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '${_detailLabel(context, 'Reparto', 'Cast')}: ${info.cast.take(6).join(' · ')}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2025,6 +2150,7 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
                 Expanded(child: FilledButton.icon(
+                  autofocus: MareaTv.enabled,
                   onPressed: _removing ? null : () => widget.onPlay(selected),
                   icon: const Icon(Icons.play_arrow_rounded),
                   label: Text(AppLocalizations.of(context).play),
@@ -2137,6 +2263,15 @@ class _SeriesScreen extends StatefulWidget {
 class _SeriesScreenState extends State<_SeriesScreen> {
   late List<LocalLibraryItem> _episodes = [...widget.series.episodes];
   int? _selectedSeason;
+  // TV: the remote starts on the first episode shown.
+  final _tvFirstEpisode = FocusNode(debugLabel: 'tv first episode');
+  bool _tvFocusPlaced = false;
+
+  @override
+  void dispose() {
+    _tvFirstEpisode.dispose();
+    super.dispose();
+  }
 
   Future<void> _actions(LocalLibraryItem item) async {
     final removed = await widget.onActions(item);
@@ -2150,11 +2285,28 @@ class _SeriesScreenState extends State<_SeriesScreen> {
     if (_episodes.isEmpty) Navigator.of(context).pop();
   }
 
+  /// TV: each episode is a glass row with the focus halo.
+  Widget _tvEpisode(Widget tile) {
+    if (!MareaTv.enabled) return tile;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: MareaFocusHalo(
+        radius: 16,
+        scale: 1.02,
+        child: MareaGlass(
+          borderRadius: BorderRadius.circular(16),
+          child: Material(type: MaterialType.transparency, child: tile),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final rows = <Widget>[];
+    var shownEpisodes = 0;
     int? season;
     final seasons = _episodes.map((e) => e.season).whereType<int>().toSet().toList()..sort();
     final episodeGroups = <String, List<LocalLibraryItem>>{};
@@ -2180,8 +2332,10 @@ class _SeriesScreenState extends State<_SeriesScreen> {
         );
       }
       final code = '${item.season}x${item.episode.toString().padLeft(2, '0')}';
+      final firstEpisode = shownEpisodes++ == 0;
       rows.add(
-        ListTile(
+        _tvEpisode(ListTile(
+          focusNode: MareaTv.enabled && firstEpisode ? _tvFirstEpisode : null,
           leading: CircleAvatar(child: Text('${item.episode}')),
           // Without an episode name the title says "Capítulo 3" and the code
           // stays in the subtitle, instead of "1x03" twice.
@@ -2215,8 +2369,31 @@ class _SeriesScreenState extends State<_SeriesScreen> {
             if (mounted && selected != null) await widget.onPlay(selected);
           },
           onLongPress: versions.length == 1 ? () => _actions(item) : null,
-        ),
+        )),
       );
+    }
+    final episodesHeader = Padding(
+      padding: EdgeInsets.symmetric(horizontal: MareaTv.enabled ? 16 : 20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(l10n.libraryEpisodes('${episodeGroups.length}'),
+            style: theme.textTheme.titleMedium),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          ChoiceChip(label: Text(_detailLabel(context, 'Todas', 'All')),
+            selected: _selectedSeason == null,
+            onSelected: (_) => setState(() => _selectedSeason = null)),
+          for (final number in seasons)
+            ChoiceChip(label: Text(l10n.librarySeason('$number')),
+              selected: _selectedSeason == number,
+              onSelected: (_) => setState(() => _selectedSeason = number)),
+        ]),
+      ]),
+    );
+    if (MareaTv.enabled && shownEpisodes > 0 && !_tvFocusPlaced) {
+      _tvFocusPlaced = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _tvFirstEpisode.requestFocus();
+      });
     }
     return FutureBuilder<MediaMetadata?>(
       future: widget.metadata,
@@ -2240,31 +2417,29 @@ class _SeriesScreenState extends State<_SeriesScreen> {
               if (snapshot.connectionState == ConnectionState.waiting)
                 const LinearProgressIndicator(minHeight: 2),
               _MediaDetailsHeader(data: data, title: title, icon: Icons.tv_rounded,
-                  actions: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                  tvActionsWidth: 760,
+                  actions: Column(
+                    crossAxisAlignment: MareaTv.enabled
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
+                    children: [
                     _FavoriteButton(selected: widget.favorite, onToggle: widget.onFavorite),
                     // The series trailer, never an episode's.
                     CastilianTrailerButton(mediaType: 'tv',
                         tmdbId: widget.series.tmdbId ?? int.tryParse(data?.tmdbId ?? ''),
                         title: title),
+                    // TV: episodes beside the poster instead of below it.
+                    if (MareaTv.enabled) ...[
+                      const SizedBox(height: 8),
+                      episodesHeader,
+                      ...rows,
+                    ],
                   ])),
-              const SizedBox(height: 16),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(l10n.libraryEpisodes('${episodeGroups.length}'), style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 12),
-                  Wrap(spacing: 8, runSpacing: 8, children: [
-                    ChoiceChip(label: Text(_detailLabel(context, 'Todas', 'All')),
-                      selected: _selectedSeason == null,
-                      onSelected: (_) => setState(() => _selectedSeason = null)),
-                    for (final number in seasons)
-                      ChoiceChip(label: Text(l10n.librarySeason('$number')),
-                        selected: _selectedSeason == number,
-                        onSelected: (_) => setState(() => _selectedSeason = number)),
-                  ]),
-                ]),
-              ),
-              ...rows,
+              if (!MareaTv.enabled) ...[
+                const SizedBox(height: 16),
+                episodesHeader,
+                ...rows,
+              ],
             ],
           ),
         ));

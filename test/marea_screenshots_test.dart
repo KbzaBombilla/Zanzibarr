@@ -7,6 +7,7 @@
 // Segoe UI). Sample data only: synthetic NZB names, no network, no keys.
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -25,6 +26,7 @@ import 'package:zanzibarr/player/playback_history.dart';
 import 'package:zanzibarr/player/player_launcher.dart';
 import 'package:zanzibarr/update/update_service.dart';
 import 'package:zanzibarr/theme/marea_theme.dart';
+import 'package:zanzibarr/theme/marea_tv.dart';
 
 final _enabled = Platform.environment['GENERATE_MAREA_SCREENSHOTS'] == '1';
 const _font = 'MareaShotFont';
@@ -35,22 +37,24 @@ ThemeData _theme(Brightness b) {
       : MareaTheme.light(fontFamily: _font);
 }
 
-Widget _app(Widget home, {ThemeMode mode = ThemeMode.dark}) => MaterialApp(
-  title: kAppName,
-  debugShowCheckedModeBanner: false,
-  localizationsDelegates: const [
-    AppLocalizations.delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-  ],
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('es'),
-  themeMode: mode,
-  theme: _theme(Brightness.light),
-  darkTheme: _theme(Brightness.dark),
-  home: home,
-);
+Widget _app(Widget home, {ThemeMode mode = ThemeMode.dark, bool tv = false}) =>
+    MaterialApp(
+      title: kAppName,
+      debugShowCheckedModeBanner: false,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: const Locale('es'),
+      themeMode: mode,
+      theme: _theme(Brightness.light),
+      darkTheme: _theme(Brightness.dark),
+      builder: tv ? (context, child) => MareaTvScale(child: child!) : null,
+      home: home,
+    );
 
 File _materialIcons() {
   var dir = File(Platform.resolvedExecutable).parent;
@@ -238,12 +242,18 @@ void main() {
     await shot('iphone-series');
   }, skip: !_enabled);
 
-  // LG webOS / Tizen: 1920×1080 at 1×, no file picker, two titles started.
-  testWidgets('tv home', (tester) async {
+  void tvMode(WidgetTester tester) {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     debugDisableShadows = false;
+    MareaTv.enabled = true;
+    addTearDown(() => MareaTv.enabled = false);
+  }
+
+  // LG webOS / Tizen: 1920×1080 at 1×, no file picker, two titles started.
+  testWidgets('tv home', (tester) async {
+    tvMode(tester);
     final previous = PlayerLauncher.supportsFileSelection;
     PlayerLauncher.supportsFileSelection = false;
     addTearDown(() => PlayerLauncher.supportsFileSelection = previous);
@@ -275,6 +285,7 @@ void main() {
             updateService: _NoUpdates(),
             tvLayout: true,
           ),
+          tv: true,
         ),
       );
       for (var i = 0; i < 20; i++) {
@@ -284,6 +295,44 @@ void main() {
     });
     await tester.pump(const Duration(milliseconds: 600));
     await shot('tv-home');
+  }, skip: !_enabled);
+
+  Future<void> tvLibrary(WidgetTester tester) async {
+    tvMode(tester);
+    await _pumpLibrary(
+      tester,
+      _app(
+        LocalLibraryScreen(
+          store: LocalLibraryStore(directory: root),
+          metadata: MetadataService(persistCache: false),
+          onPlay: (_) async {},
+        ),
+        tv: true,
+      ),
+    );
+  }
+
+  testWidgets('tv library', (tester) async {
+    await tvLibrary(tester);
+    await shot('tv-library');
+    await tester.tap(find.text('Faro norte').first);
+    await settle(tester);
+    await shot('tv-movie');
+  }, skip: !_enabled);
+
+  testWidgets('tv series', (tester) async {
+    await tvLibrary(tester);
+    await tester.tap(find.textContaining('Series'));
+    await settle(tester);
+    await shot('tv-series-shelf');
+    await tester.tap(find.text('Corrientes').first);
+    await settle(tester);
+    // Move the test pointer away (no hover) and let the focus halo grow.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(1, 1));
+    addTearDown(mouse.removePointer);
+    await tester.pump(const Duration(milliseconds: 400));
+    await shot('tv-series');
   }, skip: !_enabled);
 
   testWidgets('iphone player controls', (tester) async {

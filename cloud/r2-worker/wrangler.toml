@@ -6,3 +6,4 @@ workers_dev = true
 [[r2_buckets]]
 binding = "LIBRARY"
 bucket_name = "marea-library"
+jurisdiction = "eu"

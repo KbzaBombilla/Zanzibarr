@@ -200,6 +200,26 @@ void main() {
   ) async {
     final dir = Directory.systemTemp.createTempSync('trailers_btn');
     addTearDown(() => dir.deleteSync(recursive: true));
+    final lookup = CastilianTrailers(
+      service: CatalogService(
+        store: _FakeSettingsStore(),
+        client: MockClient((request) async => http.Response(
+          jsonEncode({
+            'results': [
+              {
+                'key': 'k',
+                'site': 'YouTube',
+                'type': 'Trailer',
+                'iso_639_1': 'es',
+                'iso_3166_1': request.url.path.contains('/movie/1/') ? 'ES' : 'MX',
+              },
+            ],
+          }),
+          200,
+        )),
+      ),
+      directory: dir,
+    );
     Widget app(int? id) => MaterialApp(
       locale: const Locale('es'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -208,44 +228,22 @@ void main() {
         body: CastilianTrailerButton(
           mediaType: 'movie',
           tmdbId: id,
-          lookup: CastilianTrailers(
-            service: CatalogService(
-              store: _FakeSettingsStore(),
-              client: MockClient(
-                (_) async => http.Response(
-                  jsonEncode({
-                    'results': [
-                      {
-                        'key': 'k',
-                        'site': 'YouTube',
-                        'type': 'Trailer',
-                        'iso_639_1': 'es',
-                        'iso_3166_1': id == 1 ? 'ES' : 'MX',
-                      },
-                    ],
-                  }),
-                  200,
-                ),
-              ),
-            ),
-            directory: dir,
-          ),
+          lookup: lookup,
         ),
       ),
     );
+    // Await the actual disk and mock HTTP operations, not wall-clock delays.
     await tester.runAsync(() async {
-      await tester.pumpWidget(app(1));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(await lookup.find('movie', 1), isNotNull);
+      expect(await lookup.find('movie', 2), isNull);
     });
-    await tester.pump();
+    await tester.pumpWidget(app(1));
+    await tester.pumpAndSettle();
     expect(find.text('Ver tráiler'), findsOneWidget);
     expect(find.text('ES'), findsOneWidget);
 
-    await tester.runAsync(() async {
-      await tester.pumpWidget(app(2));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
-    await tester.pump();
+    await tester.pumpWidget(app(2));
+    await tester.pumpAndSettle();
     expect(find.text('Ver tráiler'), findsNothing);
   });
 }

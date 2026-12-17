@@ -253,6 +253,7 @@ void main() {
         'dolgun:Güvenle kaydet',
         'dışçizgili:Bağlantıyı sına',
         "dolgun:Indexer'ı kaydet",
+        "dolgun:User-Agent'i kaydet",
         'dolgun:Metadata ayarlarını kaydet',
       };
       expect(
@@ -271,10 +272,10 @@ void main() {
       // Ardışık aynı etiketler stops'ta tekilleştiği için ham adımlarda
       // sayılır: zincir "alan: → alan:" diye iniyor.
       // Boş alan sayısı: hesap adı, indexer adı, indexer URL + anahtarı,
-      // OpenSubtitles dörtlüsü ve metadata anahtar çifti (10).
+      // HTTP User-Agent, OpenSubtitles dörtlüsü ve metadata anahtar çifti (11).
       expect(
         steps.where((step) => step == 'alan:').length,
-        10,
+        11,
         reason: '$steps',
       );
     });

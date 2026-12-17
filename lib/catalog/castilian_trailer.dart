@@ -179,7 +179,8 @@ class _CastilianTrailerButtonState extends State<CastilianTrailerButton> {
   @override
   void didUpdateWidget(CastilianTrailerButton old) {
     super.didUpdateWidget(old);
-    if (old.tmdbId != widget.tmdbId || old.mediaType != widget.mediaType) {
+    if (old.tmdbId != widget.tmdbId || old.mediaType != widget.mediaType ||
+        old.lookup != widget.lookup) {
       _resolve();
     }
   }
@@ -201,6 +202,11 @@ class _CastilianTrailerButtonState extends State<CastilianTrailerButton> {
     return FutureBuilder<CatalogVideo?>(
       future: future,
       builder: (context, snapshot) {
+        // FutureBuilder retains old data when the title changes. Do not
+        // briefly show a trailer belonging to a different title.
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const SizedBox.shrink();
+        }
         final video = snapshot.data;
         if (video == null) return const SizedBox.shrink();
         final teaser = video.type == 'Teaser';

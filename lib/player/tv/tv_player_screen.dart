@@ -27,6 +27,7 @@ import '../subtitle_search_dialog.dart';
 import '../up_next_overlay.dart';
 import 'tv_audio_tracks.dart';
 import 'tv_platform.dart';
+import '../display_title.dart';
 import 'tv_player_controls.dart';
 import 'tv_stream_backend.dart';
 
@@ -128,9 +129,43 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     unawaited(_start());
   }
 
+  bool _titleRequested = false;
+
+  // Human title shown in the TV chrome and sent to the phone remote.
+  String? _displayTitle;
+
+  String get _shownTitle {
+    final title = _displayTitle;
+    if (title != null && title.isNotEmpty) return title;
+    return AppLocalizations.of(context).videoPreparing;
+  }
+
+  Future<void> _resolveDisplayTitle({String? streamName}) async {
+    final language = mounted ? Localizations.localeOf(context).languageCode : 'es';
+    // Instant title from the name, refined below with the library data.
+    final quick = playbackTitleFromName(
+      streamName ?? widget.nzbPath,
+      languageCode: language,
+    );
+    if (quick.isNotEmpty && (_displayTitle == null || streamName != null)) {
+      setState(() => _displayTitle = quick);
+    }
+    final title = await resolvePlaybackTitle(
+      widget.nzbPath,
+      streamName: streamName,
+      languageCode: language,
+    );
+    if (!mounted || title.isEmpty || title == _displayTitle) return;
+    setState(() => _displayTitle = title);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_titleRequested) {
+      _titleRequested = true;
+      unawaited(_resolveDisplayTitle());
+    }
     if (_status.isEmpty) _status = AppLocalizations.of(context).statusPreparing;
   }
 
@@ -237,6 +272,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       return;
     }
     _info = info;
+    unawaited(_resolveDisplayTitle(streamName: info.filename));
     final controller = VideoPlayerController.networkUrl(
       Uri.parse(info.url),
       videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
@@ -262,7 +298,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     if (!mounted) return;
     setState(() {
       _ready = true;
-      _status = AppLocalizations.of(context).statusPlaying(info.filename);
+      _status = AppLocalizations.of(context).statusPlaying(_shownTitle);
     });
     unawaited(_autoLoadExternalSubtitle(info));
     await controller.play();
@@ -288,9 +324,9 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       _playing = value.isPlaying;
       _buffering = value.isBuffering;
       if (value.isBuffering && _info != null) {
-        _status = AppLocalizations.of(context).statusBuffering(_info!.filename);
+        _status = AppLocalizations.of(context).statusBuffering(_shownTitle);
       } else if (_ready && _info != null) {
-        _status = AppLocalizations.of(context).statusPlaying(_info!.filename);
+        _status = AppLocalizations.of(context).statusPlaying(_shownTitle);
       }
     });
     if (value.isCompleted) _onCompleted();
@@ -847,7 +883,6 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   }
 
   Widget _buildPlayerView() {
-    final l10n = AppLocalizations.of(context);
     final controller = _controller;
     return PlayerKeyboardControls(
       handler: this,
@@ -902,8 +937,8 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
             ready: _ready,
             playing: _playing,
             buffering: _buffering,
-            filename: _info?.filename ?? l10n.videoPreparing,
-            status: '$_status · ${widget.platform.playerBadge}',
+            filename: _shownTitle,
+            status: _ready ? '$_status · ${widget.platform.playerBadge}' : _status,
             position: _position,
             duration: _duration,
             rate: _rate,
@@ -996,7 +1031,7 @@ class _TvRemoteHandle implements RemotePlayerHandle {
   @override
   RemoteStatus get status => RemoteStatus(
         active: true,
-        title: _state._info?.filename ?? '',
+        title: _state._displayTitle ?? '',
         position: _state._position,
         duration: _state._duration,
         playing: _state._playing,

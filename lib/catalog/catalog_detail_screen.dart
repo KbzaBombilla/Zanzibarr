@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../search/search_screen.dart';
 import '../settings/ui_preferences.dart';
+import 'castilian_trailer.dart';
 import 'catalog_service.dart';
 import 'catalog_widgets.dart';
 import 'library_store.dart';
@@ -395,7 +396,10 @@ class _CatalogDetailScreenState extends State<CatalogDetailScreen> {
 
   /// Fragman / indexer / takip düğmeleri.
   Widget _actions(AppLocalizations l10n, CatalogTitle title) {
-    final trailer = title.trailer;
+    // Spanish UI: castellano trailers only, none rather than another dub.
+    final trailer = _language.toLowerCase().startsWith('es')
+        ? pickCastilianTrailer(title.videos)
+        : title.trailer;
     return Wrap(
       spacing: 10,
       runSpacing: 10,

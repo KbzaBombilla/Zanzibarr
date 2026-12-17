@@ -7,7 +7,7 @@ Entorno: Windows 11, Flutter 3.44.6 / Dart 3.12.2, Rust estable. `flutter pub ge
 | Comprobación | Versión inicial | Rama de auditoría |
 |---|---|---|
 | `flutter analyze lib test` | 15 avisos `info` | **Sin incidencias** |
-| `flutter test` | 382 pasan · 11 fallan | **422 pasan · 8 fallan** (solo los 8 de entorno), tras la fase 2 de Marea, M7/M9/B1/B2, los filtros rápidos, Enviar a Marea TV (10 pruebas en `remote_tv_test.dart` y `send_to_tv_flow_test.dart`, con servidor HTTP real en local) y Copiar biblioteca a la tele (4 en `library_sync_test.dart`) |
+| `flutter test` | 382 pasan · 11 fallan | **445 pasan · 8 fallan** (solo los 8 de entorno), con título limpio y pantalla de carga del reproductor (7 en `display_title_test.dart`), selector de versiones (8 en `version_info_test.dart`) y tráilers en castellano (8 en `castilian_trailer_test.dart`); antes 422, tras la fase 2 de Marea, M7/M9/B1/B2, los filtros rápidos, Enviar a Marea TV (10 pruebas en `remote_tv_test.dart` y `send_to_tv_flow_test.dart`, con servidor HTTP real en local) y Copiar biblioteca a la tele (4 en `library_sync_test.dart`) |
 | `cargo test` (motor Rust, sin cambios) | — | 350 pasan · 0 fallan |
 | `cargo clippy` | — | **No ejecutado** |
 | Compilación iOS / IPA | — | **No ejecutada** (requiere macOS; workflow `iOS build (Fixed)`) |

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../marea_startup_screen.dart';
 import '../player_format.dart';
 
 /// Lightweight, entirely Flutter-rendered TV chrome. It deliberately shares
@@ -63,10 +64,17 @@ class TvPlayerControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final shown = visible || !playing || !ready;
+    final shown = ready && (visible || !playing);
     return Stack(
       fit: StackFit.expand,
       children: [
+        // A2 "Mínimo": the Marea loading screen until the video plays.
+        if (!ready)
+          MareaStartupScreen(
+            title: filename,
+            status: status,
+            onClose: onClose,
+          ),
         if (buffering && ready)
           const Center(
             child: SizedBox.square(

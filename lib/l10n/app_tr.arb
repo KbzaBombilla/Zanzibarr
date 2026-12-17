@@ -400,15 +400,15 @@
   "libraryTabEmpty": "Burada henüz bir şey yok",
   "libraryEpisodes": "{count} bölüm",
   "librarySeason": "{season}. sezon",
-  "settingsWebSectionTitle": "Web üzerinden ayarlar (telefon / PC)",
-  "settingsWebSectionSubtitle": "Sunucuyu yalnızca gerektiğinde başlatın. Aynı güvenilir ağdaki tarayıcıdan ayarları düzenleyin.",
-  "settingsWebHint": "Adres 130 bit erişim belirteci içerir. HTTP şifrelenmemiştir; güvenilir yerel ağda kullanın ve bitince durdurun.",
-  "settingsWebUnavailable": "Web ayar sunucusu çalışmıyor.",
+  "settingsWebSectionTitle": "Web'den ayar (telefon / PC)",
+  "settingsWebSectionSubtitle": "Sunucuyu yalnızca gerektiğinde başlatıp bu adresi aynı güvenilir ağdaki telefon veya bilgisayarın tarayıcısında aç; sağlayıcı, indexer, altyazı, metadata ve HTTP ayarlarını TV klavyesi olmadan düzenle. Sunucu, Ayarlar'dan başlatana kadar kapalı kalır.",
+  "settingsWebHint": "Adres 130 bitlik erişim anahtarını taşır ve yalnızca güvenli depo silinirse değişir. Bağlantı şifrelenmemiş HTTP kullanır: yalnızca güvenilir yerel ağda kullan ve işin bitince sunucuyu durdur.",
+  "settingsWebUnavailable": "Bu cihazda web ayar sunucusu çalışmıyor.",
   "settingsWebRetry": "Sunucuyu başlat",
   "settingsWebStop": "Sunucuyu durdur",
   "settingsHttpSectionTitle": "HTTP istekleri",
-  "settingsHttpSectionSubtitle": "İsteğe bağlı User-Agent ayarlayın. OpenSubtitles kimliği ve NNTP değişmez.",
+  "settingsHttpSectionSubtitle": "Indexer, Easynews, metadata ve güncellemeler için isteğe bağlı özel User-Agent belirleyin. OpenSubtitles zorunlu kimliğini korur; NNTP etkilenmez.",
   "settingsHttpUserAgentLabel": "Özel User-Agent",
-  "settingsHttpUserAgentHint": "Boş = varsayılan · ASCII · en fazla 200 karakter",
-  "settingsHttpSaveLabel": "User-Agent kaydet"
+  "settingsHttpUserAgentHint": "Boş = varsayılan · yalnız görünür ASCII · en fazla 200 karakter",
+  "settingsHttpSaveLabel": "User-Agent'i kaydet"
 }

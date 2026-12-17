@@ -145,7 +145,11 @@ jobs:
         run: |
           npm install -g @webos-tools/cli
           ares -V
-          git clone --depth 1 https://github.com/lg-flutter-webos/flutter-webos.git "$FLUTTER_WEBOS_HOME"
+          # Pinned: flutter-webos HEAD moved to Flutter 3.47.9 on 2026-12-16, whose
+          # engine LG only publishes for NDK 11.4+. This commit (Flutter 3.38.10,
+          # NDK 11.2) is the one verified on the owner's LG OLED48C4.
+          git clone https://github.com/lg-flutter-webos/flutter-webos.git "$FLUTTER_WEBOS_HOME"
+          git -C "$FLUTTER_WEBOS_HOME" checkout --quiet 950398131830e9bd5dc91e588c3db8f5c42322be
           export PATH="$FLUTTER_WEBOS_HOME/bin:$PATH"
           flutter-webos doctor -v
 

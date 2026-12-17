@@ -2416,9 +2416,11 @@ class _MareaDock extends StatelessWidget {
                           child: const SizedBox.square(
                             dimension: 56,
                             child: Center(
+                              // Dark play on coral; the tide a lighter
+                              // tone so «Marea alta» still reads.
                               child: MareaMark(
-                                size: 34,
-                                waveColor: MareaColors.onCoral,
+                                size: 26,
+                                waveColor: Color(0xFF8C3D24),
                                 playColor: MareaColors.onCoral,
                               ),
                             ),

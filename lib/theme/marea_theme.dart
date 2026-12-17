@@ -404,6 +404,10 @@ abstract final class MareaTheme {
 }
 
 /// The Marea symbol: a coral play button over two lagoon waves.
+/// The Marea symbol, «Marea alta»: a rounded coral play with the tide
+/// rising inside it. With the default colours it is drawn in full brand
+/// colour (gradients and foam lines); any other pair draws it flat, e.g.
+/// dark on the coral dock button.
 class MareaMark extends StatelessWidget {
   const MareaMark({
     super.key,
@@ -425,6 +429,99 @@ class MareaMark extends StatelessWidget {
   );
 }
 
+/// Full app icon (square, full bleed): the symbol on the deep Marea
+/// background with a warm halo. Exported to every platform's icon files by
+/// `test/marea_icon_export_test.dart` + `tools/generate_icons.py`.
+class MareaAppIcon extends StatelessWidget {
+  const MareaAppIcon({super.key, this.size = 1024});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: CustomPaint(
+      size: Size.square(size),
+      painter: const _MareaAppIconPainter(),
+    ),
+  );
+}
+
+// The symbol lives in a 100×100 design box (see the proposals canvas, L1).
+const _playPoints = [Offset(37, 28), Offset(37, 72), Offset(73, 50)];
+// Rounded corners = the triangle plus a 10-unit round-joined stroke.
+const _playStroke = 10.0;
+const _symbolBounds = Rect.fromLTRB(32, 23, 78, 77);
+
+Path _playPath() => Path()..addPolygon(_playPoints, true);
+
+Path _wave(double y0, double y1, double y2, double y3, double y4) => Path()
+  ..moveTo(20, y0)
+  ..cubicTo(29, y1, 37, y1, 46, y2)
+  ..cubicTo(55, 2 * y2 - y1, 64, y3, 80, y4);
+
+void _paintSymbol(Canvas canvas, {Color? flatPlay, Color? flatWave}) {
+  final brand = flatPlay == null;
+  final play = _playPath();
+  // Mask: the rounded play shape.
+  canvas.saveLayer(const Rect.fromLTWH(0, 0, 100, 100), Paint());
+  final mask = Paint()..color = const Color(0xFFFFFFFF);
+  canvas.drawPath(play, mask);
+  canvas.drawPath(
+    play,
+    Paint()
+      ..color = const Color(0xFFFFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _playStroke
+      ..strokeJoin = StrokeJoin.round,
+  );
+  // Content clipped to the mask (srcATop keeps the mask's alpha).
+  final coral = Paint()..blendMode = BlendMode.srcATop;
+  if (brand) {
+    coral.shader = const LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [Color(0xFFFFB27E), Color(0xFFFF6A48)],
+    ).createShader(const Rect.fromLTWH(20, 15, 70, 70));
+  } else {
+    coral.color = flatPlay;
+  }
+  canvas.drawRect(const Rect.fromLTWH(20, 15, 70, 70), coral);
+  final water = _wave(57, 49, 55, 63, 51)
+    ..lineTo(80, 90)
+    ..lineTo(20, 90)
+    ..close();
+  final sea = Paint()..blendMode = BlendMode.srcATop;
+  if (brand) {
+    sea.shader = const LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [Color(0xFF63E3DC), Color(0xFF14706D)],
+    ).createShader(const Rect.fromLTRB(20, 49, 80, 90));
+  } else {
+    sea.color = flatWave!;
+  }
+  canvas.drawPath(water, sea);
+  if (brand) {
+    final foam = Paint()
+      ..blendMode = BlendMode.srcATop
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(
+      _wave(57, 49, 55, 63, 51),
+      foam
+        ..color = const Color(0xD9DDFBF8)
+        ..strokeWidth = 2.2,
+    );
+    canvas.drawPath(
+      _wave(66, 60, 65, 71, 62),
+      foam
+        ..color = const Color(0x59DDFBF8)
+        ..strokeWidth = 1.4,
+    );
+  }
+  canvas.restore();
+}
+
 class _MareaMarkPainter extends CustomPainter {
   _MareaMarkPainter(this.wave, this.play);
 
@@ -433,37 +530,60 @@ class _MareaMarkPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.width / 48;
-    canvas.scale(s);
-    Path waveAt(double y, double amp) => Path()
-      ..moveTo(8, y)
-      ..cubicTo(13, y, 13, y - amp, 18, y - amp)
-      ..cubicTo(23, y - amp, 23, y, 28, y)
-      ..cubicTo(33, y, 33, y - amp, 38, y - amp);
-    final stroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..color = wave;
-    canvas.drawPath(waveAt(30, 6), stroke..strokeWidth = 4);
-    canvas.drawPath(
-      waveAt(38, 5),
-      stroke
-        ..strokeWidth = 3
-        ..color = wave.withValues(alpha: wave.a * 0.5),
+    // Fit the symbol's own bounds (not the icon's 100-unit box) into size.
+    final b = _symbolBounds;
+    final scale = size.shortestSide / b.height;
+    canvas.translate(
+      (size.width - b.width * scale) / 2 - b.left * scale,
+      (size.height - b.height * scale) / 2 - b.top * scale,
     );
-    canvas.drawPath(
-      Path()
-        ..moveTo(20, 10)
-        ..lineTo(34, 19)
-        ..lineTo(20, 28)
-        ..close(),
-      Paint()..color = play,
-    );
+    canvas.scale(scale);
+    final brand = wave == MareaColors.lagoon && play == MareaColors.coral;
+    if (brand) {
+      _paintSymbol(canvas);
+    } else {
+      _paintSymbol(canvas, flatPlay: play, flatWave: wave);
+    }
   }
 
   @override
   bool shouldRepaint(_MareaMarkPainter old) =>
       old.wave != wave || old.play != play;
+}
+
+class _MareaAppIconPainter extends CustomPainter {
+  const _MareaAppIconPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 100);
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, 100, 100),
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.44, -0.64),
+          radius: 0.95,
+          colors: [Color(0xFF1F4152), Color(0xFF0F1A24), Color(0xFF090D12)],
+          stops: [0, 0.55, 1],
+        ).createShader(const Rect.fromLTWH(0, 0, 100, 100)),
+    );
+    // Warm halo behind the play.
+    final glow = Paint()
+      ..color = const Color(0x73FF7A50)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
+    canvas.drawPath(_playPath(), glow);
+    canvas.drawPath(
+      _playPath(),
+      glow
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _playStroke
+        ..strokeJoin = StrokeJoin.round,
+    );
+    _paintSymbol(canvas);
+  }
+
+  @override
+  bool shouldRepaint(_MareaAppIconPainter old) => false;
 }
 
 /// Symbol + lowercase word mark, used in app bars and the start-up screen.
@@ -487,7 +607,7 @@ class MareaLockup extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          MareaMark(size: size * 1.35),
+          MareaMark(size: size * 1.12),
           SizedBox(width: size * 0.35),
           Text(kAppName.toLowerCase(), style: style),
         ],

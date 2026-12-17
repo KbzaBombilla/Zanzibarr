@@ -1,42 +1,70 @@
 #!/usr/bin/env python3
-"""Zanzibarr logosundan tüm platform ikonlarını üretir (tek seferlik)."""
+"""Generates every platform icon from the «Marea alta» master.
 
-from PIL import Image
+1. GENERATE_MAREA_ICONS=1 flutter test test/marea_icon_export_test.dart --update-goldens
+   (draws design_previews/marea_icon/marea-icon-1024.png from lib/theme/marea_theme.dart)
+2. python tools/generate_icons.py   (run from the repository root)
 
-LOGO = "/Users/enveran/Downloads/zanzibarr/zanzibarr-logo.png"
-IOS_BG = (11, 14, 23, 255)  # logo içindeki koyu lacivert zeminle uyumlu
+Only image files change: bundle ids, app titles and signing stay untouched.
+"""
 
-logo = Image.open(LOGO).convert("RGBA")
+from PIL import Image, ImageFilter
 
+MASTER = "design_previews/marea_icon/marea-icon-1024.png"
 
-def resize(size: int) -> Image.Image:
-    return logo.resize((size, size), Image.LANCZOS)
-
-
-def flatten(img: Image.Image) -> Image.Image:
-    base = Image.new("RGBA", img.size, IOS_BG)
-    base.alpha_composite(img)
-    return base.convert("RGB")
+master = Image.open(MASTER).convert("RGBA")
 
 
-# macOS: alfa korunur
-for size in (16, 32, 64, 128, 256, 512, 1024):
-    resize(size).save(
-        f"macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_{size}.png"
-    )
+def squircle_mask(size: int, n: float = 5.0, scale: int = 4) -> Image.Image:
+    """Anti-aliased superellipse mask, the shape modern launchers use."""
+    big = size * scale
+    mask = Image.new("L", (big, big), 0)
+    px = mask.load()
+    r = big / 2
+    for y in range(big):
+        dy = abs((y + 0.5 - r) / r) ** n
+        if dy > 1:
+            continue
+        half = r * (1 - dy) ** (1 / n)
+        x0, x1 = int(r - half), int(r + half)
+        for x in range(max(0, x0), min(big, x1)):
+            px[x, y] = 255
+    return mask.resize((size, size), Image.LANCZOS)
 
-# Android: alfa korunur
-android_sizes = {
-    "mdpi": 48,
-    "hdpi": 72,
-    "xhdpi": 96,
-    "xxhdpi": 144,
-    "xxxhdpi": 192,
-}
-for bucket, size in android_sizes.items():
-    resize(size).save(f"android/app/src/main/res/mipmap-{bucket}/ic_launcher.png")
 
-# iOS: alfa olmaz — koyu zemine düzleştir
+def square(size: int) -> Image.Image:
+    return master.resize((size, size), Image.LANCZOS)
+
+
+def rounded(size: int) -> Image.Image:
+    img = square(size)
+    img.putalpha(squircle_mask(size))
+    return img
+
+
+# Shapes are computed once at 1024 and scaled down (sharper small sizes).
+ROUNDED_1024 = rounded(1024)
+
+
+def rounded_at(size: int) -> Image.Image:
+    return ROUNDED_1024.resize((size, size), Image.LANCZOS)
+
+
+def macos_master() -> Image.Image:
+    """macOS: the shape sits inside the canvas with a soft shadow (Big Sur grid)."""
+    canvas = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    body = rounded(824)
+    shadow = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    shadow_shape = Image.new("RGBA", (824, 824), (0, 0, 0, 110))
+    shadow_shape.putalpha(squircle_mask(824).point(lambda a: a * 110 // 255))
+    shadow.alpha_composite(shadow_shape, (100, 112))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(14))
+    canvas.alpha_composite(shadow)
+    canvas.alpha_composite(body, (100, 100))
+    return canvas
+
+
+# iOS: opaque, full bleed (the system draws the corners).
 ios_files = {
     "Icon-App-20x20@1x.png": 20,
     "Icon-App-20x20@2x.png": 40,
@@ -55,20 +83,46 @@ ios_files = {
     "Icon-App-1024x1024@1x.png": 1024,
 }
 for name, size in ios_files.items():
-    flatten(resize(size)).save(f"ios/Runner/Assets.xcassets/AppIcon.appiconset/{name}")
+    square(size).convert("RGB").save(
+        f"ios/Runner/Assets.xcassets/AppIcon.appiconset/{name}"
+    )
 
-# Windows: çok-boyutlu ICO
-logo.save(
+# Android launcher: rounded, transparent corners.
+for bucket, size in {
+    "mdpi": 48,
+    "hdpi": 72,
+    "xhdpi": 96,
+    "xxhdpi": 144,
+    "xxxhdpi": 192,
+}.items():
+    rounded_at(size).save(f"android/app/src/main/res/mipmap-{bucket}/ic_launcher.png")
+
+# macOS
+mac = macos_master()
+for size in (16, 32, 64, 128, 256, 512, 1024):
+    mac.resize((size, size), Image.LANCZOS).save(
+        f"macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_{size}.png"
+    )
+
+# Windows: multi-size ICO
+ROUNDED_1024.resize((256, 256), Image.LANCZOS).save(
     "windows/runner/resources/app_icon.ico",
     format="ICO",
     sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
 )
 
-# Android TV: 16:9 launcher banner'ı (xhdpi: 640x360 px = 320x180 dp).
-# Kare logoyu koyu zeminde ortalar.
-banner = Image.new("RGBA", (640, 360), IOS_BG)
-side = int(360 * 0.82)
-banner.alpha_composite(resize(side), ((640 - side) // 2, (360 - side) // 2))
-banner.save("android/app/src/main/res/mipmap-xhdpi/tv_banner.png")
+# TVs (LG webOS, Samsung Tizen) and the bundled logo asset: rounded 512.
+for path in (
+    "webos/meta/icon.png",
+    "tizen/shared/res/ic_launcher.png",
+    "assets/zanzibarr-logo.png",
+):
+    rounded_at(512).save(path)
 
-print("ikonlar üretildi")
+# Android TV banner 640x360 (320x180 dp): drawn by the export test (Flutter
+# renders the bundled Noto Sans correctly; PIL misreads its cmap).
+Image.open("design_previews/marea_icon/tv-banner-640x360.png").convert("RGBA").save(
+    "android/app/src/main/res/mipmap-xhdpi/tv_banner.png"
+)
+
+print("Marea alta: icons generated")

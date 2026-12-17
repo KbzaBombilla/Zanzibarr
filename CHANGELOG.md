@@ -8,6 +8,12 @@
 - Texto del permiso de red local de iOS actualizado para mencionar Marea TV.
 - «Copiar biblioteca a la tele» (Gestionar biblioteca): pasa todos los NZB del teléfono a Marea TV en lotes firmados para verlos allí sin el móvil ni indexador. La tele descarta los que ya tiene; el móvil recuerda lo enviado y la siguiente vez solo manda lo nuevo. Se puede detener y reanudar; la biblioteca de la tele se actualiza sola.
 
+### Nuevo logo e icono «Marea alta» (propuesta L1, elegida 2026-12-17)
+- Icono nuevo en todos los aparatos: iPhone, Android, Android TV (también el banner), Mac, Windows, tele LG y Samsung. Es un play coral con la marea subiendo dentro, con volumen, espuma y un halo cálido. La tele deja de usar el logo antiguo de Zanzibarr.
+- El mismo símbolo dentro de la app: logo de la barra superior, botón central del dock (en un solo tono sobre coral), emparejamiento con la tele y pantallas de inicio.
+- Sin cambios en identificadores, nombres de paquete, títulos de la tele ni firma.
+- Se regenera con `GENERATE_MAREA_ICONS=1 flutter test test/marea_icon_export_test.dart --update-goldens` y `python tools/generate_icons.py`.
+
 ### Rediseño «Bajamar» (prototipo D3, elegido 2026-12-17)
 - Cada título tiñe la pantalla con su propio color (Inicio, ficha de película y de serie); el tinte cambia con suavidad y respeta «reducir movimiento».
 - Inicio: carrusel «Para esta noche» con carátulas grandes y centradas, las vecinas más pequeñas y atenuadas; «Ver ahora» reproduce la mejor versión (o abre la serie) y «Mi lista» se marca desde ahí. Es la propia biblioteca, barajada una vez al día; no hay recomendaciones inventadas.

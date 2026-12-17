@@ -4,12 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/main.dart';
 import 'package:zanzibarr/player/media_preferences.dart';
 import 'package:zanzibarr/player/playback_history.dart';
+import 'package:zanzibarr/player/player_launcher.dart';
 import 'package:zanzibarr/search/search_screen.dart';
 import 'package:zanzibarr/settings/indexer_settings.dart';
 import 'package:zanzibarr/settings/provider_settings.dart';
 import 'package:zanzibarr/settings/settings_screen.dart';
-import 'package:zanzibarr/src/rust/api/easynews.dart'
-    show EasynewsConfigDto;
+import 'package:zanzibarr/src/rust/api/easynews.dart' show EasynewsConfigDto;
 import 'package:zanzibarr/src/rust/api/search.dart';
 import 'package:zanzibarr/update/update_service.dart';
 
@@ -166,8 +166,7 @@ bool _focusedWithin(Finder finder) {
 String _focusLabel(WidgetTester tester) {
   final context = FocusManager.instance.primaryFocus?.context;
   if (context == null) return 'HİÇBİRŞEY';
-  W? ancestor<W extends Widget>() =>
-      context.findAncestorWidgetOfExactType<W>();
+  W? ancestor<W extends Widget>() => context.findAncestorWidgetOfExactType<W>();
   if (ancestor<DropdownButtonFormField<Locale>>() != null) return 'dil-seçici';
   if (ancestor<SegmentedButton<ThemeMode>>() != null) return 'tema';
   final textForm = ancestor<TextFormField>();
@@ -203,23 +202,24 @@ Future<void> _dpadUp(WidgetTester tester) async {
 
 void main() {
   group('Ayarlar ekranı D-pad gezintisi', () {
-    testWidgets('açılışta odak dil seçicide başlar ve yukarı geri düğmesine çıkar', (
-      tester,
-    ) async {
-      await tester.pumpWithL10n(
-        SettingsScreen(
-          store: _FakeProviderStore(),
-          uiPreferences: turkishUiPreferences(),
-          indexerStore: _FakeIndexerStore(const IndexerSettings()),
-        ),
-      );
-      await tester.pumpAndSettle();
+    testWidgets(
+      'açılışta odak dil seçicide başlar ve yukarı geri düğmesine çıkar',
+      (tester) async {
+        await tester.pumpWithL10n(
+          SettingsScreen(
+            store: _FakeProviderStore(),
+            uiPreferences: turkishUiPreferences(),
+            indexerStore: _FakeIndexerStore(const IndexerSettings()),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      expect(_focusLabel(tester), 'dil-seçici');
+        expect(_focusLabel(tester), 'dil-seçici');
 
-      await _dpadUp(tester);
-      expect(_focusLabel(tester), startsWith('simge:'));
-    });
+        await _dpadUp(tester);
+        expect(_focusLabel(tester), startsWith('simge:'));
+      },
+    );
 
     testWidgets('aşağı ok tüm kontrolleri erişilebilir kılar', (tester) async {
       await tester.pumpWithL10n(
@@ -272,7 +272,11 @@ void main() {
       // sayılır: zincir "alan: → alan:" diye iniyor.
       // Boş alan sayısı: hesap adı, indexer adı, indexer URL + anahtarı,
       // OpenSubtitles dörtlüsü ve metadata anahtar çifti (10).
-      expect(steps.where((step) => step == 'alan:').length, 10, reason: '$steps');
+      expect(
+        steps.where((step) => step == 'alan:').length,
+        10,
+        reason: '$steps',
+      );
     });
 
     testWidgets('yan yana alanlar arasında sol/sağ ok gezer', (tester) async {
@@ -286,7 +290,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // Sunucu adresi alanına in (dil → tema → sunucu).
-      for (var i = 0; i < 10 && _focusLabel(tester) != 'alan:news.example.com'; i++) {
+      for (
+        var i = 0;
+        i < 10 && _focusLabel(tester) != 'alan:news.example.com';
+        i++
+      ) {
         await _dpadDown(tester);
       }
       expect(_focusLabel(tester), 'alan:news.example.com');
@@ -329,7 +337,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      for (var i = 0; i < 26 && _focusLabel(tester) != 'alan:TESTPASS123'; i++) {
+      for (
+        var i = 0;
+        i < 26 && _focusLabel(tester) != 'alan:TESTPASS123';
+        i++
+      ) {
         await _dpadDown(tester);
       }
       expect(_focusLabel(tester), 'alan:TESTPASS123');
@@ -349,31 +361,36 @@ void main() {
       expect(_focusLabel(tester), 'alan:TESTPASS123');
     });
 
-    testWidgets('DPAD_CENTER (select) odaktaki kaydet düğmesini etkinleştirir', (
-      tester,
-    ) async {
-      final store = _FakeProviderStore();
-      await tester.pumpWithL10n(
-        SettingsScreen(
-          store: store,
-          uiPreferences: turkishUiPreferences(),
-          indexerStore: _FakeIndexerStore(const IndexerSettings()),
-        ),
-      );
-      await tester.pumpAndSettle();
+    testWidgets(
+      'DPAD_CENTER (select) odaktaki kaydet düğmesini etkinleştirir',
+      (tester) async {
+        final store = _FakeProviderStore();
+        await tester.pumpWithL10n(
+          SettingsScreen(
+            store: store,
+            uiPreferences: turkishUiPreferences(),
+            indexerStore: _FakeIndexerStore(const IndexerSettings()),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      // "Güvenle kaydet" düğmesine inene kadar aşağı gez.
-      for (var i = 0; i < 26 && _focusLabel(tester) != 'dolgun:Güvenle kaydet'; i++) {
-        await _dpadDown(tester);
-      }
-      expect(_focusLabel(tester), 'dolgun:Güvenle kaydet');
+        // "Güvenle kaydet" düğmesine inene kadar aşağı gez.
+        for (
+          var i = 0;
+          i < 26 && _focusLabel(tester) != 'dolgun:Güvenle kaydet';
+          i++
+        ) {
+          await _dpadDown(tester);
+        }
+        expect(_focusLabel(tester), 'dolgun:Güvenle kaydet');
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
 
-      expect(find.text('Ayarlar güvenli depoya kaydedildi.'), findsOneWidget);
-      expect(store.saved.host, 'news.example.com');
-    });
+        expect(find.text('Ayarlar güvenli depoya kaydedildi.'), findsOneWidget);
+        expect(store.saved.host, 'news.example.com');
+      },
+    );
   });
 
   group('Arama ekranı D-pad gezintisi', () {
@@ -398,45 +415,49 @@ void main() {
       ],
     );
 
-    testWidgets('odak arama alanında başlar, sonuç kartına inip select oynatır', (
-      tester,
-    ) async {
-      String? downloadedUrl;
-      await tester.pumpWithL10n(
-        SearchScreen(
-          store: _FakeIndexerStore(
-            const IndexerSettings(
-              baseUrl: 'https://indexer.example',
-              apiKey: 'anahtar',
+    testWidgets(
+      'odak arama alanında başlar, sonuç kartına inip select oynatır',
+      (tester) async {
+        String? downloadedUrl;
+        await tester.pumpWithL10n(
+          SearchScreen(
+            store: _FakeIndexerStore(
+              const IndexerSettings(
+                baseUrl: 'https://indexer.example',
+                apiKey: 'anahtar',
+              ),
             ),
+            searchFn: fakeSearch,
+            downloadFn: (config, nzbUrl, suggestedName) async {
+              downloadedUrl = nzbUrl;
+              return '/tmp/indirilen.nzb';
+            },
+            onDownloaded: (_) {},
           ),
-          searchFn: fakeSearch,
-          downloadFn: (config, nzbUrl, suggestedName) async {
-            downloadedUrl = nzbUrl;
-            return '/tmp/indirilen.nzb';
-          },
-          onDownloaded: (_) {},
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(_focusLabel(tester), 'alan:');
+        expect(_focusLabel(tester), 'alan:');
 
-      await tester.enterText(find.byType(TextField), 'film');
-      // Klavyeden "ara" eylemi aramayı başlatır.
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await tester.pumpAndSettle();
-      expect(find.text('Bir.Film.2024.2160p.WEB-DL.DV.HEVC-GRP'), findsOneWidget);
+        await tester.enterText(find.byType(TextField), 'film');
+        // Klavyeden "ara" eylemi aramayı başlatır.
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Bir.Film.2024.2160p.WEB-DL.DV.HEVC-GRP'),
+          findsOneWidget,
+        );
 
-      // Sonuçlar gelince odak ilk karta taşınır (IME odağı düşürür; D-pad
-      // zinciri karttan devam eder).
-      expect(_focusLabel(tester), 'kart');
+        // Sonuçlar gelince odak ilk karta taşınır (IME odağı düşürür; D-pad
+        // zinciri karttan devam eder).
+        expect(_focusLabel(tester), 'kart');
 
-      // DPAD_CENTER kartı etkinleştirir → NZB indirme başlar.
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pumpAndSettle();
-      expect(downloadedUrl, 'https://indexer.example/getnzb/1');
-    });
+        // DPAD_CENTER kartı etkinleştirir → NZB indirme başlar.
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(downloadedUrl, 'https://indexer.example/getnzb/1');
+      },
+    );
   });
 
   group('Ana ekran D-pad gezintisi', () {
@@ -473,5 +494,76 @@ void main() {
         reason: 'yukarı ok ayarlar düğmesine çıkmalı',
       );
     });
+
+    // Marea TV (LG webOS / Tizen): 1920×1080, sin selector de archivos.
+    testWidgets(
+      'Inicio TV: Catálogo enfocado, derecha busca, abajo sigue viendo, arriba ajustes',
+      (tester) async {
+        tester.view.physicalSize = const Size(1920, 1080);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final previous = PlayerLauncher.supportsFileSelection;
+        PlayerLauncher.supportsFileSelection = false;
+        addTearDown(() => PlayerLauncher.supportsFileSelection = previous);
+        final storage = _MemoryPreferenceStorage();
+        final store = PlaybackHistoryStore(storage: storage);
+        await store.save(
+          const PlaybackHistoryEntry(
+            nzbPath: '/tv/faro.nzb',
+            title: 'Faro norte (2022) 1080p.mkv',
+            positionSeconds: 2400,
+            durationSeconds: 6600,
+            updatedAtMs: 1,
+          ),
+        );
+        await tester.pumpWidget(
+          l10nTestApp(
+            HomeScreen(
+              historyStore: store,
+              updateService: _NullUpdateService(),
+              tvLayout: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          _focusedWithin(find.byIcon(Icons.local_movies_rounded)),
+          isTrue,
+          reason: 'el primer foco es el Catálogo',
+        );
+        expect(find.byIcon(Icons.folder_open_rounded), findsNothing);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(
+          _focusedWithin(find.byIcon(Icons.travel_explore_rounded)),
+          isTrue,
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        await _dpadDown(tester);
+        expect(
+          _focusedWithin(find.textContaining('Faro norte')),
+          isTrue,
+          reason: 'abajo llega a «Sigue la corriente»',
+        );
+        // Quitar vive debajo de la tarjeta: nunca se borra por accidente.
+        expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+        expect(_focusedWithin(find.byIcon(Icons.close_rounded)), isFalse);
+        await _dpadDown(tester);
+        expect(_focusedWithin(find.byIcon(Icons.close_rounded)), isTrue);
+        await _dpadUp(tester);
+
+        await _dpadUp(tester);
+        await _dpadUp(tester);
+        expect(
+          _focusedWithin(find.byIcon(Icons.settings_rounded)),
+          isTrue,
+          reason: 'arriba llega a Ajustes',
+        );
+      },
+    );
   });
 }

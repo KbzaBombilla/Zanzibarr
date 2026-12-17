@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Zanzibarr · Ayarlar</title>
+<style>
+:root { color-scheme: dark; --bg:#0d1117; --card:#161b22; --line:#30363d; --fg:#e6edf3; --dim:#8b949e; --accent:#2f81f7; --ok:#3fb950; --err:#f85149; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); }
+header { position:sticky; top:0; background:#0d1117ee; backdrop-filter:blur(8px); border-bottom:1px solid var(--line); padding:12px 16px; display:flex; gap:12px; align-items:center; }
+header h1 { font-size:16px; margin:0; font-weight:600; }
+nav { display:flex; gap:6px; padding:12px 16px 0; flex-wrap:wrap; }
+nav button { background:transparent; color:var(--dim); border:1px solid transparent; padding:8px 14px; border-radius:8px; font-size:14px; cursor:pointer; }
+nav button[aria-selected=true] { color:var(--fg); background:var(--card); border-color:var(--line); }
+main { padding:16px; max-width:760px; margin:0 auto; }
+section { display:none; }
+section.active { display:block; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+.card h2 { font-size:14px; margin:0 0 10px; color:var(--dim); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+label { display:block; font-size:13px; color:var(--dim); margin:10px 0 4px; }
+input,select { width:100%; background:#0d1117; border:1px solid var(--line); border-radius:8px; padding:10px; color:var(--fg); font-size:15px; }
+input:focus,select:focus { outline:2px solid var(--accent); outline-offset:-1px; border-color:transparent; }
+.row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.row3 { display:grid; grid-template-columns:2fr 1fr 1fr; gap:10px; }
+.actions { display:flex; gap:10px; margin-top:14px; align-items:center; }
+button.primary { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:11px 18px; font-size:15px; font-weight:600; cursor:pointer; }
+button.ghost { background:transparent; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:11px 14px; cursor:pointer; }
+button.danger { background:transparent; color:var(--err); border:1px solid #f8514933; border-radius:8px; padding:8px 12px; cursor:pointer; }
+.hint { color:var(--dim); font-size:12px; margin-top:6px; }
+#toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#1f6feb; color:#fff; padding:10px 16px; border-radius:10px; opacity:0; transition:opacity .2s; pointer-events:none; }
+#toast.show { opacity:1; }
+.chip { display:inline-flex; gap:6px; align-items:center; background:#0d1117; border:1px solid var(--line); border-radius:999px; padding:4px 10px; margin:2px; font-size:12px; }
+.warning { color:#d29922; font-size:13px; margin:12px 16px 0; }
+button:disabled { opacity:.55; cursor:wait; }
+@media (max-width:640px) { .row,.row3 { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header><h1>Zanzibarr · Ayarlar</h1><span class="hint" id="status">yükleniyor…</span></header>
+<nav>
+  <button data-tab="providers" aria-selected="true">Sunucu hesapları</button>
+  <button data-tab="indexers">Indexer'lar</button>
+  <button data-tab="meta">TMDB</button>
+  <button data-tab="subs">Altyazı</button>
+  <button data-tab="http">HTTP</button>
+  <button data-tab="ui">Arayüz</button>
+</nav>
+<main>
+  <div class="warning">Yalnızca güvenilir yerel ağda kullan. Bu sayfa ve kaydedilen ayarlar şifrelenmemiş HTTP üzerinden taşınır.</div>
+  <section id="providers" class="active">
+    <div class="card">
+      <label for="activeProvider">Akışta kullanılacak NNTP hesabı</label>
+      <select id="activeProvider"></select>
+    </div>
+    <div id="providerList"></div>
+    <button class="ghost" id="addProvider">+ Hesap ekle</button>
+  </section>
+
+  <section id="indexers">
+    <div id="indexerList"></div>
+    <button class="ghost" id="addIndexer">+ Indexer ekle</button>
+  </section>
+
+  <section id="meta">
+    <div class="card">
+      <h2>TMDB · katalog ve metadata</h2>
+      <label>API anahtarı <span class="hint">(v3 anahtar ya da v4 read-access token)</span></label>
+      <input id="md_tmdbApiKey" autocomplete="off" autocapitalize="off" placeholder="v3: 32 karakter · v4: eyJ…">
+      <div class="hint">Katalog ekranı, afişler ve bölüm bilgileri bu anahtarla gelir. Anahtar yoksa katalog sessiz kalır.</div>
+      <label>OMDb anahtarı <span class="hint">(opsiyonel · IMDb puanı)</span></label>
+      <input id="md_omdbApiKey" autocomplete="off" autocapitalize="off" placeholder="IMDb puanı için opsiyonel">
+      <label style="display:flex;align-items:center;gap:8px;margin-top:14px">
+        <input type="checkbox" id="md_enabled" style="width:auto"> <span>Metadata açık</span>
+      </label>
+    </div>
+  </section>
+
+  <section id="subs">
+    <div class="card">
+      <h2>OpenSubtitles</h2>
+      <label>API adresi</label><input id="os_baseUrl" placeholder="https://api.opensubtitles.com/api/v1">
+      <label>API anahtarı</label><input id="os_apiKey" autocomplete="off">
+      <div class="row">
+        <div><label>Kullanıcı adı</label><input id="os_username" autocapitalize="off"></div>
+        <div><label>Parola</label><input id="os_password" type="password" autocomplete="new-password"></div>
+      </div>
+      <label>Diller (virgülle)</label><input id="os_languages" placeholder="tr,en">
+    </div>
+  </section>
+
+  <section id="http">
+    <div class="card">
+      <h2>HTTP istekleri</h2>
+      <label for="http_userAgent">Özel User-Agent (opsiyonel)</label>
+      <input id="http_userAgent" maxlength="200" autocomplete="off" autocapitalize="off" placeholder="Boş: Zanzibarr varsayılanı">
+      <div class="hint">En fazla 200 görünür ASCII karakter. Newznab/Prowlarr/Hydra, Easynews, TMDB/OMDb, katalog, afiş ve güncelleme isteklerinde kullanılır. OpenSubtitles'in zorunlu kimliği değişmez.</div>
+    </div>
+  </section>
+
+  <section id="ui">
+    <div class="card">
+      <h2>Arayüz</h2>
+      <label>Tema</label>
+      <select id="ui_themeMode"><option value="dark">Koyu</option><option value="light">Açık</option></select>
+      <label>Dil</label>
+      <select id="ui_locale">
+        <option value="en">English</option><option value="tr">Türkçe</option><option value="es">Español</option>
+        <option value="de">Deutsch</option><option value="fr">Français</option><option value="pt">Português</option>
+        <option value="it">Italiano</option><option value="ru">Русский</option><option value="zh">中文</option>
+        <option value="ja">日本語</option><option value="ko">한국어</option><option value="hi">हिन्दी</option>
+        <option value="ar">العربية</option><option value="fa">فارسی</option>
+      </select>
+    </div>
+  </section>
+
+  <div class="hint" style="margin-top:12px">Özel User-Agent hemen uygulanır. Tema/dil için uygulamayı, açık arama veya katalog ekranındaki hesap/indexer değişiklikleri için ilgili ekranı yeniden aç.</div>
+  <div class="actions">
+    <button class="primary" id="save">Kaydet</button>
+    <button class="ghost" id="reload">Yenile</button>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+const token = new URLSearchParams(location.search).get('t') || '';
+const api = (path, opts = {}) => fetch(path, { ...opts, headers: { 'x-token': token, 'content-type': 'application/json' } });
+let state = {};
+
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '')
+  .replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+  .replace(/\\/g, '\\\\')
+  .replace(/`/g, '\\`')
+  .replace(/\$\{/g, '\\${');
+
+function toast(msg, bad) {
+  const t = el('toast');
+  t.textContent = msg;
+  t.style.background = bad ? '#da3633' : '#1f6feb';
+  t.classList.add('show');
+  clearTimeout(t._t);
+  t._t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function providerCard(p, i) {
+  return `<div class="card" data-i="${i}" data-id="${esc(p.id)}">
+    <h2>Hesap ${i + 1}</h2>
+    <label>Ad</label><input data-f="label" value="${esc(p.label)}" placeholder="Ev / Yedek">
+    <div class="row3">
+      <div><label>Sunucu</label><input data-f="host" value="${esc(p.host)}" placeholder="news.example.com" autocapitalize="off"></div>
+      <div><label>Port</label><input data-f="port" type="number" value="${p.port ?? 563}"></div>
+      <div><label>Bağlantı</label><input data-f="maxConnections" type="number" value="${p.maxConnections ?? 10}"></div>
+    </div>
+    <div class="row">
+      <div><label>Kullanıcı</label><input data-f="username" value="${esc(p.username)}" autocapitalize="off"></div>
+      <div><label>Parola</label><input data-f="password" type="password" value="${esc(p.password)}" autocomplete="new-password"></div>
+    </div>
+    <div class="actions"><button class="danger" data-del="provider">Sil</button></div>
+  </div>`;
+}
+
+function indexerCard(p, i) {
+  return `<div class="card" data-i="${i}" data-id="${esc(p.id)}">
+    <h2>Indexer ${i + 1}</h2>
+    <label>Ad</label><input data-f="label" value="${esc(p.label)}">
+    <label>Base URL</label><input data-f="baseUrl" value="${esc(p.baseUrl)}" placeholder="https://indexer.example" autocapitalize="off">
+    <label>API anahtarı</label><input data-f="apiKey" value="${esc(p.apiKey)}" autocomplete="off" autocapitalize="off">
+    <label><input type="checkbox" data-f="enabled" ${p.enabled !== false ? 'checked' : ''} style="width:auto;margin-right:8px">Etkin</label>
+    <div class="actions"><button class="danger" data-del="indexer">Sil</button></div>
+  </div>`;
+}
+
+function render() {
+  el('providerList').innerHTML = (state.providers || []).map(providerCard).join('') || '<div class="card"><div class="hint">Kayıtlı hesap yok.</div></div>';
+  const active = el('activeProvider');
+  active.innerHTML = (state.providers || []).map(p => `<option value="${esc(p.id)}">${esc(p.label || p.host || p.username || p.id)}</option>`).join('');
+  active.value = state.activeProviderId || state.providers?.[0]?.id || '';
+  active.disabled = !(state.providers || []).length;
+  el('indexerList').innerHTML = (state.indexers || []).map(indexerCard).join('') || '<div class="card"><div class="hint">Kayıtlı indexer yok.</div></div>';
+  const os = state.opensubtitles || {};
+  el('os_baseUrl').value = os.baseUrl || '';
+  el('os_apiKey').value = os.apiKey || '';
+  el('os_username').value = os.username || '';
+  el('os_password').value = os.password || '';
+  el('os_languages').value = (os.languages || []).join(',');
+  const md = state.metadata || {};
+  el('md_tmdbApiKey').value = md.tmdbApiKey || '';
+  el('md_omdbApiKey').value = md.omdbApiKey || '';
+  el('md_enabled').checked = md.enabled !== false;
+  el('http_userAgent').value = state.http?.userAgent || '';
+  const ui = state.ui || {};
+  el('ui_themeMode').value = ui.themeMode || 'dark';
+  el('ui_locale').value = ui.locale || 'en';
+}
+
+function collect() {
+  const list = (root, key) => [...document.querySelectorAll('#' + root + ' .card[data-i]')].map(card => {
+    const o = { id: card.dataset.id || '' };
+    card.querySelectorAll('[data-f]').forEach(inp => {
+      const f = inp.dataset.f;
+      if (inp.type === 'checkbox') o[f] = inp.checked;
+      else if (inp.type === 'number') o[f] = parseInt(inp.value, 10) || 0;
+      else o[f] = inp.value;
+    });
+    return o;
+  });
+  return {
+    providers: list('providerList'),
+    activeProviderId: el('activeProvider').value,
+    indexers: list('indexerList'),
+    opensubtitles: {
+      baseUrl: el('os_baseUrl').value,
+      apiKey: el('os_apiKey').value,
+      username: el('os_username').value,
+      password: el('os_password').value,
+      languages: el('os_languages').value.split(',').map(s => s.trim()).filter(Boolean),
+    },
+    metadata: {
+      enabled: el('md_enabled').checked,
+      tmdbApiKey: el('md_tmdbApiKey').value.trim(),
+      omdbApiKey: el('md_omdbApiKey').value.trim(),
+    },
+    http: { userAgent: el('http_userAgent').value },
+    ui: { themeMode: el('ui_themeMode').value, locale: el('ui_locale').value },
+  };
+}
+
+async function load() {
+  el('status').textContent = 'yükleniyor…';
+  try {
+    const r = await api('/api/settings');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    state = await r.json();
+    el('status').textContent = 'bağlı';
+    render();
+  } catch (_) {
+    el('status').textContent = 'ayarlar yüklenemedi';
+    toast('Ayarlar yüklenemedi', true);
+  }
+}
+
+async function save() {
+  const button = el('save');
+  button.disabled = true;
+  try {
+    const r = await api('/api/settings', { method: 'PUT', body: JSON.stringify(collect()) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      await load();
+      toast('Kaydedilemedi: ' + (j.error || r.status), true);
+      return;
+    }
+    toast('Kaydedildi · ' + (j.providers ?? 0) + ' hesap, ' + (j.indexers ?? 0) + ' indexer');
+    await load();
+  } catch (_) {
+    toast('Kaydedilemedi: bağlantı hatası', true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function addTo(kind) {
+  const s = collect();
+  if (kind === 'provider') s.providers.push({ label: '', host: '', port: 563, username: '', password: '', maxConnections: 10 });
+  else s.indexers.push({ label: '', baseUrl: '', apiKey: '', enabled: true });
+  state = s; render();
+}
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === b.dataset.tab));
+});
+
+document.addEventListener('click', e => {
+  const del = e.target.closest('[data-del]');
+  if (!del) return;
+  const card = del.closest('.card[data-i]');
+  const i = parseInt(card.dataset.i, 10);
+  const s = collect();
+  (del.dataset.del === 'provider' ? s.providers : s.indexers).splice(i, 1);
+  state = s; render();
+});
+
+el('addProvider').onclick = () => addTo('provider');
+el('addIndexer').onclick = () => addTo('indexer');
+el('save').onclick = save;
+el('reload').onclick = load;
+load();
+</script>
+</body>
+</html>

@@ -1802,6 +1802,39 @@ abstract class AppLocalizations {
   /// **'Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.'**
   String get settingsIndexerProxyHint;
 
+  /// Settings from web (phone / PC)
+  String get settingsWebSectionTitle;
+
+  /// Start the server only when needed, then open this address in a browser on the same trusted network to edit provider, indexer, subtitle, metadata and HTTP settings without using the TV keyboard. The server stays off until you start it from Settings.
+  String get settingsWebSectionSubtitle;
+
+  /// This address contains its own 130-bit access token and changes only when secure storage is cleared. The connection uses unencrypted HTTP: use it only on a trusted local network, and stop the server when finished.
+  String get settingsWebHint;
+
+  /// The web settings server is not running on this device.
+  String get settingsWebUnavailable;
+
+  /// Start server
+  String get settingsWebRetry;
+
+  /// Stop server
+  String get settingsWebStop;
+
+  /// HTTP requests
+  String get settingsHttpSectionTitle;
+
+  /// Set an optional custom User-Agent for indexers, Easynews, metadata and updates. OpenSubtitles keeps its required identifier; NNTP is unaffected.
+  String get settingsHttpSectionSubtitle;
+
+  /// Custom User-Agent
+  String get settingsHttpUserAgentLabel;
+
+  /// Blank = default · visible ASCII only · maximum 200 characters
+  String get settingsHttpUserAgentHint;
+
+  /// Save User-Agent
+  String get settingsHttpSaveLabel;
+
   /// No description provided for @settingsMetadataSectionTitle.
   ///
   /// In en, this message translates to:

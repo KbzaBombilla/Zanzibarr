@@ -971,6 +971,39 @@ class AppLocalizationsEs extends AppLocalizations {
       'Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.';
 
   @override
+  String get settingsWebSectionTitle => 'Ajustes desde la web (móvil / PC)';
+
+  @override
+  String get settingsWebSectionSubtitle => 'Inicia el servidor solo cuando lo necesites y abre la dirección desde un navegador de la misma red de confianza para editar proveedores, indexadores, subtítulos, metadatos y ajustes HTTP. El servidor permanece apagado hasta que lo inicies.';
+
+  @override
+  String get settingsWebHint => 'La dirección contiene un token de acceso de 130 bits. La conexión utiliza HTTP sin cifrar: úsala solo en una red local de confianza y detén el servidor al terminar.';
+
+  @override
+  String get settingsWebUnavailable => 'El servidor web de ajustes no está activo.';
+
+  @override
+  String get settingsWebRetry => 'Iniciar servidor';
+
+  @override
+  String get settingsWebStop => 'Detener servidor';
+
+  @override
+  String get settingsHttpSectionTitle => 'Solicitudes HTTP';
+
+  @override
+  String get settingsHttpSectionSubtitle => 'Define un User-Agent opcional para indexadores, Easynews, metadatos y actualizaciones. OpenSubtitles conserva su identificador obligatorio; NNTP no cambia.';
+
+  @override
+  String get settingsHttpUserAgentLabel => 'User-Agent personalizado';
+
+  @override
+  String get settingsHttpUserAgentHint => 'Vacío = predeterminado · ASCII visible · máximo 200 caracteres';
+
+  @override
+  String get settingsHttpSaveLabel => 'Guardar User-Agent';
+
+  @override
   String get settingsMetadataSectionTitle => 'Metadata (TMDB + OMDb)';
 
   @override

@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../player/media_preferences.dart';
+import '../settings/http_user_agent.dart';
 
 /// GitHub Releases üzerinden yayımlanan bir sürümün bilgisi.
 class ReleaseInfo {
@@ -112,7 +113,7 @@ class UpdateService {
   Future<ReleaseInfo?> checkForUpdate() async {
     final current = await currentVersion();
     final response = await _client
-        .get(Uri.parse(releasesApiUrl))
+        .get(Uri.parse(releasesApiUrl), headers: httpUserAgentHeaders)
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) return null;
     final latest = ReleaseInfo.fromJson(jsonDecode(response.body));
@@ -164,7 +165,8 @@ class UpdateService {
       await launchUrl(Uri.parse(release.pageUrl));
       return;
     }
-    final request = http.Request('GET', Uri.parse(url));
+    final request = http.Request('GET', Uri.parse(url))
+      ..headers.addAll(httpUserAgentHeaders);
     final response = await _client
         .send(request)
         .timeout(const Duration(minutes: 10));

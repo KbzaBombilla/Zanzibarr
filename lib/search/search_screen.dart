@@ -7,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../metadata/metadata_service.dart';
 import '../metadata/metadata_widgets.dart';
 import '../player/playback_tabs.dart';
+import '../settings/http_user_agent.dart';
 import '../settings/indexer_settings.dart';
 import '../settings/provider_settings.dart';
 import '../settings/settings_screen.dart';
@@ -292,6 +293,11 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _loadSettings() async {
+    try {
+      // Restore a custom HTTP identity before any indexer/Easynews request;
+      // an unavailable store/plugin must not block search.
+      await HttpUserAgentStore().load().timeout(const Duration(seconds: 3));
+    } catch (_) {}
     List<IndexerProfile> profiles = const [];
     ProviderSettings provider = const ProviderSettings();
     try {
@@ -932,10 +938,7 @@ class _SearchResultCardState extends State<_SearchResultCard> {
   Widget _leadingVisual(SearchItemDto item, Color foreground) {
     final url = _metadata?.posterUrl();
     if (url != null) {
-      return MetadataPoster(
-        url: url,
-        fallbackIcon: _mediaIcon(item.mediaKind),
-      );
+      return MetadataPoster(url: url, fallbackIcon: _mediaIcon(item.mediaKind));
     }
     return Icon(
       _mediaIcon(item.mediaKind),

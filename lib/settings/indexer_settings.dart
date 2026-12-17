@@ -118,8 +118,9 @@ class IndexerSettingsStore {
   /// Kayıtlı tüm indexer profilleri. Depo boşsa eski tek-indexer
   /// anahtarlarından (varsa) otomatik göç yapılır.
   Future<List<IndexerProfile>> loadProfiles() async {
-    final profiles = _decode(await _storage.read(key: _kProfiles));
-    if (profiles.isNotEmpty) return profiles;
+    final raw = await _storage.read(key: _kProfiles);
+    final profiles = _decode(raw);
+    if (profiles.isNotEmpty || (raw != null && raw.isNotEmpty)) return profiles;
 
     // İlk çoklu indexer açılışı: eski tek indexer'ı varsayılan profile taşı.
     final legacy = await _loadLegacy();
@@ -165,6 +166,15 @@ class IndexerSettingsStore {
     await _storage.write(
       key: _kProfiles,
       value: jsonEncode(updated.map((p) => p.toJson()).toList()),
+    );
+  }
+
+  /// Replaces the complete list with one secure-storage write, preserving the
+  /// caller's order and enabled flags for parallel multi-indexer searches.
+  Future<void> replaceProfiles(List<IndexerProfile> profiles) async {
+    await _storage.write(
+      key: _kProfiles,
+      value: jsonEncode(profiles.map((p) => p.toJson()).toList()),
     );
   }
 

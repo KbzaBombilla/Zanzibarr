@@ -8,6 +8,11 @@ pub fn engine_info() -> String {
     format!("{} v{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
 }
 
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_http_user_agent(user_agent: String) -> Result<(), String> {
+    crate::engine::http::set_user_agent(&user_agent)
+}
+
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();

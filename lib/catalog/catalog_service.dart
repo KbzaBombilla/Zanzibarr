@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../metadata/metadata_service.dart'
     show MetadataSettings, MetadataSettingsStore;
+import '../settings/http_user_agent.dart';
 
 /// Bir bölümün indexer sorgu kodu: `S01E02`.
 String episodeCode(int season, int episode) =>
@@ -537,6 +538,7 @@ class CatalogService {
       final response = await _client
           .get(uri, headers: {
             'Accept': 'application/json',
+            ...httpUserAgentHeaders,
             if (_isBearerToken(key)) 'Authorization': 'Bearer $key',
           })
           .timeout(const Duration(seconds: 12));

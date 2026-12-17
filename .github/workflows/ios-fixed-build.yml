@@ -3,14 +3,14 @@ name: iOS build (Fixed)
 # Compilación manual del IPA sin firmar con el arreglo del selector de NZB en
 # iOS. Mismos pasos que ios-build.yml (runner macOS, Flutter 3.44.6, motor Rust
 # para aarch64-apple-ios, build release sin firmar), cambiando solo el nombre
-# del artefacto a Marea-iOS-Cast-Fix.ipa. La firma se hace en tu equipo con
+# del artefacto a Marea-iOS-2.4.ipa. La firma se hace en tu equipo con
 # AltStore/Sideloadly; no requiere cuenta de Apple Developer de pago.
 on:
   workflow_dispatch:
   workflow_call:
   push:
     branches:
-      - fix/marea-cast-discovery
+      - upgrade/marea-v2.4
 
 jobs:
   build:
@@ -33,6 +33,12 @@ jobs:
       - name: flutter pub get
         run: flutter pub get
 
+      - name: Generate localizations
+        run: flutter gen-l10n
+
+      - name: Regression tests (accounts, HTTP and web settings)
+        run: flutter test test/provider_settings_test.dart test/indexer_settings_test.dart test/http_user_agent_test.dart test/http_user_agent_requests_test.dart test/web_settings_server_test.dart test/settings_screen_test.dart
+
       - name: flutter build ios (release, sin firmar)
         run: flutter build ios --release --no-codesign
 
@@ -45,6 +51,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Marea-iOS-Cast-Fix
+          name: Marea-iOS-2.4
           path: Zanzibarr-iOS-Fixed.ipa
           retention-days: 14

@@ -971,6 +971,39 @@ class AppLocalizationsRu extends AppLocalizations {
       'Prowlarr / NZBHydra2: add their Newznab-compatible API URL (e.g. http://prowlarr:9696/prowlarr/1/api or http://hydra:5075/api) with the app API key.';
 
   @override
+  String get settingsWebSectionTitle => 'Settings from web (phone / PC)';
+
+  @override
+  String get settingsWebSectionSubtitle => 'Start the server only when needed, then open this address in a browser on the same trusted network to edit provider, indexer, subtitle, metadata and HTTP settings without using the TV keyboard. The server stays off until you start it from Settings.';
+
+  @override
+  String get settingsWebHint => 'This address contains its own 130-bit access token and changes only when secure storage is cleared. The connection uses unencrypted HTTP: use it only on a trusted local network, and stop the server when finished.';
+
+  @override
+  String get settingsWebUnavailable => 'The web settings server is not running on this device.';
+
+  @override
+  String get settingsWebRetry => 'Start server';
+
+  @override
+  String get settingsWebStop => 'Stop server';
+
+  @override
+  String get settingsHttpSectionTitle => 'HTTP requests';
+
+  @override
+  String get settingsHttpSectionSubtitle => 'Set an optional custom User-Agent for indexers, Easynews, metadata and updates. OpenSubtitles keeps its required identifier; NNTP is unaffected.';
+
+  @override
+  String get settingsHttpUserAgentLabel => 'Custom User-Agent';
+
+  @override
+  String get settingsHttpUserAgentHint => 'Blank = default · visible ASCII only · maximum 200 characters';
+
+  @override
+  String get settingsHttpSaveLabel => 'Save User-Agent';
+
+  @override
   String get settingsMetadataSectionTitle => 'Metadata (TMDB + OMDb)';
 
   @override

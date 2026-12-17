@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../metadata/metadata_service.dart';
 import '../player/subtitle_fonts.dart';
+import 'http_user_agent.dart';
 import '../src/rust/api/search.dart';
 import '../tv_focus.dart';
 import 'indexer_settings.dart';
 import 'opensubtitles_settings.dart';
 import 'provider_settings.dart';
 import 'ui_preferences.dart';
+import 'web_settings_server.dart';
 
 /// FRB `newznabCheckCaps` imzası; testlerde sahte enjekte edilebilir.
 typedef NewznabCapsFn =
@@ -26,6 +28,7 @@ class SettingsScreen extends StatefulWidget {
     this.capsFn,
     this.osStore,
     this.metadataStore,
+    this.httpUserAgentStore,
   });
 
   /// Testlerde sahte depo enjekte edebilmek için; null ise gerçek depo kullanılır.
@@ -48,6 +51,9 @@ class SettingsScreen extends StatefulWidget {
   /// TMDB + OMDb metadata ayarları için; null ise gerçek depo kullanılır.
   final MetadataSettingsStore? metadataStore;
 
+  /// Optional custom HTTP User-Agent store; null uses the real store.
+  final HttpUserAgentStore? httpUserAgentStore;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -62,6 +68,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       widget.osStore ?? OpenSubtitlesSettingsStore();
   late final MetadataSettingsStore _metadataStore =
       widget.metadataStore ?? MetadataSettingsStore();
+  late final HttpUserAgentStore _httpUserAgentStore =
+      widget.httpUserAgentStore ?? HttpUserAgentStore();
   late final NewznabCapsFn _capsFn =
       widget.capsFn ?? (config) => newznabCheckCaps(config: config);
 
@@ -193,6 +201,12 @@ class _SettingsScreenState extends State<SettingsScreen>
     fieldNode: _omdbApiKeyFocusNode,
   );
 
+  final _httpUserAgentController = TextEditingController();
+  late final FocusNode _httpUserAgentFocusNode = dpadTraversalFocusNode(
+    _httpUserAgentController,
+  );
+  bool _savingHttpUserAgent = false;
+
   bool _loading = true;
   bool _saving = false;
   bool _obscurePassword = true;
@@ -214,6 +228,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     _loadIndexer();
     _loadOpenSubtitles();
     _loadMetadata();
+    _loadHttpUserAgent();
   }
 
   @override
@@ -676,6 +691,41 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  Future<void> _loadHttpUserAgent() async {
+    try {
+      final value = await _httpUserAgentStore.load();
+      if (!mounted) return;
+      _httpUserAgentController.text = value;
+    } catch (_) {
+      // An invalid/unreadable record keeps the default HTTP identity.
+    }
+  }
+
+  Future<void> _saveHttpUserAgent() async {
+    if (_savingHttpUserAgent) return;
+    setState(() => _savingHttpUserAgent = true);
+    var saved = false;
+    try {
+      await _httpUserAgentStore.save(_httpUserAgentController.text);
+      saved = true;
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context).settingsSaveFailed('$error'),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _savingHttpUserAgent = false);
+    }
+    if (!mounted || !saved) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(AppLocalizations.of(context).settingsSaved)),
+    );
+  }
+
   Widget _buildPlaybackSection(
     BuildContext context,
     UiPreferencesController preferences,
@@ -837,6 +887,78 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// Ayarlar ekranındaki OpenSubtitles bölümü: kök adres, API anahtarı,
   /// kullanıcı adı/parola (indirme kotası için opsiyonel hesap) ve kaydet
   /// düğmesi. Indexer bölümüyle aynı D-pad kolaylaştırma desenini taşır.
+  Widget _buildHttpUserAgentSection(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 30),
+        Text(
+          l10n.settingsHttpSectionTitle,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.35,
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          l10n.settingsHttpSectionSubtitle,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(
+              context,
+            ).colorScheme.onSurface.withValues(alpha: 0.45),
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 24),
+        _SettingsCard(
+          children: [
+            TvDpadTextField(
+              controller: _httpUserAgentController,
+              focusNode: _httpUserAgentFocusNode,
+              enableSuggestions: false,
+              autocorrect: false,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _saveHttpUserAgent(),
+              decoration: InputDecoration(
+                labelText: l10n.settingsHttpUserAgentLabel,
+                hintText: defaultHttpUserAgent,
+                prefixIcon: const Icon(Icons.http_rounded, size: 19),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              l10n.settingsHttpUserAgentHint,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(
+                  context,
+                ).colorScheme.onSurface.withValues(alpha: 0.45),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
+            onPressed: _savingHttpUserAgent ? null : _saveHttpUserAgent,
+            icon: _savingHttpUserAgent
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 1.8),
+                  )
+                : const Icon(Icons.check_rounded, size: 18),
+            label: Text(
+              _savingHttpUserAgent
+                  ? l10n.savingLabel
+                  : l10n.settingsHttpSaveLabel,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildOpenSubtitlesSection(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return Column(
@@ -1000,6 +1122,87 @@ class _SettingsScreenState extends State<SettingsScreen>
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _startWebServer() async {
+    await WebSettingsServer.shared.start();
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Future<void> _stopWebServer() async {
+    await WebSettingsServer.shared.stop();
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Widget _buildWebSection(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final foreground = Theme.of(context).colorScheme.onSurface;
+    final url = WebSettingsServer.shared.activeUrl;
+    final error = WebSettingsServer.shared.activeError;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 30),
+        Text(
+          l10n.settingsWebSectionTitle,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.35,
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          l10n.settingsWebSectionSubtitle,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: foreground.withValues(alpha: 0.45),
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 24),
+        _SettingsCard(
+          children: [
+            SelectableText(
+              url ?? l10n.settingsWebUnavailable,
+              style: TextStyle(color: foreground, fontSize: 15),
+            ),
+            if (url != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                l10n.settingsWebHint,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: foreground.withValues(alpha: 0.45),
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: _stopWebServer,
+                child: Text(l10n.settingsWebStop),
+              ),
+            ],
+            if (url == null && (error ?? '').isNotEmpty) ...[
+              const SizedBox(height: 12),
+              SelectableText(
+                error!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                  height: 1.4,
+                ),
+              ),
+            ],
+            if (url == null) ...[
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _startWebServer,
+                child: Text(l10n.settingsWebRetry),
+              ),
+            ],
+          ],
         ),
       ],
     );
@@ -1324,6 +1527,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     _tmdbApiKeyEyeFocusNode.dispose();
     _omdbApiKeyFocusNode.dispose();
     _omdbApiKeyEyeFocusNode.dispose();
+    _httpUserAgentController.dispose();
+    _httpUserAgentFocusNode.dispose();
     super.dispose();
   }
 
@@ -1456,6 +1661,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ),
                         const SizedBox(height: 14),
                       ],
+                      _buildWebSection(context),
                       if (widget.uiPreferences case final prefs?) ...[
                         _buildPlaybackSection(context, prefs),
                         const SizedBox(height: 14),
@@ -1952,6 +2158,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                           ],
                         ),
                       ),
+                      _buildHttpUserAgentSection(context),
                       _buildOpenSubtitlesSection(context),
                       _buildMetadataSection(context),
                     ],

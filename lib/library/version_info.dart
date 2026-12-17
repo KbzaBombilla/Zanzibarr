@@ -92,6 +92,10 @@ class VersionInfo {
     bool has(String pattern) => RegExp(pattern).hasMatch(n);
 
     final lowerName = raw.toLowerCase();
+    // Some releases join resolution directly to a known HDR/codec tag.
+    bool joinedResolution(String tag) => RegExp(
+      r'\b(?:' + tag + r')(?=(?:dovi|dv|hdr10|hdr|hevc|x265|h265|x264|h264)(?:\b|[0-9]))',
+    ).hasMatch(lowerName);
     // Use explicit resolution tags or pixel dimensions. HDR/DV/HEVC do not
     // imply 4K. Bare numbers must be bracketed or follow a quality label,
     // so years or movie titles are not accidentally treated as resolution.
@@ -106,15 +110,15 @@ class VersionInfo {
     final String? resolution;
     if (has(r'\b(?:2160\s*[pi]|4\s*k|u\s*hd|ultra\s*hd)\b') ||
         dimensions('3840|4096', '2160|1600|1608|1644|1716|1720|1800|2024') ||
-        explicitNumber('2160')) {
+        explicitNumber('2160') || joinedResolution('2160p|4k|uhd')) {
       (rank, resolution) = (4, '4K');
     } else if (has(r'\b(?:1080\s*[pi]|full\s*hd|fhd)\b') ||
         dimensions('1920', '1080|800|804|808|816|960') ||
-        explicitNumber('1080')) {
+        explicitNumber('1080') || joinedResolution('1080p|fhd')) {
       (rank, resolution) = (3, '1080p');
     } else if (has(r'\b720\s*[pi]\b') ||
         dimensions('1280', '720|534|536|544') ||
-        explicitNumber('720')) {
+        explicitNumber('720') || joinedResolution('720p')) {
       (rank, resolution) = (2, '720p');
     } else if (has(r'\b(?:480\s*[pi]|576\s*[pi]|sd|dvdrip|xvid)\b') ||
         dimensions('640|720', '480|576')) {

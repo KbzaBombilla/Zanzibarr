@@ -437,6 +437,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       items = await _store.scan();
     } catch (_) {
       items = [..._movies, for (final series in _series) ...series.episodes];
+      if (_store.cloudOnly) items = items.where((i) => CloudLibrary.isCloudPath(i.nzbPath)).toList();
     }
     var postersAvailable = false;
     try {
@@ -727,6 +728,45 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     if (mounted) await _reload();
   }
 
+  Future<void> _clearCloudMirrors() async {
+    if (_busy || _loading || _refreshing) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(_label('Eliminar copias locales', 'Remove local copies')),
+        content: Text(_label(
+          'Se eliminarán del iPhone los NZB y manifiestos idénticos al catálogo Cloud actualizado. Los archivos sin coincidencia y los vinculados al historial se conservarán. No se modifica Cloudflare ni el ordenador. Mantén tu respaldo original.',
+          'Delete iPhone NZBs and manifests identical to the refreshed Cloud catalog. Unmatched and history-linked files are kept. Cloudflare and your computer are unchanged. Keep your original backup.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_label('Cancelar', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(_label('Eliminar copias', 'Remove copies'))),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final history = await PlaybackHistoryStore().load();
+      final watched = await WatchedEpisodeStore().load();
+      final result = await _store.clearCloudMirrors(protectedPaths: {
+        for (final e in history) e.nzbPath,
+        for (final e in watched) e.nzbPath,
+      });
+      if (mounted) _showMessage(_label(
+        '${result.removed} copias eliminadas · ${result.retained} conservadas · ${result.failed} errores',
+        '${result.removed} copies removed · ${result.retained} kept · ${result.failed} errors'));
+    } catch (error) {
+      if (mounted) _showMessage(_label(
+        'No se pudo completar la limpieza: $error',
+        'Cleanup could not complete: $error'));
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        await _reload();
+      }
+    }
+  }
+
   Future<void> _refreshLibrary() async {
     if (_busy || _refreshing) return;
     if (_store.directory != null) {
@@ -885,7 +925,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final canImport = PlayerLauncher.supportsFileSelection;
+    final canImport = PlayerLauncher.supportsFileSelection && !_store.cloudOnly;
     final hasItems = _movies.isNotEmpty || _series.isNotEmpty;
 
     final showTabs =
@@ -905,13 +945,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             title: Text(l10n.libraryAddFolder),
             onTap: _busy || _loading ? null : _addFolder,
           ),
-          if (_store.supportsSyncFolder) ListTile(
-            leading: const Icon(Icons.folder_open_outlined),
-            title: Text(_label('Carpeta sincronizada', 'Synced folder')),
-            subtitle: Text(_label(
-              'Archivos > En mi iPhone > Marea > NZB. Incluye subcarpetas. No se eliminan archivos originales.',
-              'Files > On My iPhone > Marea > NZB. Includes subfolders. Source files are not deleted.')),
-          ),
+
           ListTile(
             leading: const Icon(Icons.cloud_outlined),
             title: Text(_label('Biblioteca Cloud', 'Cloud library')),
@@ -920,10 +954,16 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           ),
           ListTile(
             leading: const Icon(Icons.refresh_rounded),
-            title: Text(_label('Actualizar biblioteca', 'Refresh library')),
+            title: Text(_store.cloudOnly ? _label('Sincronizar biblioteca Cloud', 'Sync cloud library') : _label('Actualizar biblioteca', 'Refresh library')),
             onTap: _busy || _loading || _refreshing ? null : _refreshLibrary,
           ),
-          if (SendToTv.enabled) ListTile(
+          if (_store.cloudOnly) ListTile(
+            leading: const Icon(Icons.delete_sweep_outlined),
+            title: Text(_label('Eliminar copias locales', 'Remove local copies')),
+            subtitle: Text(_label('Solo copias idénticas registradas en Cloud; conserva historial y archivos no verificados.', 'Only identical copies listed in Cloud; keeps history and unverified files.')),
+            onTap: _busy || _loading || _refreshing ? null : _clearCloudMirrors,
+          ),
+          if (!_store.cloudOnly && SendToTv.enabled) ListTile(
             leading: const Icon(Icons.connected_tv_rounded),
             title: Text(_label('Copiar biblioteca a la tele', 'Copy library to the TV')),
             subtitle: Text(_label(
@@ -934,13 +974,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               nzbPaths: () async => [for (final item in await _store.scan()) if (!CloudLibrary.isCloudPath(item.nzbPath)) item.nzbPath],
             )),
           ),
-          ListTile(
+          if (!_store.cloudOnly) ListTile(
             leading: const Icon(Icons.cleaning_services_outlined),
             title: Text(_label('Limpieza inteligente', 'Smart cleanup')),
             subtitle: Text(_label('Analiza toda la biblioteca: copias verificadas y probables.', 'Scan the entire library for verified and probable copies.')),
             onTap: _busy || _loading ? null : _cleanDuplicates,
           ),
-          ListTile(
+          if (!_store.cloudOnly) ListTile(
             leading: const Icon(Icons.restore_from_trash_outlined),
             title: Text(_label('Papelera de limpieza', 'Cleanup trash')),
             subtitle: Text(_label('Recuperar todas las copias retiradas.', 'Recover all removed copies.')),
@@ -981,7 +1021,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                 icon: const Icon(Icons.file_download_outlined),
                 onPressed: _busy ? null : _import,
               ),
-            IconButton(
+            if (!_store.cloudOnly) IconButton(
               tooltip: _label('Limpieza inteligente', 'Smart cleanup'),
               icon: const Icon(Icons.cleaning_services_outlined),
               onPressed: _busy || _loading ? null : _cleanDuplicates,
@@ -1068,7 +1108,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               ),
               const SizedBox(height: 8),
               Text(
-                l10n.libraryEmptyHint,
+                _store.cloudOnly ? _label('Conecta Cloud y sincroniza tu biblioteca en Ajustes.', 'Connect Cloud and sync your library in Settings.') : l10n.libraryEmptyHint,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

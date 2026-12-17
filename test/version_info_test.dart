@@ -34,7 +34,7 @@ void main() {
 
     test('recognizes alternative resolution tags and cropped dimensions', () {
       for (final tag in ['4K', '4 K', '2160 p', 'Ultra-HD', 'UHD',
-          '3840x2160', '3840×1608', '4096x1716', '[2160]', 'calidad:2160']) {
+          '3840x2160', '3840×1608', '4096x1716', '[2160]', 'calidad:2160', '2160pDV', '4KHDR10']) {
         expect(VersionInfo.parse('Sample $tag HEVC DV').resolution, '4K',
             reason: tag);
       }

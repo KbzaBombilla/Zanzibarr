@@ -488,11 +488,42 @@ class LocalLibraryStore {
   }
 
   /// Kitaplık klasörünü ve eklenen dış klasörleri tarar; başlığa göre sıralı.
-  // Private iOS Documents inbox. Never delete or overwrite its source files.
-  bool get supportsSyncFolder =>
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.iOS &&
-      directory == null;
+  // Marea's iPhone catalog has exactly one source: the private cloud.
+  // Keep the other platform/test stores independent.
+  bool get cloudOnly => !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.iOS && directory == null;
+
+  // The legacy inbox no longer participates in scanning or polling on iOS.
+  bool get supportsSyncFolder => false;
+
+  /// Remove only verified local mirrors from the two app-owned NZB roots.
+  /// Never recursively delete an entire app container or an external folder.
+  Future<({int removed, int retained, int failed})> clearCloudMirrors({
+    required Set<String> protectedPaths,
+  }) async {
+    if (!cloudOnly) throw StateError('Cloud-only cleanup is for iPhone');
+    final cloud = CloudLibrary.shared;
+    final count = await cloud.refresh();
+    final catalog = await cloud.cachedCatalog();
+    if (count == null || catalog == null || catalog.entries.length != count) {
+      throw StateError('No verified cloud catalog available');
+    }
+    final inbox = Directory('${(await getApplicationDocumentsDirectory()).path}${Platform.pathSeparator}NZB');
+    final imported = await libraryDirectory();
+    final signatures = catalog.entries.map((e) => e.contentSignature).toSet();
+    final protected = protectedPaths.map(ContainerPaths.current.stableKey).toSet();
+    final result = await removeCatalogMatchedLocalCopies(
+      imported: imported, inbox: inbox, signatures: signatures,
+      protected: (path) => protected.contains(ContainerPaths.current.stableKey(path)),
+    );
+    // Detach legacy external folders, but do not modify their files.
+    await _saveFolders(const []);
+    _readCache.clear();
+    _cacheDirty = true;
+    await _flushReadCache();
+    LocalLibraryStore.changes.value++;
+    return result;
+  }
 
   Future<Directory> syncFolder() async {
     final root = await getApplicationDocumentsDirectory();
@@ -634,6 +665,7 @@ class LocalLibraryStore {
   /// an empty list when there is none or it cannot be read. The caller must
   /// still run [scan] to pick up changes.
   Future<List<LocalLibraryItem>> loadSnapshot() async {
+    if (cloudOnly) return _cloudItems(const []);
     try {
       final file = File(
         '${(await libraryDirectory()).path}${Platform.pathSeparator}$_snapshotFile',
@@ -768,6 +800,11 @@ class LocalLibraryStore {
   }
 
   Future<List<LocalLibraryItem>> scan() async {
+    if (cloudOnly) {
+      final items = [...await _cloudItems(const [])];
+      items.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      return items;
+    }
     final items = await _scanAll();
     final unique = <LocalLibraryItem>[];
     final groups = <String, List<LocalLibraryItem>>{};
@@ -1650,6 +1687,65 @@ class LocalLibraryStore {
     if (await nzb.exists()) await nzb.delete();
     if (await sidecar.exists()) await sidecar.delete();
   }
+}
+
+/// Compare fresh byte hashes against the current catalog. No network writes,
+/// no deletion outside the two app-owned directories, no traversal of links.
+/// Keep history references, unmatched files, and unreadable files.
+Future<({int removed, int retained, int failed})> removeCatalogMatchedLocalCopies({
+  required Directory imported,
+  required Directory inbox,
+  required Set<String> signatures,
+  required bool Function(String path) protected,
+}) async {
+  var removed = 0;
+  var retained = 0;
+  var failed = 0;
+  for (final (root, recursive) in [(imported, false), (inbox, true)]) {
+    if (await FileSystemEntity.type(root.path, followLinks: false) !=
+        FileSystemEntityType.directory) continue;
+    final files = await root.list(recursive: recursive, followLinks: false)
+        .where((e) => e is File && e.path.toLowerCase().endsWith('.nzb'))
+        .cast<File>().toList();
+    for (final file in files) {
+      if (protected(file.path)) { retained++; continue; }
+      try {
+        final side = File('${file.path.substring(0, file.path.length - 4)}.manifest.json');
+        final ownType = await FileSystemEntity.type(file.path, followLinks: false);
+        final sideType = await FileSystemEntity.type(side.path, followLinks: false);
+        if (ownType != FileSystemEntityType.file ||
+            (sideType != FileSystemEntityType.file &&
+             sideType != FileSystemEntityType.notFound)) {
+          retained++; continue;
+        }
+        final ownStamp = await file.stat();
+        final sideStamp = sideType == FileSystemEntityType.file ? await side.stat() : null;
+        final nzb = await sha256.bind(file.openRead()).first;
+        final manifest = sideStamp == null ? '-' :
+            (await sha256.bind(side.openRead()).first).toString();
+        if (!signatures.contains('$nzb|$manifest')) { retained++; continue; }
+        final ownNow = await file.stat();
+        final sideNow = await side.stat();
+        if (ownNow.type != FileSystemEntityType.file ||
+            ownNow.size != ownStamp.size || ownNow.modified != ownStamp.modified ||
+            ownNow.changed != ownStamp.changed ||
+            (sideStamp == null ? sideNow.type != FileSystemEntityType.notFound :
+             sideNow.type != FileSystemEntityType.file || sideNow.size != sideStamp.size ||
+             sideNow.modified != sideStamp.modified || sideNow.changed != sideStamp.changed)) {
+          retained++; continue;
+        }
+        // Recheck links immediately before deleting; do not touch unrelated files.
+        if (await FileSystemEntity.type(file.path, followLinks: false) != FileSystemEntityType.file ||
+            await FileSystemEntity.type(side.path, followLinks: false) != sideType) {
+          retained++; continue;
+        }
+        await file.delete();
+        if (sideStamp != null) await side.delete();
+        removed++;
+      } catch (_) { failed++; }
+    }
+  }
+  return (removed: removed, retained: retained, failed: failed);
 }
 
 /// Segment-level identity of an NZB: file boundaries, segment numbers, byte

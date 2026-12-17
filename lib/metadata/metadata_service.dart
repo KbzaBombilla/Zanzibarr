@@ -7,6 +7,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../settings/http_user_agent.dart';
+
 import '../storage/off_thread.dart';
 
 /// TMDB + OMDb metadata ayarları.
@@ -721,6 +723,7 @@ class MetadataService {
   Future<Map<String, dynamic>?> _getJson(Uri uri, {bool isTmdb = true}) async {
     final headers = <String, String>{
       'Accept': 'application/json',
+      ...httpUserAgentHeaders,
       if (isTmdb && _isBearerToken(_settings.tmdbApiKey.trim()))
         'Authorization': 'Bearer ${_settings.tmdbApiKey.trim()}',
     };

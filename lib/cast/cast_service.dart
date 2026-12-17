@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/services.dart';
 
 import 'package:dart_cast/dart_cast.dart';
 
@@ -39,6 +41,49 @@ CastMediaType castMediaTypeFor(String filename) {
   }
 }
 
+/// StandardMessageCodec decodes nested Swift dictionaries as Map<Object?, Object?>.
+/// Normalize the nested metadata as well as the outer device map.
+List<CastDevice> decodeBonjourDevices(Object? raw) {
+  if (raw is! List) return const [];
+  final devices = <CastDevice>[];
+  for (final item in raw) {
+    if (item is! Map) continue;
+    final id = item['id'];
+    final name = item['name'];
+    final protocolName = item['protocol'];
+    final address = item['address'];
+    final port = item['port'];
+    if (id is! String || name is! String || address is! String ||
+        port is! int || port < 1 || port > 65535) continue;
+    final ip = InternetAddress.tryParse(address);
+    if (ip == null) continue;
+    final protocol = switch (protocolName) {
+      'chromecast' => CastProtocol.chromecast,
+      'airplay' => CastProtocol.airplay,
+      _ => null,
+    };
+    if (protocol == null) continue;
+    final rawMetadata = item['metadata'];
+    final metadata = <String, String>{};
+    if (rawMetadata is Map) {
+      for (final entry in rawMetadata.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is String && value is String) metadata[key] = value;
+      }
+    }
+    devices.add(CastDevice(
+      id: id,
+      name: name,
+      protocol: protocol,
+      address: ip,
+      port: port,
+      metadata: metadata,
+    ));
+  }
+  return devices;
+}
+
 /// Player ekranının cast servisinden beklediği asgari sözleşme. Testlerde
 /// sahte uygulama enjekte edilebilsin diye dart_cast tiplerinden arındırılmış
 /// değil, dart_cast tiplerini taşıyan dar bir arayüzdür (CastDevice seçimi
@@ -75,6 +120,8 @@ class AppCastService implements CastController {
       );
 
   final CastService _service;
+  static const _bonjour = MethodChannel('marea/cast_discovery');
+  int _scanGeneration = 0;
 
   static CastSession _createSession(CastDevice device) {
     switch (device.protocol) {
@@ -102,14 +149,44 @@ class AppCastService implements CastController {
   Stream<List<CastDevice>> discoverDevices({
     Duration timeout = const Duration(seconds: 10),
   }) {
+    if (Platform.isIOS) return _discoverIos(timeout);
     return _service.startDiscovery(
       protocols: {CastProtocol.chromecast, CastProtocol.airplay},
       timeout: timeout,
     );
   }
 
+  Stream<List<CastDevice>> _discoverIos(Duration timeout) async* {
+    final generation = ++_scanGeneration;
+    final watch = Stopwatch()..start();
+    await _bonjour.invokeMethod<void>('start');
+    try {
+      while (generation == _scanGeneration && watch.elapsed < timeout) {
+        final snapshot = await _bonjour.invokeMapMethod<String, dynamic>('snapshot');
+        if (generation != _scanGeneration) return;
+        final devices = decodeBonjourDevices(snapshot?['devices']);
+        final errors = snapshot?['errors'] as List? ?? const [];
+        if (errors.isNotEmpty && devices.isEmpty && watch.elapsed >= timeout - const Duration(seconds: 1)) {
+          throw StateError(errors.join('; '));
+        }
+        yield devices;
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    } finally {
+      if (generation == _scanGeneration) {
+        await _bonjour.invokeMethod<void>('stop');
+      }
+    }
+  }
+
   @override
-  void stopDiscovery() => _service.stopDiscovery();
+  void stopDiscovery() {
+    _scanGeneration++;
+    if (Platform.isIOS) {
+      unawaited(_bonjour.invokeMethod<void>('stop').catchError((Object _) {}));
+    }
+    _service.stopDiscovery();
+  }
 
   /// Cihaza bağlanır ve verilen URL'yi yükleyip oynatmaya başlar.
   @override
@@ -147,5 +224,8 @@ class AppCastService implements CastController {
   }
 
   @override
-  Future<void> dispose() => _service.dispose();
+  Future<void> dispose() async {
+    stopDiscovery();
+    await _service.dispose();
+  }
 }

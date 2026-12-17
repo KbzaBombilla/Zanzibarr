@@ -25,12 +25,16 @@
   "frameInterpolationLabel": "Kare aradeğerleme",
   "@browserOpenFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "@externalPlayerOpenFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "play": "Oynat",
@@ -114,14 +118,18 @@
   "updateFailed": "Güncelleme başarısız: {error}",
   "@updateFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "historyRemoveTooltip": "Geçmişten kaldır",
   "historyRemaining": "{time} kaldı",
   "@historyRemaining": {
     "placeholders": {
-      "time": { "type": "String" }
+      "time": {
+        "type": "String"
+      }
     }
   },
   "subtitleColor": "Altyazı rengi",
@@ -251,7 +259,9 @@
   "entryParts": "{count} parça",
   "@entryParts": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "upNextTitle": "Sıradaki bölüm",
@@ -265,16 +275,22 @@
   "searchHealthRisky": "Riskli",
   "searchHealthMissing": "Eksik",
   "searchHealthSampled": "{sampled} örneklem article'dan {missing} tanesi eksik",
-"@searchHealthSampled": {
+  "@searchHealthSampled": {
     "placeholders": {
-      "missing": { "type": "int" },
-      "sampled": { "type": "int" }
+      "missing": {
+        "type": "int"
+      },
+      "sampled": {
+        "type": "int"
+      }
     }
   },
   "searchHealthPar2Blocks": "{count} PAR2 onarım bloğu mevcut",
-"@searchHealthPar2Blocks": {
+  "@searchHealthPar2Blocks": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "searchHealthNoPar2": "Bu yayında PAR2 onarım verisi yok",
@@ -287,9 +303,11 @@
   "subtitleSearchFailed": "Altyazı araması başarısız.",
   "subtitleSearchMatch": "Dosya eşleşmesi",
   "subtitleSearchDownloads": "{count} indirme",
-"@subtitleSearchDownloads": {
+  "@subtitleSearchDownloads": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "subtitleSearchMissingSettings": "Altyazı aramak için Ayarlar'dan OpenSubtitles API anahtarını ekleyin.",
@@ -381,5 +399,16 @@
   "librarySeries": "Diziler",
   "libraryTabEmpty": "Burada henüz bir şey yok",
   "libraryEpisodes": "{count} bölüm",
-  "librarySeason": "{season}. sezon"
+  "librarySeason": "{season}. sezon",
+  "settingsWebSectionTitle": "Web üzerinden ayarlar (telefon / PC)",
+  "settingsWebSectionSubtitle": "Sunucuyu yalnızca gerektiğinde başlatın. Aynı güvenilir ağdaki tarayıcıdan ayarları düzenleyin.",
+  "settingsWebHint": "Adres 130 bit erişim belirteci içerir. HTTP şifrelenmemiştir; güvenilir yerel ağda kullanın ve bitince durdurun.",
+  "settingsWebUnavailable": "Web ayar sunucusu çalışmıyor.",
+  "settingsWebRetry": "Sunucuyu başlat",
+  "settingsWebStop": "Sunucuyu durdur",
+  "settingsHttpSectionTitle": "HTTP istekleri",
+  "settingsHttpSectionSubtitle": "İsteğe bağlı User-Agent ayarlayın. OpenSubtitles kimliği ve NNTP değişmez.",
+  "settingsHttpUserAgentLabel": "Özel User-Agent",
+  "settingsHttpUserAgentHint": "Boş = varsayılan · ASCII · en fazla 200 karakter",
+  "settingsHttpSaveLabel": "User-Agent kaydet"
 }

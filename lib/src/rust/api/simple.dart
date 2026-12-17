@@ -12,3 +12,6 @@ String greet({required String name}) =>
     RustLib.instance.api.crateApiSimpleGreet(name: name);
 
 String engineInfo() => RustLib.instance.api.crateApiSimpleEngineInfo();
+
+void setHttpUserAgent({required String userAgent}) =>
+    RustLib.instance.api.crateApiSimpleSetHttpUserAgent(userAgent: userAgent);

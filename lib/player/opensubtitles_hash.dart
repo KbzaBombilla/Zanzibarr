@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../settings/http_user_agent.dart';
+
 /// OpenSubtitles "moviehash" (https://opensubtitles.stoplight.io — Hash
 /// source codes): dosya BOYUTU + ilk 64 KB ve son 64 KB'taki tüm 64-bit
 /// little-endian sözcüklerinin toplamı (mod 2^64).
@@ -71,7 +73,10 @@ class OpenSubtitlesHasher {
       final response = await client
           .get(
             Uri.parse(url),
-            headers: {'Range': 'bytes=$start-$end'},
+            headers: {
+              'Range': 'bytes=$start-$end',
+              ...httpUserAgentHeaders,
+            },
           )
           .timeout(const Duration(seconds: 20));
       if (response.statusCode != 206 && response.statusCode != 200) {

@@ -160,6 +160,18 @@ void main() {
         isTrue,
       );
     });
+
+    test('son indexer silinince legacy hesap yeniden oluşturulmaz', () async {
+      _memoryStorage['indexer.baseUrl'] = 'https://legacy.example';
+      _memoryStorage['indexer.apiKey'] = 'test-legacy-key';
+      final store = IndexerSettingsStore();
+      expect((await store.loadProfiles()).single.id, 'default');
+
+      await store.replaceProfiles(const []);
+      expect(await store.loadProfiles(), isEmpty);
+      expect((await store.load()).isComplete, isFalse);
+      expect(_memoryStorage['indexer.profiles'], '[]');
+    });
   });
 
   group('IndexerSettingsStore çoklu profil', () {

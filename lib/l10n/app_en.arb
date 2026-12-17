@@ -25,12 +25,16 @@
   "frameInterpolationLabel": "Frame interpolation",
   "@browserOpenFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "@externalPlayerOpenFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "play": "Play",
@@ -48,13 +52,17 @@
   "searchResultsTotal": "{count} results",
   "@searchResultsTotal": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "searchDownloadFailed": "Could not download the NZB: {error}",
   "@searchDownloadFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "indexerMissingHint": "Set up the indexer URL and API key in settings first.",
@@ -66,7 +74,9 @@
   "errorOpenNzb": "Could not open the NZB file: {error}",
   "@errorOpenNzb": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "providerSettingsTooltip": "Provider settings",
@@ -88,7 +98,9 @@
   "settingsSaveFailed": "Could not save: {error}",
   "@settingsSaveFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "secureStorageUnavailable": "Secure storage could not be accessed",
@@ -103,27 +115,39 @@
   "indexerTestSuccess": "Connected: {name}",
   "@indexerTestSuccess": {
     "placeholders": {
-      "name": { "type": "String" }
+      "name": {
+        "type": "String"
+      }
     }
   },
   "indexerTestFailed": "Connection failed: {error}",
   "@indexerTestFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "validationRequired": "{field} is required",
   "@validationRequired": {
     "placeholders": {
-      "field": { "type": "String" }
+      "field": {
+        "type": "String"
+      }
     }
   },
   "validationIntegerRange": "{field} must be between {min} and {max}",
   "@validationIntegerRange": {
     "placeholders": {
-      "field": { "type": "String" },
-      "min": { "type": "int" },
-      "max": { "type": "int" }
+      "field": {
+        "type": "String"
+      },
+      "min": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
     }
   },
   "validationHostNoProtocol": "Enter only the server name, without protocol or port",
@@ -156,14 +180,18 @@
   "updateFailed": "Update failed: {error}",
   "@updateFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "historyRemoveTooltip": "Remove from history",
   "historyRemaining": "{time} left",
   "@historyRemaining": {
     "placeholders": {
-      "time": { "type": "String" }
+      "time": {
+        "type": "String"
+      }
     }
   },
   "subtitleColor": "Subtitle color",
@@ -187,7 +215,9 @@
   "statusReadingVideoStructure": "Reading video structure: {filename}",
   "@statusReadingVideoStructure": {
     "placeholders": {
-      "filename": { "type": "String" }
+      "filename": {
+        "type": "String"
+      }
     }
   },
   "statusPreparingCompressed": "Compressed archive — decoding sequentially, the first open may take a while…",
@@ -202,57 +232,77 @@
   "repairSuccess": "Repair complete: {count} slices rebuilt. Reopening…",
   "@repairSuccess": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "repairClean": "Verification finished — no damage found in this release.",
   "repairFailed": "Repair failed: {error}",
   "@repairFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "statusBuffering": "Buffering: {filename}",
   "@statusBuffering": {
     "placeholders": {
-      "filename": { "type": "String" }
+      "filename": {
+        "type": "String"
+      }
     }
   },
   "statusPlaying": "Playing: {filename}",
   "@statusPlaying": {
     "placeholders": {
-      "filename": { "type": "String" }
+      "filename": {
+        "type": "String"
+      }
     }
   },
   "statusWaitingTracks": "Waiting for video tracks: {filename}",
   "@statusWaitingTracks": {
     "placeholders": {
-      "filename": { "type": "String" }
+      "filename": {
+        "type": "String"
+      }
     }
   },
   "bufferingPercent": " {percent}%",
   "@bufferingPercent": {
     "placeholders": {
-      "percent": { "type": "String" }
+      "percent": {
+        "type": "String"
+      }
     }
   },
   "statusStartingVideo": "Starting video{progress}: {filename}",
   "@statusStartingVideo": {
     "placeholders": {
-      "progress": { "type": "String" },
-      "filename": { "type": "String" }
+      "progress": {
+        "type": "String"
+      },
+      "filename": {
+        "type": "String"
+      }
     }
   },
   "errorStreamStartTimeout": "The Usenet stream could not start within {seconds} seconds. The provider connection, the first segment, or the NZB content may not be responding.",
   "@errorStreamStartTimeout": {
     "placeholders": {
-      "seconds": { "type": "int" }
+      "seconds": {
+        "type": "int"
+      }
     }
   },
   "errorVideoDetectTimeout": "The video could not be recognized within {seconds} seconds. The NZB may contain a multi-part archive/PAR2 instead of a direct video, a segment may be missing, or the stream may be unreadable.",
   "@errorVideoDetectTimeout": {
     "placeholders": {
-      "seconds": { "type": "int" }
+      "seconds": {
+        "type": "int"
+      }
     }
   },
   "engineBadgeDiskCacheOff": "disk cache off",
@@ -260,13 +310,17 @@
   "errorControlFailed": "Could not apply the control: {error}",
   "@errorControlFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "errorZoomFailed": "Could not apply zoom: {error}",
   "@errorZoomFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "errorPipUnavailable": "Picture-in-Picture is not available on this platform.",
@@ -275,13 +329,17 @@
   "seekBackSeconds": "Back {seconds} seconds",
   "@seekBackSeconds": {
     "placeholders": {
-      "seconds": { "type": "int" }
+      "seconds": {
+        "type": "int"
+      }
     }
   },
   "seekForwardSeconds": "Forward {seconds} seconds",
   "@seekForwardSeconds": {
     "placeholders": {
-      "seconds": { "type": "int" }
+      "seconds": {
+        "type": "int"
+      }
     }
   },
   "cancelCanvasEditing": "Cancel canvas editing",
@@ -335,7 +393,9 @@
   "technicalDetail": "Technical detail: {detail}",
   "@technicalDetail": {
     "placeholders": {
-      "detail": { "type": "String" }
+      "detail": {
+        "type": "String"
+      }
     }
   },
   "errProviderConnectionLimit": "The Usenet provider's simultaneous connection limit was reached. Close other active sessions or wait a moment and try again. If it persists, lower the connection count in the app to your plan's limit.",
@@ -361,14 +421,18 @@
   "castPlayingOn": "Playing on {device}",
   "@castPlayingOn": {
     "placeholders": {
-      "device": { "type": "String" }
+      "device": {
+        "type": "String"
+      }
     }
   },
   "castDisconnect": "Disconnect",
   "castFailed": "Casting failed: {error}",
   "@castFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "subtitleFont": "Subtitle font",
@@ -379,7 +443,9 @@
   "entryParts": "{count} parts",
   "@entryParts": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "upNextTitle": "Up next",
@@ -393,16 +459,22 @@
   "searchHealthRisky": "Risky",
   "searchHealthMissing": "Incomplete",
   "searchHealthSampled": "{missing} of {sampled} sampled articles missing",
-"@searchHealthSampled": {
+  "@searchHealthSampled": {
     "placeholders": {
-      "missing": { "type": "int" },
-      "sampled": { "type": "int" }
+      "missing": {
+        "type": "int"
+      },
+      "sampled": {
+        "type": "int"
+      }
     }
   },
   "searchHealthPar2Blocks": "{count} PAR2 recovery blocks available",
-"@searchHealthPar2Blocks": {
+  "@searchHealthPar2Blocks": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "searchHealthNoPar2": "No PAR2 repair data in this post",
@@ -415,9 +487,11 @@
   "subtitleSearchFailed": "Subtitle search failed.",
   "subtitleSearchMatch": "Exact file match",
   "subtitleSearchDownloads": "{count} downloads",
-"@subtitleSearchDownloads": {
+  "@subtitleSearchDownloads": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "subtitleSearchMissingSettings": "Add your OpenSubtitles API key in Settings to search subtitles.",
@@ -521,7 +595,9 @@
   "libraryImported": "NZBs imported: {count}",
   "@libraryImported": {
     "placeholders": {
-      "count": { "type": "String" }
+      "count": {
+        "type": "String"
+      }
     }
   },
   "libraryMovies": "Movies",
@@ -530,13 +606,28 @@
   "libraryEpisodes": "{count} episodes",
   "@libraryEpisodes": {
     "placeholders": {
-      "count": { "type": "String" }
+      "count": {
+        "type": "String"
+      }
     }
   },
   "librarySeason": "Season {season}",
   "@librarySeason": {
     "placeholders": {
-      "season": { "type": "String" }
+      "season": {
+        "type": "String"
+      }
     }
-  }
+  },
+  "settingsWebSectionTitle": "Settings from web (phone / PC)",
+  "settingsWebSectionSubtitle": "Start the server only when needed, then open this address in a browser on the same trusted network to edit provider, indexer, subtitle, metadata and HTTP settings. The server stays off until you start it from Settings.",
+  "settingsWebHint": "This address contains its own 130-bit access token. The connection uses unencrypted HTTP: use it only on a trusted local network, and stop the server when finished.",
+  "settingsWebUnavailable": "The web settings server is not running on this device.",
+  "settingsWebRetry": "Start server",
+  "settingsWebStop": "Stop server",
+  "settingsHttpSectionTitle": "HTTP requests",
+  "settingsHttpSectionSubtitle": "Set an optional custom User-Agent for indexers, Easynews, metadata and updates. OpenSubtitles keeps its required identifier; NNTP is unaffected.",
+  "settingsHttpUserAgentLabel": "Custom User-Agent",
+  "settingsHttpUserAgentHint": "Blank = default · visible ASCII only · maximum 200 characters",
+  "settingsHttpSaveLabel": "Save User-Agent"
 }

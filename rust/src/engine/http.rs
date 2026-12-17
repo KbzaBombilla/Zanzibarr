@@ -11,7 +11,7 @@
 //! statik bağlam ve durum kodu taşır.
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
 use thiserror::Error;
@@ -23,7 +23,36 @@ use tokio_rustls::TlsConnector;
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_REDIRECTS: u32 = 5;
-const USER_AGENT: &str = "zanzibarr/1.1 (+https://zanzibarr.app)";
+const DEFAULT_USER_AGENT: &str = "zanzibarr/1.1 (+https://zanzibarr.app)";
+static HTTP_USER_AGENT: OnceLock<RwLock<String>> = OnceLock::new();
+
+fn user_agent_lock() -> &'static RwLock<String> {
+    HTTP_USER_AGENT.get_or_init(|| RwLock::new(DEFAULT_USER_AGENT.to_string()))
+}
+
+pub(crate) fn set_user_agent(value: &str) -> Result<(), String> {
+    let value = value.trim();
+    if value.is_empty() {
+        *user_agent_lock().write().expect("user agent lock") =
+            DEFAULT_USER_AGENT.to_string();
+        return Ok(());
+    }
+    if value.len() > 200 {
+        return Err("User-Agent must be at most 200 characters".to_string());
+    }
+    if !value.bytes().all(|byte| (0x20..=0x7e).contains(&byte)) {
+        return Err("User-Agent must contain only visible ASCII characters".to_string());
+    }
+    *user_agent_lock().write().expect("user agent lock") = value.to_string();
+    Ok(())
+}
+
+fn user_agent() -> String {
+    user_agent_lock()
+        .read()
+        .expect("user agent lock")
+        .clone()
+}
 
 #[derive(Debug, Error)]
 pub enum HttpError {
@@ -297,7 +326,7 @@ where
 {
     // Başlık listesi: varsayılanlar + ezme/ekleme yapan ek başlıklar.
     let mut headers: Vec<(String, String)> = vec![
-        ("User-Agent".into(), USER_AGENT.into()),
+        ("User-Agent".into(), user_agent()),
         ("Accept".into(), "*/*".into()),
         ("Accept-Encoding".into(), "identity".into()),
         ("Connection".into(), "close".into()),
@@ -628,6 +657,9 @@ mod tests {
     /// Content-Length / ek başlıkların taşındığını doğrular.
     #[tokio::test]
     async fn post_ek_basliklarla_govdeyi_tasir() {
+        let _guard = USER_AGENT_TEST_LOCK.lock().await;
+        let _reset = ResetUserAgent;
+        set_user_agent("Global/1.0").unwrap();
         let (mut client, server) = duplex(4096);
         let server_task = tokio::spawn(async move {
             let mut server = server;
@@ -662,7 +694,7 @@ mod tests {
                 ("Content-Type", "application/json"),
                 ("Api-Key", "gizli-anahtar"),
                 // Varsayılan User-Agent ezilmeli.
-                ("User-Agent", "Zanzibarr v2.3"),
+                ("User-Agent", "Zanzibarr v2.4"),
             ],
             br#"{"a":1}"#,
         )
@@ -674,12 +706,69 @@ mod tests {
         assert!(text.starts_with("POST /api/v1/login HTTP/1.1\r\nHost: api.example\r\n"));
         assert!(text.contains("Content-Type: application/json\r\n"));
         assert!(text.contains("Api-Key: gizli-anahtar\r\n"));
-        assert!(text.contains("User-Agent: Zanzibarr v2.3\r\n"));
+        assert!(text.contains("User-Agent: Zanzibarr v2.4\r\n"));
+        assert!(!text.contains("User-Agent: Global/1.0\r\n"));
         assert!(!text.contains("User-Agent: zanzibarr/1.1"));
         assert!(text.contains("Content-Length: 7\r\n"));
         assert!(text.ends_with("\r\n\r\n{\"a\":1}"));
         // Varsayılan başlıklar (Accept-Encoding) korunur.
         assert!(text.contains("Accept-Encoding: identity\r\n"));
+    }
+
+    static USER_AGENT_TEST_LOCK: tokio::sync::Mutex<()> =
+        tokio::sync::Mutex::const_new(());
+
+    struct ResetUserAgent;
+    impl Drop for ResetUserAgent {
+        fn drop(&mut self) {
+            set_user_agent("").unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn ozel_user_agent_uygulanir_ve_sifirlanir() {
+        let _guard = USER_AGENT_TEST_LOCK.lock().await;
+        let _reset = ResetUserAgent;
+        set_user_agent("ExamplePlayer/4.2 (TV)").unwrap();
+
+        let (mut client, server) = duplex(4096);
+        let server_task = tokio::spawn(async move {
+            let mut server = server;
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 1024];
+            loop {
+                let read = server.read(&mut buffer).await.unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+                if request.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            server
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .unwrap();
+            server.shutdown().await.unwrap();
+            request
+        });
+        exchange(&mut client, "idx.example", "/api", 1024)
+            .await
+            .unwrap();
+        let request = String::from_utf8_lossy(&server_task.await.unwrap()).into_owned();
+        assert!(request.contains("User-Agent: ExamplePlayer/4.2 (TV)\r\n"));
+
+        set_user_agent("").unwrap();
+        assert_eq!(user_agent(), DEFAULT_USER_AGENT);
+    }
+
+    #[test]
+    fn gecersiz_user_agent_reddedilir() {
+        assert!(set_user_agent(&"x".repeat(201)).is_err());
+        assert!(set_user_agent("bad\r\nInjected: yes").is_err());
+        assert!(set_user_agent("bad\u{7f}").is_err());
+        assert!(set_user_agent("Zanzibarr-ü").is_err());
     }
 
     #[tokio::test]

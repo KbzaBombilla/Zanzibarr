@@ -7,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../metadata/metadata_service.dart';
 import '../metadata/metadata_widgets.dart';
 import '../player/playback_tabs.dart';
+import '../settings/http_user_agent.dart';
 import '../settings/indexer_settings.dart';
 import '../settings/provider_settings.dart';
 import '../settings/settings_screen.dart';
@@ -293,6 +294,9 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _loadSettings() async {
+    try {
+      await HttpUserAgentStore().load().timeout(const Duration(seconds: 3));
+    } catch (_) {}
     List<IndexerProfile> profiles = const [];
     ProviderSettings provider = const ProviderSettings();
     try {

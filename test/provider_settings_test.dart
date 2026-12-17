@@ -176,6 +176,19 @@ void main() {
     expect(await store.activeProfileId(), profiles.first.id);
   });
 
+  test('son profil silinince legacy hesap yeniden oluşturulmaz', () async {
+    _memoryStorage['provider.host'] = 'legacy.example.com';
+    _memoryStorage['provider.username'] = 'legacy-user';
+    _memoryStorage['provider.password'] = 'TESTPASS123';
+    final store = ProviderSettingsStore();
+    expect((await store.loadProfiles()).single.id, 'default');
+
+    await store.replaceProfiles(const []);
+    expect(await store.loadProfiles(), isEmpty);
+    expect((await store.load()).isComplete, isFalse);
+    expect(_memoryStorage['provider.profiles'], '[]');
+  });
+
   test('Etiket görünüm adı belirler: etiket → host → kullanıcı adı', () {
     const profile = ProviderProfile(
       id: 'a',

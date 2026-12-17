@@ -145,8 +145,9 @@ class ProviderSettingsStore {
   /// Kayıtlı tüm hesaplar. Depo boşsa eski tek-hesap anahtarlarından
   /// (varsa) otomatik göç yapılır.
   Future<List<ProviderProfile>> loadProfiles() async {
-    final profiles = _decode(await _storage.read(key: _kProfiles));
-    if (profiles.isNotEmpty) return profiles;
+    final raw = await _storage.read(key: _kProfiles);
+    final profiles = _decode(raw);
+    if (profiles.isNotEmpty || (raw != null && raw.isNotEmpty)) return profiles;
 
     // İlk çoklu hesap açılışı: eski tek hesabı varsayılan profile taşı.
     final legacy = await _loadLegacy();
@@ -212,6 +213,27 @@ class ProviderSettingsStore {
       value: jsonEncode(updated.map((p) => p.toJson()).toList()),
     );
     await _storage.write(key: _kActiveProfileId, value: profile.id);
+  }
+
+  /// Replaces the complete list in one secure-storage write. This is used by
+  /// the web settings API so saving several accounts cannot repeatedly change
+  /// the active account or interleave individual save/delete operations.
+  Future<void> replaceProfiles(
+    List<ProviderProfile> profiles, {
+    String? activeProfileId,
+  }) async {
+    await _storage.write(
+      key: _kProfiles,
+      value: jsonEncode(profiles.map((p) => p.toJson()).toList()),
+    );
+    if (profiles.isEmpty) {
+      await _storage.delete(key: _kActiveProfileId);
+      return;
+    }
+    final selected = profiles.any((profile) => profile.id == activeProfileId)
+        ? activeProfileId
+        : profiles.first.id;
+    await _storage.write(key: _kActiveProfileId, value: selected);
   }
 
   /// Profili listeden siler. Silinen aktifse aktiflik listenin ilk

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/metadata/metadata_service.dart';
+import 'package:zanzibarr/settings/http_user_agent.dart';
 import 'package:zanzibarr/player/media_preferences.dart';
 import 'package:zanzibarr/settings/provider_settings.dart';
 import 'package:zanzibarr/settings/settings_screen.dart';
@@ -77,11 +78,25 @@ class _FakeMetadataStore extends MetadataSettingsStore {
   }
 }
 
+class _FakeHttpUserAgentStore extends HttpUserAgentStore {
+  String value = '';
+  final writes = <String>[];
+
+  @override
+  Future<String> load() async => value;
+
+  @override
+  Future<void> save(String next) async {
+    value = normalizeHttpUserAgent(next);
+    writes.add(value);
+  }
+}
+
 /// Ayarlar ekranı artık hesap kartıyla uzun: test yüzeyi uzaltılırsa tüm
 /// bölümler tek ekranda kurulur (ListView tembel kurulumu FormField
 /// durumunu düşürür — kaydırınca doğrulama hatası kaybolur).
 void _tallSurface(WidgetTester tester) {
-  tester.view.physicalSize = const Size(1280, 2600);
+  tester.view.physicalSize = const Size(1280, 3600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -311,5 +326,33 @@ void main() {
     expect(metadataStore.writes, isEmpty);
     expect(find.textContaining('Kaydedilemedi:'), findsOneWidget);
     expect(find.text('Ayarlar güvenli depoya kaydedildi.'), findsNothing);
+  });
+
+  testWidgets('özel User-Agent ayar ekranından kaydedilir ve sıfırlanır', (
+    tester,
+  ) async {
+    final store = _FakeHttpUserAgentStore();
+    _tallSurface(tester);
+    await tester.pumpWithL10n(
+      SettingsScreen(store: _FakeStore(), httpUserAgentStore: store),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Özel User-Agent'),
+      '  ExamplePlayer/4.2 (TV)  ',
+    );
+    await tester.tap(find.text('User-Agent\'i kaydet'));
+    await tester.pumpAndSettle();
+    expect(store.writes.single, 'ExamplePlayer/4.2 (TV)');
+    expect(find.text('Ayarlar güvenli depoya kaydedildi.'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Özel User-Agent'),
+      '',
+    );
+    await tester.tap(find.text('User-Agent\'i kaydet'));
+    await tester.pumpAndSettle();
+    expect(store.writes.last, isEmpty);
   });
 }

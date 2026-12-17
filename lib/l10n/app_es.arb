@@ -18,7 +18,9 @@
   "frameInterpolationLabel": "Frame interpolation",
   "@browserOpenFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "play": "Reproducir",
@@ -81,14 +83,18 @@
   "updateFailed": "Error al actualizar: {error}",
   "@updateFailed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "historyRemoveTooltip": "Quitar del historial",
   "historyRemaining": "Quedan {time}",
   "@historyRemaining": {
     "placeholders": {
-      "time": { "type": "String" }
+      "time": {
+        "type": "String"
+      }
     }
   },
   "subtitleColor": "Color de los subtítulos",
@@ -204,7 +210,9 @@
   "entryParts": "{count} parts",
   "@entryParts": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "upNextTitle": "Up next",
@@ -218,16 +226,22 @@
   "searchHealthRisky": "Risky",
   "searchHealthMissing": "Incomplete",
   "searchHealthSampled": "{missing} of {sampled} sampled articles missing",
-"@searchHealthSampled": {
+  "@searchHealthSampled": {
     "placeholders": {
-      "missing": { "type": "int" },
-      "sampled": { "type": "int" }
+      "missing": {
+        "type": "int"
+      },
+      "sampled": {
+        "type": "int"
+      }
     }
   },
   "searchHealthPar2Blocks": "{count} PAR2 recovery blocks available",
-"@searchHealthPar2Blocks": {
+  "@searchHealthPar2Blocks": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "searchHealthNoPar2": "No PAR2 repair data in this post",
@@ -240,9 +254,11 @@
   "subtitleSearchFailed": "Subtitle search failed.",
   "subtitleSearchMatch": "Exact file match",
   "subtitleSearchDownloads": "{count} downloads",
-"@subtitleSearchDownloads": {
+  "@subtitleSearchDownloads": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "subtitleSearchMissingSettings": "Add your OpenSubtitles API key in Settings to search subtitles.",
@@ -289,5 +305,16 @@
   "librarySeries": "Series",
   "libraryTabEmpty": "Aquí no hay nada todavía",
   "libraryEpisodes": "{count} capítulos",
-  "librarySeason": "Temporada {season}"
+  "librarySeason": "Temporada {season}",
+  "settingsWebSectionTitle": "Ajustes desde la web (móvil / PC)",
+  "settingsWebSectionSubtitle": "Inicia el servidor solo cuando lo necesites y abre la dirección desde un navegador de la misma red de confianza para editar proveedores, indexadores, subtítulos, metadatos y ajustes HTTP. El servidor permanece apagado hasta que lo inicies.",
+  "settingsWebHint": "La dirección contiene un token de acceso de 130 bits. La conexión utiliza HTTP sin cifrar: úsala solo en una red local de confianza y detén el servidor al terminar.",
+  "settingsWebUnavailable": "El servidor web de ajustes no está activo.",
+  "settingsWebRetry": "Iniciar servidor",
+  "settingsWebStop": "Detener servidor",
+  "settingsHttpSectionTitle": "Solicitudes HTTP",
+  "settingsHttpSectionSubtitle": "Define un User-Agent opcional para indexadores, Easynews, metadatos y actualizaciones. OpenSubtitles conserva su identificador obligatorio; NNTP no cambia.",
+  "settingsHttpUserAgentLabel": "User-Agent personalizado",
+  "settingsHttpUserAgentHint": "Vacío = predeterminado · ASCII visible · máximo 200 caracteres",
+  "settingsHttpSaveLabel": "Guardar User-Agent"
 }

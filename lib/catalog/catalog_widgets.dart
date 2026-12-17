@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../settings/http_user_agent.dart';
+
 /// Ağdan gelen katalog görseli (afiş, fon, profil fotoğrafı).
 ///
 /// Yol yoksa ya da indirme başarısız olursa yer tutucu simge gösterilir;
@@ -35,6 +37,7 @@ class CatalogPoster extends StatelessWidget {
     if (url == null) return fallback;
     return Image.network(
       url,
+      headers: httpUserAgentHeaders,
       fit: fit,
       errorBuilder: (_, _, _) => fallback,
       loadingBuilder: (context, child, progress) =>

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../settings/http_user_agent.dart';
+
 import '../l10n/app_localizations.dart';
 import 'metadata_service.dart';
 
@@ -23,8 +25,7 @@ List<Widget> metadataChips(BuildContext context, MediaMetadata metadata) {
         label: '${rating.toStringAsFixed(1)} $ratingLabel',
         color: const Color(0xFFE0A800),
       ),
-    for (final genre in metadata.genres.take(2))
-      _chip(context, label: genre),
+    for (final genre in metadata.genres.take(2)) _chip(context, label: genre),
     if (runtime != null)
       _chip(
         context,
@@ -92,6 +93,7 @@ class MetadataPoster extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       child: Image.network(
         url,
+        headers: httpUserAgentHeaders,
         width: width,
         height: height,
         fit: BoxFit.cover,
@@ -160,6 +162,7 @@ class _MetadataSheet extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                     child: Image.network(
                       poster,
+                      headers: httpUserAgentHeaders,
                       width: 92,
                       height: 138,
                       fit: BoxFit.cover,

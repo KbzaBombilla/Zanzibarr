@@ -116,15 +116,53 @@ Future<void> showConfigureMareaTv(BuildContext context) async {
     final count = await client.finishDeviceSetup(tv, session, code, data);
     if (context.mounted) messenger.showSnackBar(SnackBar(content: Text(_t(context,
       'Marea TV configurada: $count archivos Cloud.', 'Marea TV configured: $count Cloud files.'))));
-  } catch (_) {
-    if (context.mounted) messenger.showSnackBar(SnackBar(content: Text(_t(context,
-      'No se pudo configurar la TV. Comprueba el código, la red y que ambas apps estén actualizadas.',
-      'Could not set up TV. Check the code, network and that both apps are updated.'))));
+  } catch (error) {
+    if (context.mounted) messenger.showSnackBar(SnackBar(content: Text(
+      _setupError(context, error))));
   } finally {
     if (challenge != null) {
       try { await client.cancelDeviceSetup(tv, challenge); } catch (_) {}
     }
   }
+}
+
+String _setupError(BuildContext context, Object error) {
+  if (error is RemoteException) {
+    if (error.status == 426 || error.status == 404 || error.message == 'invalid setup challenge') {
+      return _t(context, 'Actualiza Marea en el iPhone y la TV a la misma versión.',
+        'Update Marea on your phone and TV to the same version.');
+    }
+    if (error.message == 'invalid setup code') {
+      return _t(context, 'Código incorrecto. Inicia de nuevo para obtener otro código.',
+        'Incorrect code. Start again for a new code.');
+    }
+    if (error.message == 'setup approval required') {
+      return _t(context, 'Debes pulsar Autorizar en la TV antes de enviar. Inicia de nuevo.',
+        'Press Approve on the TV before sending. Start again.');
+    }
+    if (error.status == 401) {
+      return _t(context, 'Emparejamiento no válido. Olvida la TV y vuelve a emparejarla.',
+        'Invalid pairing. Forget the TV and pair again.');
+    }
+    if (error.status == 403 || error.status == 410) {
+      return _t(context, 'Código caducado o sesión no válida. Inicia de nuevo.',
+        'Expired code or invalid session. Start again.');
+    }
+    if (error.status == 409) {
+      return _t(context, 'Hay una configuración pendiente. Cancélala en la TV y vuelve a intentarlo.',
+        'A setup is pending. Cancel it on the TV and try again.');
+    }
+    if (error.status == 422) {
+      return _t(context, 'La TV no pudo validar Cloud o guardar los ajustes. Comprueba la conexión e inténtalo de nuevo.',
+        'The TV could not validate Cloud or save settings. Check the connection and try again.');
+    }
+  }
+  if (error is TimeoutException || error is SocketException) {
+    return _t(context, 'La TV no responde. Comprueba que Marea está abierta y en la misma red.',
+      'The TV is not responding. Open Marea and check the local network.');
+  }
+  return _t(context, 'No se pudo configurar la TV. Comprueba la red y las versiones de ambas apps.',
+    'Could not set up the TV. Check the network and both app versions.');
 }
 
 class _DeviceSetupCodeDialog extends StatefulWidget {
@@ -139,16 +177,18 @@ class _DeviceSetupCodeDialogState extends State<_DeviceSetupCodeDialog> {
   @override
   Widget build(BuildContext context) {
     final code = DeviceSetupChallenge.normalizeCode(controller.text);
-    final valid = RegExp(r'^[a-f0-9]{24}$').hasMatch(code);
+    final valid = RegExp(r'^\d{6}$').hasMatch(code);
     return AlertDialog(
       title: Text(_t(context, 'Código seguro de la TV', 'Secure TV code')),
       content: TextField(
         controller: controller, autofocus: true, autocorrect: false,
-        enableSuggestions: false, obscureText: true,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9\s-]'))],
+        enableSuggestions: false, textAlign: TextAlign.center,
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
-          labelText: _t(context, '24 caracteres de la pantalla', '24 characters from the screen'),
-          helperText: _t(context, 'Se permiten espacios.', 'Spaces are allowed.'),
+          labelText: _t(context, '6 dígitos de la pantalla', '6 digits from the screen'),
+          helperText: _t(context, 'Pulsa Autorizar en la TV antes de enviar.', 'Press Approve on the TV before sending.'),
         ),
       ),
       actions: [

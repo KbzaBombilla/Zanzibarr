@@ -281,24 +281,57 @@ class MareaRemoteClient {
   }
 
   Future<DeviceSetupChallenge> startDeviceSetup(PairedTv tv) async {
-    final response = await _ok(_send(tv.host, tv.port, 'POST', '/setup/start', auth: tv));
+    final exchange = await DeviceSetupExchange.create();
+    final response = await _ok(_send(tv.host, tv.port, 'POST', '/setup/start', auth: tv,
+      body: {'version': deviceSetupVersion,
+        'commitment': DeviceSetupExchange.commitment(exchange.publicKey)}));
     final id = response['id'];
+    if (response['version'] != deviceSetupVersion) {
+      // An older TV can already have opened its long-code dialog.
+      if (id is String && RegExp(r'^[a-f0-9]{32}$').hasMatch(id)) {
+        try {
+          await _ok(_send(tv.host, tv.port, 'POST', '/setup/cancel',
+            auth: tv, body: {'id': id}));
+        } catch (_) {}
+      }
+      throw const RemoteException(426, 'setup version mismatch');
+    }
+    final publicKey = response['publicKey'];
     if (id is! String || !RegExp(r'^[a-f0-9]{32}$').hasMatch(id) ||
-        response['tvId'] != tv.id) {
+        response['tvId'] != tv.id || publicKey is! String ||
+        !DeviceSetupExchange.validPublicKey(publicKey)) {
       throw const RemoteException(502, 'invalid setup challenge');
     }
-    return DeviceSetupChallenge(id, await store.clientId(), tv.id);
+    try {
+      final challenge = await exchange.establish(id: id,
+        clientId: await store.clientId(), tvId: tv.id,
+        peerKey: publicKey, isPhone: true);
+      await _ok(_send(tv.host, tv.port, 'POST', '/setup/reveal', auth: tv,
+        body: {'id': id, 'publicKey': exchange.publicKey}));
+      return challenge;
+    } catch (_) {
+      try {
+        await _ok(_send(tv.host, tv.port, 'POST', '/setup/cancel',
+          auth: tv, body: {'id': id}));
+      } catch (_) {}
+      rethrow;
+    }
   }
 
   Future<int> finishDeviceSetup(PairedTv tv, DeviceSetupChallenge challenge,
       String code, Map<String, Object?> settings) async {
-    final encrypted = await challenge.seal(code, settings);
+    // No credentials are sent until the user verifies the TV's physical code.
+    if (!challenge.matchesCode(code)) {
+      try { await cancelDeviceSetup(tv, challenge); } catch (_) {}
+      throw const RemoteException(403, 'invalid setup code');
+    }
+    final encrypted = await challenge.seal(settings);
     final response = await _ok(_send(tv.host, tv.port, 'POST', '/setup/finish',
       auth: tv, body: encrypted, timeout: const Duration(minutes: 2)));
     final count = response['count'];
     final proof = response['receipt'];
     if (count is! int || count < 0 || proof is! String ||
-        !safeEquals(proof, challenge.receipt(code, count))) {
+        !safeEquals(proof, challenge.receipt(count))) {
       throw const RemoteException(502, 'invalid setup receipt');
     }
     return count;

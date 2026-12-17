@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## [Marea 2.4.0+23] — 2026-12-17
+- Configuración de Marea TV con código de seis dígitos y autorización en la tele, cifrado con claves efímeras independientes del PIN.
+- Mensajes de error específicos para versiones incompatibles, código, autorización y validación Cloud.
+- Incluye la corrección de la prueba de tráileres y las mejoras visuales de TV de la rama más reciente. Pendiente de CI y prueba física.
+
 ## [Sin publicar] — rama `audit/optimizacion-y-rediseno` (2026-12-14)
 
 ### Enviar a Marea TV

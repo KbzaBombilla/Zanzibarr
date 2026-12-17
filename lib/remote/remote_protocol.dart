@@ -10,9 +10,9 @@
 //   trusted network (documented trade-off; no extra dependencies).
 // - Every later request carries an HMAC-SHA256 of method, path, timestamp and
 //   body hash. The TV rejects stale timestamps (±120 s) and replays.
-// - The separate device-setup flow uses a 96-bit one-use physical code and
-//   AES-GCM, not the low-entropy remote-control pairing key. Other endpoints
-//   never carry provider credentials.
+// - Device setup v2 uses committed ephemeral X25519 keys, a six-digit
+//   physical verification code, explicit TV approval and AES-GCM. The code
+//   and legacy pairing key are not encryption keys for credentials.
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';

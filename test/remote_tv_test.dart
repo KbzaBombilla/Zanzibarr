@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/library/local_library.dart';
 import 'package:zanzibarr/remote/remote_client.dart';
+import 'package:zanzibarr/remote/device_setup_crypto.dart';
 import 'package:zanzibarr/remote/remote_playback_hub.dart';
 import 'package:zanzibarr/remote/remote_protocol.dart';
 import 'package:zanzibarr/remote/remote_receiver.dart';
@@ -82,6 +83,7 @@ void main() {
   late MareaRemoteClient client;
   late MareaTv tv;
   String? setupCode;
+  void Function()? approveSetup;
   late List<Map<String, Object?>> applied;
 
   setUp(() async {
@@ -90,6 +92,7 @@ void main() {
     keys = _MemoryKeys();
     hub = RemotePlaybackHub();
     setupCode = null;
+    approveSetup = null;
     applied = [];
     receiver = MareaRemoteReceiver(
       host: host,
@@ -99,8 +102,11 @@ void main() {
       hub: hub,
       port: 0,
       address: InternetAddress.loopbackIPv4,
-      showSetupCode: (code, cancel) => setupCode = code,
-      hideSetupCode: () => setupCode = null,
+      showSetupCode: (code, approve, cancel) {
+        setupCode = code;
+        approveSetup = approve;
+      },
+      hideSetupCode: () { setupCode = null; approveSetup = null; },
       applySetup: (data) async { applied.add(data); return 42; },
     );
     await receiver.start();
@@ -122,9 +128,9 @@ void main() {
   test('device setup needs a one-use physical code; cannot replay', () async {
     final paired = await pair();
     final first = await client.startDeviceSetup(paired);
-    expect(setupCode, hasLength(24));
-    final wrong = setupCode == '000000000000000000000000'
-        ? '111111111111111111111111' : '000000000000000000000000';
+    expect(setupCode, hasLength(6));
+    final wrong = setupCode == '000000'
+        ? '111111' : '000000';
     final data = <String, Object?>{'version': 1, 'password': 'TESTPASS123'};
     await expectLater(client.finishDeviceSetup(paired, first, wrong, data),
         throwsA(isA<RemoteException>()));
@@ -132,7 +138,13 @@ void main() {
     expect(setupCode, isNull);
     final second = await client.startDeviceSetup(paired);
     final correct = setupCode!;
-    expect(await client.finishDeviceSetup(paired, second, correct, data), 42);
+    // Even the correct code cannot change settings without approval on the TV.
+    await expectLater(client.finishDeviceSetup(paired, second, correct, data),
+      throwsA(isA<RemoteException>().having((e) => e.status, 'status', 409)));
+    expect(applied, isEmpty);
+    approveSetup!();
+    final grouped = '${correct.substring(0, 3)} ${correct.substring(3)}';
+    expect(await client.finishDeviceSetup(paired, second, grouped, data), 42);
     expect(applied, [data]);
     expect(setupCode, isNull);
     await expectLater(client.finishDeviceSetup(paired, second, correct, data),
@@ -144,6 +156,47 @@ void main() {
     expect(setupCode, isNull);
     await expectLater(client.finishDeviceSetup(paired, third, cancelled, data),
         throwsA(isA<RemoteException>()));
+  });
+
+  test('setup rejects legacy clients and changed committed keys', () async {
+    final paired = await pair();
+    Future<(int, Map<String, dynamic>)> post(String route, Map<String, Object?> data) async {
+      final http = HttpClient();
+      try {
+        final bytes = utf8.encode(jsonEncode(data));
+        final path = '$kRemotePrefix$route';
+        final timestamp = DateTime.now().millisecondsSinceEpoch;
+        final request = await http.post('127.0.0.1', tv.port, path);
+        request.headers.contentType = ContentType.json;
+        request.headers.set(RemoteHeaders.client, 'abcdefabcdefabcd');
+        request.headers.set(RemoteHeaders.timestamp, '$timestamp');
+        request.headers.set(RemoteHeaders.signature, signRequest(
+          key: paired.key, method: 'POST', path: path,
+          timestampMs: timestamp, body: bytes));
+        request.add(bytes);
+        final response = await request.close();
+        final result = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
+        return (response.statusCode, result);
+      } finally {
+        http.close(force: true);
+      }
+    }
+
+    expect((await post('/setup/start', {})).$1, 426);
+    expect(setupCode, isNull);
+    final first = await DeviceSetupExchange.create();
+    final second = await DeviceSetupExchange.create();
+    final (status, response) = await post('/setup/start', {
+      'version': deviceSetupVersion,
+      'commitment': DeviceSetupExchange.commitment(first.publicKey),
+    });
+    expect(status, 200);
+    expect(setupCode, isNull);
+    expect((await post('/setup/reveal', {
+      'id': response['id'], 'publicKey': second.publicKey,
+    })).$1, 403);
+    expect(setupCode, isNull);
+    expect(applied, isEmpty);
   });
 
   test('hello identifies the TV', () async {

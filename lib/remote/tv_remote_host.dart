@@ -74,33 +74,42 @@ class TvRemoteHost implements RemoteReceiverHost {
     if (route != null && route.isActive) route.navigator?.removeRoute(route);
   }
 
-  void showDeviceSetupCode(String code, void Function() cancel) {
+  void showDeviceSetupCode(String code, void Function() approve, void Function() cancel) {
     final navigator = navigatorKey.currentState;
     if (navigator == null) throw StateError('TV not ready');
     hideDeviceSetupCode();
+    var approved = false;
     final route = DialogRoute<void>(
       context: navigator.context,
       barrierDismissible: false,
-      builder: (context) {
+      builder: (context) => StatefulBuilder(builder: (context, setState) {
         final es = _es(context);
         return AlertDialog(
           icon: const MareaMark(size: 48),
           title: Text(es ? 'Configurar Marea TV' : 'Set up Marea TV'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(es ? 'Introduce este código de un solo uso en tu móvil. Solo si tú has iniciado la configuración.'
-                : 'Enter this one-time code on your phone. Only if you started setup.'),
+            Text(es ? 'Introduce este código en tu móvil. Autoriza solo si tú has iniciado la configuración.'
+                : 'Enter this code on your phone. Approve only if you started setup.'),
             const SizedBox(height: 20),
-            Text([for (var i = 0; i < code.length; i += 4) code.substring(i, i + 4)].join(' '),
+            Text('${code.substring(0, 3)} ${code.substring(3)}',
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              style: Theme.of(context).textTheme.displayMedium?.copyWith(
                 color: MareaColors.coral, fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
-            Text(es ? 'Caduca en 3 minutos.' : 'Expires in 3 minutes.'),
+            Text(approved
+              ? (es ? 'Autorizado. Pulsa Enviar en el móvil.' : 'Approved. Tap Send on the phone.')
+              : (es ? 'Caduca en 3 minutos.' : 'Expires in 3 minutes.')),
           ]),
-          actions: [TextButton(autofocus: true, onPressed: () => Navigator.pop(context),
-            child: Text(es ? 'Cancelar' : 'Cancel'))],
+          actions: [
+            TextButton(autofocus: true, onPressed: () => Navigator.pop(context),
+              child: Text(es ? 'Cancelar' : 'Cancel')),
+            FilledButton(onPressed: approved ? null : () {
+              approve();
+              setState(() => approved = true);
+            }, child: Text(es ? 'Autorizar' : 'Approve')),
+          ],
         );
-      },
+      }),
     );
     _setupRoute = route;
     unawaited(navigator.push(route).whenComplete(() {

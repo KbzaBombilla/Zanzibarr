@@ -1,0 +1,9 @@
+# Marea device setup (Build 22)
+
+Update iPhone and LG webOS apps to the same build. Open the TV app on the trusted home network. On iPhone, go to Settings → Library management → Set up Marea TV. Select the television, pair if necessary, confirm the transfer, and enter the separate 24-character one-time code displayed by the TV. The code expires after three minutes and is consumed on the first attempt. No passwords are entered on the TV.
+
+The encrypted transfer contains only the active provider profile, private Cloud Worker URL/read token, TMDB/OMDb preferences, interface language and compatible playback defaults (seek step and subtitle font). TV-specific picture/decoder defaults are preserved. Other provider profiles on TV are retained. The TV checks its Cloud connection before saving configuration and keeps the existing settings on validation failure; storage errors attempt rollback. Catalog and file access remain read-only. No admin R2 keys are required. The TV opens its own Cloud library and fetches the latest index when opened; no computer or phone is needed once configured. Use only your own or authorized content. This does not synchronize favorites, history or per-title preferences.
+
+The existing six-digit remote pairing is not used as a password encryption key. A separate 96-bit random physically displayed code derives distinct AES-256-GCM and receipt keys, bound to the session, phone and TV IDs. Authenticated requests and one-use session handling supplement encryption. Do not share the code, use untrusted networks, or log request bodies. The setup route never returns credentials. Existing remote pairing can be forgotten independently; forgetting the phone does not erase the TV's own stored provider/cloud settings.
+
+Verification: unit crypto tests, loopback success/wrong-code/replay/cancel tests, iOS CI and webOS package build. Real-device webOS TLS, secure storage, remote focus and playback still need confirmation.

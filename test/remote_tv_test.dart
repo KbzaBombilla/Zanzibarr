@@ -81,12 +81,16 @@ void main() {
   late MareaRemoteReceiver receiver;
   late MareaRemoteClient client;
   late MareaTv tv;
+  String? setupCode;
+  late List<Map<String, Object?>> applied;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('marea_remote_test_');
     host = _Host();
     keys = _MemoryKeys();
     hub = RemotePlaybackHub();
+    setupCode = null;
+    applied = [];
     receiver = MareaRemoteReceiver(
       host: host,
       deviceName: 'Marea TV (LG)',
@@ -95,6 +99,9 @@ void main() {
       hub: hub,
       port: 0,
       address: InternetAddress.loopbackIPv4,
+      showSetupCode: (code, cancel) => setupCode = code,
+      hideSetupCode: () => setupCode = null,
+      applySetup: (data) async { applied.add(data); return 42; },
     );
     await receiver.start();
     client = MareaRemoteClient(store: _MemoryTvs());
@@ -111,6 +118,33 @@ void main() {
     final pairing = await client.startPairing(found!, phoneName: 'iPhone de prueba');
     return client.finishPairing(pairing, host.code!);
   }
+
+  test('device setup needs a one-use physical code; cannot replay', () async {
+    final paired = await pair();
+    final first = await client.startDeviceSetup(paired);
+    expect(setupCode, hasLength(24));
+    final wrong = setupCode == '000000000000000000000000'
+        ? '111111111111111111111111' : '000000000000000000000000';
+    final data = <String, Object?>{'version': 1, 'password': 'TESTPASS123'};
+    await expectLater(client.finishDeviceSetup(paired, first, wrong, data),
+        throwsA(isA<RemoteException>()));
+    expect(applied, isEmpty);
+    expect(setupCode, isNull);
+    final second = await client.startDeviceSetup(paired);
+    final correct = setupCode!;
+    expect(await client.finishDeviceSetup(paired, second, correct, data), 42);
+    expect(applied, [data]);
+    expect(setupCode, isNull);
+    await expectLater(client.finishDeviceSetup(paired, second, correct, data),
+        throwsA(isA<RemoteException>()));
+    expect(applied, hasLength(1));
+    final third = await client.startDeviceSetup(paired);
+    final cancelled = setupCode!;
+    await client.cancelDeviceSetup(paired, third);
+    expect(setupCode, isNull);
+    await expectLater(client.finishDeviceSetup(paired, third, cancelled, data),
+        throwsA(isA<RemoteException>()));
+  });
 
   test('hello identifies the TV', () async {
     final found = await client.hello('127.0.0.1', port: tv.port);

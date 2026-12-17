@@ -283,37 +283,7 @@ class MareaRemoteClient {
   Future<DeviceSetupChallenge> startDeviceSetup(PairedTv tv) async {
     final response = await _ok(_send(tv.host, tv.port, 'POST', '/setup/start', auth: tv));
     final id = response['id'];
-    if (id is! String || !RegExp(r'^[a-f0-9]{32} => _ok(_send(
-        tv.host, tv.port, 'POST', '/play',
-        body: request.toJson(), auth: tv, timeout: const Duration(seconds: 30),
-      ));
-
-  /// Copies a batch of library titles; the TV skips the ones it already has.
-  Future<RemoteLibraryReply> importLibrary(PairedTv tv, List<RemoteLibraryFile> files) async =>
-      RemoteLibraryReply.fromJson(await _ok(_send(
-        tv.host, tv.port, 'POST', '/library/import',
-        body: {'files': [for (final file in files) file.toJson()]},
-        auth: tv, timeout: const Duration(minutes: 2),
-      )));
-
-  Future<void> control(PairedTv tv, RemoteAction action, {Duration? position}) => _ok(_send(
-        tv.host, tv.port, 'POST', '/control',
-        body: {'action': action.name, if (position != null) 'positionMs': position.inMilliseconds},
-        auth: tv,
-      ));
-
-  Future<RemoteStatus> status(PairedTv tv) async =>
-      RemoteStatus.fromJson(await _ok(_send(tv.host, tv.port, 'GET', '/status', auth: tv, timeout: const Duration(seconds: 4))));
-
-  Future<void> unpair(PairedTv tv) async {
-    try {
-      await _ok(_send(tv.host, tv.port, 'POST', '/unpair', auth: tv));
-    } finally {
-      await store.remove(tv.id);
-    }
-  }
-}
-).hasMatch(id) ||
+    if (id is! String || !RegExp(r'^[a-f0-9]{32}$').hasMatch(id) ||
         response['tvId'] != tv.id) {
       throw const RemoteException(502, 'invalid setup challenge');
     }

@@ -8,6 +8,7 @@ import '../theme/marea_theme.dart';
 import 'local_library.dart';
 import 'cloud_library.dart';
 import 'version_info.dart';
+import 'resolution_observations.dart';
 
 String _t(BuildContext context, String es, String en) =>
     Localizations.localeOf(context).languageCode == 'es' ? es : en;
@@ -65,7 +66,7 @@ String formatVersionSize(int bytes) {
 /// One line summary for a details screen: "1080p · Dual · 5.1 · 8,2 GB".
 String versionSummary(BuildContext context, VersionInfo info) {
   return [
-    info.resolution ?? _t(context, 'Calidad desconocida', 'Unknown quality'),
+    info.qualityLabel ?? _t(context, 'Calidad desconocida', 'Unknown quality'),
     if (info.dolbyVision) 'Dolby Vision' else if (info.hdr != null) info.hdr!,
     if (info.audio != VersionAudio.unknown)
       switch (info.audio) {
@@ -78,6 +79,32 @@ String versionSummary(BuildContext context, VersionInfo info) {
     if (info.atmos) 'Atmos' else if (info.channels != null) info.channels!,
     if (info.sizeBytes != null) formatVersionSize(info.sizeBytes!),
   ].join(' · ');
+}
+
+VersionInfo versionInfoFor(LocalLibraryItem item) => VersionInfo.parse(
+  item.releaseName,
+  observedRank: ResolutionObservations.shared.rankFor(item.nzbPath),
+);
+
+/// Keep one representative for each known resolution/dynamic range.
+/// Unknown resolutions remain available, never relabelled as 4K.
+List<List<LocalLibraryItem>> groupedQualityVersions(List<LocalLibraryItem> items) {
+  final groups = <String, List<LocalLibraryItem>>{};
+  for (final item in items) {
+    final info = versionInfoFor(item);
+    groups.putIfAbsent(info.qualityCategory, () => []).add(item);
+  }
+  for (final copies in groups.values) {
+    copies.sort((a, b) {
+      final x = versionInfoFor(a), y = versionInfoFor(b);
+      final score = y.groupScore.compareTo(x.groupScore);
+      if (score != 0) return score;
+      final size = (y.sizeBytes ?? 0).compareTo(x.sizeBytes ?? 0);
+      if (size != 0) return size;
+      return a.nzbPath.compareTo(b.nzbPath);
+    });
+  }
+  return groups.values.toList();
 }
 
 /// Opens the selector. Returns the chosen version, or null when dismissed.
@@ -128,16 +155,10 @@ class VersionPickerSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Identical release names are the same version: one card, the rest as
-    // "N copias más" (never merged for deletion).
-    final groups = <String, List<LocalLibraryItem>>{};
-    for (final item in versions) {
-      groups.putIfAbsent(item.releaseName, () => []).add(item);
-    }
-    final heads = [for (final g in groups.values) g.first];
-    final infos = [
-      for (final item in heads) VersionInfo.parse(item.releaseName),
-    ];
+    final groups = groupedQualityVersions(versions);
+    final heads = [for (final g in groups) g.first];
+    final infos = [for (final item in heads) versionInfoFor(item)];
+    final alternatives = [for (final g in groups) ...g.skip(1)];
     final badges = versionBadges(infos, maxRank: maxRank ?? deviceMaxRank());
     // Recommended first, then by quality.
     final order = List.generate(heads.length, (i) => i)
@@ -158,7 +179,7 @@ class VersionPickerSheet extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
               child: Text(
-                title ?? _t(context, 'Elegir versión', 'Choose version'),
+                title ?? _t(context, 'Elegir calidad', 'Choose quality'),
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w700,
@@ -171,8 +192,8 @@ class VersionPickerSheet extends StatelessWidget {
               child: Text(
                 _t(
                   context,
-                  '${versions.length} ${versions.length == 1 ? 'versión' : 'versiones'} · datos leídos del nombre',
-                  '${versions.length} ${versions.length == 1 ? 'version' : 'versions'} · read from the release name',
+                  '${heads.length} categorías · nombre o resolución detectada',
+                  '${heads.length} categories · name or detected resolution',
                 ),
                 style: const TextStyle(fontSize: 12, color: Color(0xFF8C97A3)),
               ),
@@ -182,9 +203,7 @@ class VersionPickerSheet extends StatelessWidget {
                 item: heads[i],
                 info: infos[i],
                 badges: badges[i],
-                selected: groups[heads[i].releaseName]!.any(
-                  (c) => c.nzbPath == selected?.nzbPath,
-                ),
+                selected: heads[i].nzbPath == selected?.nzbPath,
                 onTap: () => Navigator.pop(context, heads[i]),
                 onRemove: onRemove == null || !heads[i].imported
                     ? null
@@ -194,68 +213,32 @@ class VersionPickerSheet extends StatelessWidget {
                       },
                 onInfo: onInfo == null ? null : () => onInfo!(heads[i]),
               ),
-              if (groups[heads[i].releaseName]!.length > 1)
-                Theme(
-                  data: Theme.of(
-                    context,
-                  ).copyWith(dividerColor: Colors.transparent),
-                  child: ExpansionTile(
-                    tilePadding: const EdgeInsets.symmetric(horizontal: 8),
-                    title: Text(
-                      _t(
-                        context,
-                        '${groups[heads[i].releaseName]!.length - 1} copias más de esta versión',
-                        '${groups[heads[i].releaseName]!.length - 1} more copies of this version',
-                      ),
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                    subtitle: Text(
-                      _t(context, 'Útiles si una falla', 'Useful if one fails'),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF8C97A3),
-                      ),
-                    ),
-                    children: [
-                      for (final copy in groups[heads[i].releaseName]!.skip(1))
-                        ListTile(
-                          dense: true,
-                          leading: Icon(
-                            copy.nzbPath == selected?.nzbPath
-                                ? Icons.check_circle_rounded
-                                : Icons.copy_rounded,
-                            color: copy.nzbPath == selected?.nzbPath
-                                ? MareaColors.lagoon
-                                : null,
-                          ),
-                          title: Text(
-                            _t(
-                              context,
-                              'Copia alternativa',
-                              'Alternative copy',
-                            ),
-                          ),
-                          onTap: () => Navigator.pop(context, copy),
-                          trailing: onRemove == null || !copy.imported
-                              ? null
-                              : IconButton(
-                                  tooltip: _t(
-                                    context,
-                                    'Eliminar esta copia',
-                                    'Delete this copy',
-                                  ),
-                                  icon: const Icon(Icons.delete_outline),
-                                  onPressed: () {
-                                    Navigator.pop(context);
-                                    onRemove!(copy);
-                                  },
-                                ),
-                        ),
-                    ],
-                  ),
-                ),
               const SizedBox(height: 10),
             ],
+            if (alternatives.isNotEmpty)
+              ExpansionTile(
+                initiallyExpanded: alternatives.any((c) => c.nzbPath == selected?.nzbPath),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+                title: Text(_t(context, 'Otras versiones (${alternatives.length})',
+                    'Other versions (${alternatives.length})'),
+                    style: const TextStyle(fontSize: 13)),
+                children: [
+                  for (final copy in alternatives)
+                    ListTile(
+                      dense: true,
+                      leading: Icon(copy.nzbPath == selected?.nzbPath
+                          ? Icons.check_circle_rounded : Icons.play_circle_outline),
+                      title: Text(versionInfoFor(copy).qualityLabel ??
+                          _t(context, 'Resolución no indicada', 'Resolution not stated')),
+                      subtitle: Text(versionSummary(context, versionInfoFor(copy))),
+                      onTap: () => Navigator.pop(context, copy),
+                      trailing: onRemove == null || !copy.imported ? null :
+                        IconButton(icon: const Icon(Icons.delete_outline),
+                          onPressed: () { Navigator.pop(context); onRemove!(copy); }),
+                      onLongPress: onInfo == null ? null : () => onInfo!(copy),
+                    ),
+                ],
+              ),
           ],
         ),
       ),
@@ -307,7 +290,7 @@ class VersionCard extends StatelessWidget {
       button: true,
       selected: selected,
       label: [
-        info.resolution ??
+        info.qualityLabel ??
             _t(context, 'Calidad desconocida', 'Unknown quality'),
         for (final b in badges) versionBadgeLabel(context, b),
         ...chips,
@@ -343,7 +326,7 @@ class VersionCard extends StatelessWidget {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
-                            info.resolution ??
+                            info.qualityLabel ??
                                 _t(context, 'Resolución no indicada', 'Resolution not stated'),
                             style: const TextStyle(
                               fontSize: 22,

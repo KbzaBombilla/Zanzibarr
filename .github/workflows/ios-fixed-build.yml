@@ -12,6 +12,7 @@ on:
     branches:
       - feature/marea-r2-library
       - integrate/marea-2.4-r2-reproductor
+      - visual/marea-caratulas
 
 jobs:
   build:

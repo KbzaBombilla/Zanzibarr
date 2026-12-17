@@ -84,7 +84,7 @@ class VersionInfo {
     caseSensitive: false,
   );
 
-  static VersionInfo parse(String releaseName) {
+  static VersionInfo parse(String releaseName, {int? observedRank}) {
     final raw = releaseName;
     // Separators to spaces so "\b" works on "Faro.Norte.1080p.x265".
     final n =
@@ -108,7 +108,10 @@ class VersionInfo {
             heights + r')\b').hasMatch(lowerName);
     final int rank;
     final String? resolution;
-    if (has(r'\b(?:2160\s*[pi]|4\s*k|u\s*hd|ultra\s*hd)\b') ||
+    if (observedRank != null && observedRank >= 1 && observedRank <= 4) {
+      rank = observedRank;
+      resolution = const ['','SD','720p','1080p','4K'][rank];
+    } else if (has(r'\b(?:2160\s*[pi]|4\s*k|u\s*hd|ultra\s*hd)\b') ||
         dimensions('3840|4096', '2160|1600|1608|1644|1716|1720|1800|2024') ||
         explicitNumber('2160') || joinedResolution('2160p|4k|uhd')) {
       (rank, resolution) = (4, '4K');
@@ -245,6 +248,25 @@ class VersionInfo {
       sizeBytes: sizeBytes,
     );
   }
+
+  /// Group known resolutions by dynamic range; unknown is never assumed 4K.
+  String get qualityCategory => '$rank:${dolbyVision || hdr != null ? 'hdr' : 'standard'}';
+
+  String? get qualityLabel => resolution == null ? null :
+      (dolbyVision || hdr != null ? '$resolution HDR' : resolution);
+
+  /// Higher wins within a category: explicitly Castilian/dual, then
+  /// technical features; size is only a final tie-break, not proof of quality.
+  int get languagePreference => switch (audio) {
+    VersionAudio.castellano || VersionAudio.dual => 4,
+    VersionAudio.multi => 3,
+    VersionAudio.latino => 2,
+    VersionAudio.vose => 1,
+    _ => 0,
+  };
+
+  int get groupScore => languagePreference * 100000 +
+      qualityScore * 10 + (broadlyCompatible ? 3 : 0);
 
   /// Quality score for "Mejor calidad": resolution, then HDR, source, audio.
   int get qualityScore =>

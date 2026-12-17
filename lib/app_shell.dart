@@ -526,28 +526,13 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             leading: const Icon(Icons.folder_open_rounded),
-            title: Text(es ? 'Gestionar biblioteca NZB' : 'Manage NZB library'),
+            title: Text(es ? 'Gestión de biblioteca' : 'Library management'),
             onTap: () => Navigator.pop(sheetContext, 'library'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.play_circle_outline),
-            title: Text(es ? 'Abrir un NZB' : 'Open an NZB'),
-            onTap: () => Navigator.pop(sheetContext, 'play'),
           ),
           ListTile(
             leading: const Icon(Icons.settings_rounded),
             title: Text(es ? 'Proveedor y reproductor' : 'Provider and player'),
             onTap: () => Navigator.pop(sheetContext, 'settings'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.travel_explore_rounded),
-            title: Text(AppLocalizations.of(context).searchIndexerCard),
-            onTap: () => Navigator.pop(sheetContext, 'indexer'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.movie_filter_outlined),
-            title: Text(AppLocalizations.of(context).catalogCardTitle),
-            onTap: () => Navigator.pop(sheetContext, 'catalog'),
           ),
         ]),
       ),
@@ -557,17 +542,9 @@ class _HomeScreenState extends State<HomeScreen> {
       await Navigator.of(context).push(_fadeRoute(LocalLibraryScreen(
         onPlay: (path) => _openPath(path), managementOnly: true,
       )));
-    } else if (choice == 'play') {
-      await _pickAndPlay(context);
     } else if (choice == 'settings') {
       await Navigator.of(context).push(_fadeRoute(
         SettingsScreen(uiPreferences: widget.uiPreferences),
-      ));
-    } else if (choice == 'indexer') {
-      await _openIndexerSearch(context);
-    } else if (choice == 'catalog') {
-      await Navigator.of(context).push(_fadeRoute(
-        CatalogScreen(uiPreferences: widget.uiPreferences),
       ));
     }
   }

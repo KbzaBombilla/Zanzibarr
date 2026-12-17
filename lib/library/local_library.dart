@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../metadata/metadata_service.dart';
 import 'cloud_library.dart';
+import 'resolution_observations.dart';
 import '../storage/off_thread.dart';
 import '../storage/container_paths.dart';
 
@@ -665,7 +666,10 @@ class LocalLibraryStore {
   /// an empty list when there is none or it cannot be read. The caller must
   /// still run [scan] to pick up changes.
   Future<List<LocalLibraryItem>> loadSnapshot() async {
-    if (cloudOnly) return _cloudItems(const []);
+    if (cloudOnly) {
+      await ResolutionObservations.shared.load();
+      return _cloudItems(const []);
+    }
     try {
       final file = File(
         '${(await libraryDirectory()).path}${Platform.pathSeparator}$_snapshotFile',
@@ -801,6 +805,7 @@ class LocalLibraryStore {
 
   Future<List<LocalLibraryItem>> scan() async {
     if (cloudOnly) {
+      await ResolutionObservations.shared.load();
       final items = [...await _cloudItems(const [])];
       items.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
       return items;

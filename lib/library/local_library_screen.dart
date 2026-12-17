@@ -1212,7 +1212,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                     metadata: _movieMeta(item),
                     fallbackTitle: item.title,
                     subtitle: versions.length > 1
-                        ? _label('${versions.length} versiones', '${versions.length} versions')
+                        ? _label('${groupedQualityVersions(versions).length} calidades', '${groupedQualityVersions(versions).length} qualities')
                         : (_resolved[_movieKey(item)]?.year ?? item.year)?.toString(),
                     icon: Icons.movie_outlined,
                     onTap: () => _openMovie(item, versions),
@@ -1989,7 +1989,7 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
         }
         final selected = _selected;
         final theme = Theme.of(context);
-        final info = VersionInfo.parse(selected.releaseName);
+        final info = versionInfoFor(selected);
         return MareaAmbient(
           tint: mareaAmbientTint(context, title),
           center: const Alignment(0, -0.9),
@@ -2039,7 +2039,7 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                     Text(versionAudioLabel(context, info.audio), style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant)),
                     if (_versions.length > 1) Text(
-                      _detailLabel(context, '${_versions.length} versiones disponibles', '${_versions.length} versions available'),
+                      _detailLabel(context, '${groupedQualityVersions(_versions).length} calidades disponibles', '${groupedQualityVersions(_versions).length} qualities available'),
                       style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.secondary)),
                   ])),
                   if (_versions.length > 1) TextButton.icon(
@@ -2079,13 +2079,13 @@ class _Pick<T> {
   final T? value;
 }
 
-int _qualityRank(LocalLibraryItem item) => VersionInfo.parse(item.releaseName).rank;
+int _qualityRank(LocalLibraryItem item) => versionInfoFor(item).rank;
 
 /// The version the selector marks «Recomendada» (Spanish audio, the best
 /// resolution this device plays well); the first one when there is no choice.
 LocalLibraryItem _bestVersion(List<LocalLibraryItem> versions) {
   final badges = versionBadges(
-    [for (final v in versions) VersionInfo.parse(v.releaseName)],
+    [for (final v in versions) versionInfoFor(v)],
     maxRank: deviceMaxRank(),
   );
   final index = badges.indexWhere((b) => b.contains(VersionBadge.recommended));

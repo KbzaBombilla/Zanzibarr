@@ -94,6 +94,24 @@ void main() {
     });
   });
 
+  test('quality groups keep HDR separate, prefer Spanish and retain alternatives', () {
+    final versions = [
+      _item('Sample.1080p.CASTELLANO.x264 (4,2 GB)'),
+      _item('Sample.1080p.CASTELLANO.x264 (3,9 GB)'),
+      _item('Sample.2160p.DV.HEVC.LATINO (15 GB)'),
+      _item('Sample.2160p.DV.HEVC.CASTELLANO (12 GB)'),
+      _item('Sample.2160p.HEVC.CASTELLANO'),
+      _item('Sample.DV.HEVC'),
+    ];
+    final groups = groupedQualityVersions(versions);
+    expect(groups.length, 4);
+    expect(groups.first.first.releaseName, contains('4,2 GB'));
+    expect(groups[1].first.releaseName, contains('CASTELLANO'));
+    expect(groups.expand((g) => g).length, versions.length);
+    expect(VersionInfo.parse('Sample.DV.HEVC', observedRank: 4).qualityLabel, '4K HDR');
+    expect(VersionInfo.parse('Sample.DV.HEVC').resolution, isNull);
+  });
+
   group('versionBadges', () {
     test('one version gets no badge', () {
       expect(versionBadges([VersionInfo.parse('Faro.1080p')]).single, isEmpty);
@@ -166,10 +184,10 @@ void main() {
     expect(find.text('Mejor calidad'), findsOneWidget);
     expect(find.text('Dolby Vision'), findsOneWidget);
     expect(find.text('Atmos'), findsOneWidget);
-    expect(find.textContaining('1 copias más'), findsOneWidget);
+    expect(find.text('Otras versiones (1)'), findsOneWidget);
     // The release name itself is never shown on the cards.
     expect(find.textContaining('Faro.Norte'), findsNothing);
-    await tester.tap(find.text('4K'));
+    await tester.tap(find.text('4K HDR'));
     await tester.pumpAndSettle();
     expect(picked?.releaseName, contains('2160p'));
   });

@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../cast/cast_device_picker.dart';
 import '../cast/cast_service.dart';
 import '../l10n/app_localizations.dart';
+import '../library/resolution_observations.dart';
 import '../settings/opensubtitles_settings.dart';
 import '../settings/provider_settings.dart';
 import '../src/rust/api/hdr10.dart' show hdr10PlusDetectedFor;
@@ -238,6 +239,8 @@ class PlayerScreenState extends State<PlayerScreen>
   bool _startupActive = false;
   bool _startupFailed = false;
   bool _playbackReady = false;
+  bool _singleVideoForResolution = false;
+  bool _resolutionRecorded = false;
   // PAR2 onarım oturumu (hata ekranından başlatılır).
   BigInt? _repairSessionId;
   bool _repairActive = false;
@@ -476,6 +479,15 @@ class PlayerScreenState extends State<PlayerScreen>
     _positionSubscription = _player.stream.position.listen((position) {
       if (!mounted || _scrubbing) return;
       setState(() => _position = position);
+      if (!_resolutionRecorded && _singleVideoForResolution && _playbackReady &&
+          position >= const Duration(seconds: 1)) {
+        final width = _player.state.width ?? 0;
+        final height = _player.state.height ?? 0;
+        if (ResolutionObservations.classify(width, height) != null) {
+          _resolutionRecorded = true;
+          unawaited(ResolutionObservations.shared.remember(widget.nzbPath, width, height));
+        }
+      }
     });
     _durationSubscription = _player.stream.duration.listen((duration) {
       if (!mounted) return;
@@ -590,6 +602,7 @@ class PlayerScreenState extends State<PlayerScreen>
       }
       if (!mounted) return;
 
+      _singleVideoForResolution = entries.length == 1;
       var entryKey = widget.initialEntryKey;
       if (entryKey == null && entries.length > 1) {
         // Çok parçalı (sezon paketi gibi) NZB'lerde oynatılacak dosyayı

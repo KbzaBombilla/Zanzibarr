@@ -37,7 +37,7 @@ jobs:
         run: flutter gen-l10n
 
       - name: Regression tests (accounts, HTTP and web settings)
-        run: flutter test test/provider_settings_test.dart test/indexer_settings_test.dart test/http_user_agent_test.dart test/http_user_agent_requests_test.dart test/web_settings_server_test.dart test/settings_screen_test.dart
+        run: flutter test test/bonjour_discovery_decode_test.dart test/provider_settings_test.dart test/indexer_settings_test.dart test/http_user_agent_test.dart test/http_user_agent_requests_test.dart test/web_settings_server_test.dart test/settings_screen_test.dart
 
       - name: flutter build ios (release, sin firmar)
         run: flutter build ios --release --no-codesign
@@ -47,10 +47,10 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qr Zanzibarr-iOS-Fixed.ipa Payload
+          zip -qr Marea-iOS-2.4.ipa Payload
 
       - uses: actions/upload-artifact@v4
         with:
           name: Marea-iOS-2.4
-          path: Zanzibarr-iOS-Fixed.ipa
+          path: Marea-iOS-2.4.ipa
           retention-days: 14

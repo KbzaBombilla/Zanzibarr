@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - feature/marea-r2-library
+      - integrate/marea-2.4-r2-reproductor
 
 jobs:
   build:
@@ -37,7 +38,7 @@ jobs:
         run: flutter gen-l10n
 
       - name: Regression tests (accounts, HTTP and web settings)
-        run: flutter test test/cloud_library_test.dart test/bonjour_discovery_decode_test.dart test/provider_settings_test.dart test/indexer_settings_test.dart test/http_user_agent_test.dart test/http_user_agent_requests_test.dart test/web_settings_server_test.dart test/settings_screen_test.dart
+        run: flutter test test/cloud_library_test.dart test/castilian_trailer_test.dart test/version_info_test.dart test/bonjour_discovery_decode_test.dart test/provider_settings_test.dart test/indexer_settings_test.dart test/http_user_agent_test.dart test/http_user_agent_requests_test.dart test/web_settings_server_test.dart test/settings_screen_test.dart
 
       - name: Test R2 gateway and publisher (synthetic data)
         run: |

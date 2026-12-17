@@ -729,7 +729,7 @@ class LocalLibraryStore {
     );
   }
 
-  Future<List<LocalLibraryItem>> _cloudItems() async {
+  Future<List<LocalLibraryItem>> _cloudItems(List<LocalLibraryItem> local) async {
     if (directory != null) return const [];
     try {
       final cloud = CloudLibrary.shared;
@@ -739,9 +739,26 @@ class LocalLibraryStore {
       final items = <LocalLibraryItem>[];
       // The path is stable even when the file has not been downloaded yet.
       if (catalog.entries.isEmpty) return items;
+      // Compare exact byte hashes of both NZB and manifest. Do not fetch
+      // remote objects, delete files or equate different release variants.
+      final remoteSignatures = catalog.entries.map((e) => e.contentSignature).toSet();
+      final localSignatures = <String>{};
+      const batch = 8;
+      for (var start = 0; start < local.length; start += batch) {
+        final end = start + batch > local.length ? local.length : start + batch;
+        final signatures = await Future.wait(local.sublist(start, end).map((item) async {
+          try {
+            return await _cachedSignature(File(item.nzbPath));
+          } catch (_) {
+            return null;
+          }
+        }));
+        localSignatures.addAll(signatures.whereType<String>().where(remoteSignatures.contains));
+      }
       final firstPath = await cloud.pathFor(config, catalog.entries.first);
       final parent = File(firstPath).parent.path;
       for (final entry in catalog.entries) {
+        if (localSignatures.contains(entry.contentSignature)) continue;
         items.add(_cloudItem(entry, '$parent/${entry.id}.nzb'));
       }
       return items;
@@ -790,10 +807,10 @@ class LocalLibraryStore {
       _readCache.removeWhere((path, _) => !seen.contains(path));
       if (_readCache.length != before) _cacheDirty = true;
     }
+    // Hide verified mirrors in the combined view; never delete from R2.
+    final combined = [...unique, ...await _cloudItems(unique)];
     await _flushReadCache();
     await _saveSnapshot(unique);
-    // Keep virtual cloud entries outside local cleanup and filesystem scans.
-    final combined = [...unique, ...await _cloudItems()];
     combined.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
     return combined;
   }

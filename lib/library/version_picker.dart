@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/marea_theme.dart';
 import 'local_library.dart';
+import 'cloud_library.dart';
 import 'version_info.dart';
 
 String _t(BuildContext context, String es, String en) =>
@@ -295,6 +296,7 @@ class VersionCard extends StatelessWidget {
     ];
     final details = [
       versionAudioLabel(context, info.audio),
+      CloudLibrary.isCloudPath(item.nzbPath) ? 'Cloud' : 'Local',
       if (info.audioFormat != null) info.audioFormat!,
       if (info.sizeBytes != null) formatVersionSize(info.sizeBytes!),
     ].join(' · ');

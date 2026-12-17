@@ -41,6 +41,9 @@ class CloudEntry {
   final String nzb;
   final String? manifest;
 
+  /// Matches the local file-pair signature, without fetching remote objects.
+  String get contentSignature => '$nzb|${manifest ?? "-"}';
+
   factory CloudEntry.fromJson(Object? value) {
     if (value is! Map) throw const FormatException('Invalid catalog entry');
     final id = value['id'];

@@ -5,7 +5,7 @@ import 'cast_service.dart';
 
 /// Cast cihazı seçici diyalog. Keşif yayınını dinler; kullanıcı bir cihaza
 /// dokununca diyalog o cihazla kapanır, vazgeçerse null döner.
-class CastDevicePicker extends StatelessWidget {
+class CastDevicePicker extends StatefulWidget {
   const CastDevicePicker({super.key, required this.service});
 
   final CastController service;
@@ -19,6 +19,32 @@ class CastDevicePicker extends StatelessWidget {
       context: context,
       builder: (_) => CastDevicePicker(service: service),
     );
+  }
+
+  @override
+  State<CastDevicePicker> createState() => _CastDevicePickerState();
+}
+
+class _CastDevicePickerState extends State<CastDevicePicker> {
+  late Stream<List<CastDevice>> _devices;
+
+  @override
+  void initState() {
+    super.initState();
+    _devices = widget.service.discoverDevices(timeout: const Duration(seconds: 20));
+  }
+
+  void _retry() {
+    widget.service.stopDiscovery();
+    setState(() {
+      _devices = widget.service.discoverDevices(timeout: const Duration(seconds: 20));
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.service.stopDiscovery();
+    super.dispose();
   }
 
   IconData _iconFor(CastProtocol protocol) {
@@ -51,8 +77,11 @@ class CastDevicePicker extends StatelessWidget {
       content: SizedBox(
         width: 360,
         child: StreamBuilder<List<CastDevice>>(
-          stream: service.discoverDevices(),
+          stream: _devices,
           builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Text('Discovery error: ${snapshot.error}');
+            }
             final devices = snapshot.data ?? const <CastDevice>[];
             final searching = snapshot.connectionState != ConnectionState.done;
             if (devices.isEmpty) {
@@ -94,6 +123,7 @@ class CastDevicePicker extends StatelessWidget {
         ),
       ),
       actions: [
+        TextButton(onPressed: _retry, child: Text(Localizations.localeOf(context).languageCode == 'es' ? 'Buscar de nuevo' : 'Scan again')),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(MaterialLocalizations.of(context).cancelButtonLabel),

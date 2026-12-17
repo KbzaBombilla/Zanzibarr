@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:zanzibarr/catalog/trailer_screen.dart';
 import 'package:zanzibarr/catalog/castilian_trailer.dart';
 import 'package:zanzibarr/catalog/catalog_service.dart';
 import 'package:zanzibarr/l10n/app_localizations.dart';
@@ -35,7 +37,37 @@ CatalogVideo _v(
 );
 
 void main() {
+  test('mobile uses the official page and falls back when necessary', () async {
+    final modes = <LaunchMode>[];
+    final result = await openMobileTrailer(_v('abc', country: 'ES'),
+      launcher: (uri, mode) async {
+        expect(uri.host, 'www.youtube.com');
+        expect(uri.queryParameters['v'], 'abc');
+        modes.add(mode);
+        return mode == LaunchMode.externalApplication;
+      });
+    expect(result, isTrue);
+    expect(modes, [LaunchMode.inAppBrowserView, LaunchMode.externalApplication]);
+  });
+
+  test('mobile stops at a successful in-app browser launch', () async {
+    final modes = <LaunchMode>[];
+    expect(await openMobileTrailer(_v('abc'), launcher: (_, mode) async {
+      modes.add(mode); return true;
+    }), isTrue);
+    expect(modes, [LaunchMode.inAppBrowserView]);
+  });
+
+  test('mobile handles unavailable browser without throwing', () async {
+    expect(await openMobileTrailer(_v('abc'), launcher: (_, __) async {
+      throw StateError('unavailable');
+    }), isFalse);
+  });
+
   group('pickCastilianTrailer', () {
+    test('unconfirmed Spanish is not presented as castellano', () {
+      expect(pickCastilianTrailer([_v('unknown')]), isNull);
+    });
     test('Spain beats Latin America, official beats unofficial', () {
       final pick = pickCastilianTrailer([
         _v('mx', country: 'MX', official: true),

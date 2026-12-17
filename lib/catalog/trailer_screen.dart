@@ -42,6 +42,29 @@ const trailerFormat =
 /// [height] bilinmiyorsa (ffprobe yok) önbellek olduğu gibi kullanılır.
 bool trailerNeedsUpgrade(int? height) => height != null && height < 720;
 
+/// Use the provider's official page, not an extracted video stream.
+/// iOS uses SFSafariViewController; an external browser is the fallback.
+Future<bool> openMobileTrailer(
+  CatalogVideo video, {
+  Future<bool> Function(Uri, LaunchMode)? launcher,
+}) async {
+  final uri = Uri.tryParse(video.pageUrl);
+  if (uri == null || uri.scheme != 'https' ||
+      (uri.host != 'www.youtube.com' && uri.host != 'vimeo.com')) {
+    return false;
+  }
+  final open = launcher ?? ((Uri url, LaunchMode mode) =>
+      launchUrl(url, mode: mode));
+  for (final mode in [LaunchMode.inAppBrowserView, LaunchMode.externalApplication]) {
+    try {
+      if (await open(uri, mode)) return true;
+    } catch (_) {
+      // Try the next supported mode.
+    }
+  }
+  return false;
+}
+
 class TrailerScreen extends StatefulWidget {
   const TrailerScreen({super.key, required this.video, this.title});
 
@@ -58,11 +81,27 @@ class _TrailerScreenState extends State<TrailerScreen> {
   Widget? _localPlayer;
   bool _ready = false;
   bool _failed = false;
+  bool _openingMobile = false;
+  bool get _mobile => Platform.isIOS || Platform.isAndroid;
 
   @override
   void initState() {
     super.initState();
-    _start();
+    if (_mobile) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openMobile());
+      });
+    } else {
+      _start();
+    }
+  }
+
+  Future<void> _openMobile() async {
+    if (_openingMobile || !mounted) return;
+    setState(() { _openingMobile = true; _failed = false; });
+    final opened = await openMobileTrailer(widget.video);
+    if (!mounted) return;
+    setState(() { _openingMobile = false; _failed = !opened; });
   }
 
   Future<void> _start() async {
@@ -222,12 +261,13 @@ class _TrailerScreenState extends State<TrailerScreen> {
 
   Future<void> _openExternal() async {
     try {
-      await launchUrl(
+      final opened = await launchUrl(
         Uri.parse(widget.video.pageUrl),
         mode: LaunchMode.externalApplication,
       );
+      if (!opened && mounted) setState(() => _failed = true);
     } catch (_) {
-      // Tarayıcı açılamazsa ekran aynı kalır; kullanıcı geri dönebilir.
+      if (mounted) setState(() => _failed = true);
     }
   }
 
@@ -256,6 +296,39 @@ class _TrailerScreenState extends State<TrailerScreen> {
   }
 
   Widget _body(AppLocalizations l10n) {
+    if (_mobile) {
+      final es = Localizations.localeOf(context).languageCode == 'es';
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.play_circle_outline, size: 64, color: Colors.white70),
+            const SizedBox(height: 16),
+            Text(
+              _failed
+                ? (es ? 'No se pudo abrir el tráiler. Puedes volver a intentarlo.' : 'Could not open the trailer. Try again.')
+                : (es ? 'Reproducción desde la página oficial del vídeo.' : 'Playback from the official video page.'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _openingMobile ? null : _openMobile,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: Text(es ? 'Ver tráiler' : 'Watch trailer'),
+            ),
+            if (_openingMobile) const Padding(
+              padding: EdgeInsets.all(12), child: CircularProgressIndicator(),
+            ),
+            TextButton(
+              onPressed: _openingMobile ? null : _openExternal,
+              child: Text(l10n.catalogOpenInBrowser),
+            ),
+          ],
+        ),
+      );
+    }
     if (_failed) {
       return Padding(
         padding: const EdgeInsets.all(24),

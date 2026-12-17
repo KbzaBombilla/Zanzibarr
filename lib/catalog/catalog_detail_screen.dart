@@ -397,13 +397,15 @@ class _CatalogDetailScreenState extends State<CatalogDetailScreen> {
   /// Fragman / indexer / takip düğmeleri.
   Widget _actions(AppLocalizations l10n, CatalogTitle title) {
     // Spanish UI: castellano trailers only, none rather than another dub.
-    final trailer = _language.toLowerCase().startsWith('es')
-        ? pickCastilianTrailer(title.videos)
-        : title.trailer;
+    final spanish = _language.toLowerCase().startsWith('es');
+    final trailer = spanish ? null : title.trailer;
     return Wrap(
       spacing: 10,
       runSpacing: 10,
       children: [
+        if (spanish)
+          CastilianTrailerButton(mediaType: title.isMovie ? 'movie' : 'tv',
+              tmdbId: title.tmdbId, title: title.originalTitle),
         if (trailer != null)
           FilledButton.icon(
             onPressed: () => _openTrailer(trailer),

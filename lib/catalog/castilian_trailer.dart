@@ -33,6 +33,8 @@ CatalogVideo? pickCastilianTrailer(List<CatalogVideo> videos) {
     final country = v.country?.toUpperCase();
     if (country != null && country.isNotEmpty && country != 'ES') continue;
     if (_latinoName.hasMatch(v.name)) continue;
+    // Do not label an unconfirmed Spanish dub as Spain Spanish.
+    if (country != 'ES' && !_castilianName.hasMatch(v.name)) continue;
     candidates.add(v);
   }
   if (candidates.isEmpty) return null;
@@ -62,6 +64,7 @@ class CastilianTrailers {
   static final shared = CastilianTrailers();
 
   static const ttl = Duration(days: 7);
+  static const negativeTtl = Duration(hours: 6);
 
   final CatalogService _service;
   final Directory? directory;
@@ -71,7 +74,7 @@ class CastilianTrailers {
 
   Future<File> _file() async {
     final root = directory ?? await getApplicationSupportDirectory();
-    return File('${root.path}${Platform.pathSeparator}trailers_es.json');
+    return File('${root.path}${Platform.pathSeparator}trailers_es_v2.json');
   }
 
   Future<Map<String, dynamic>> _load() async {
@@ -109,11 +112,15 @@ class CastilianTrailers {
     if (entry is Map) {
       final at = entry['at'];
       if (at is int &&
-          _now().difference(DateTime.fromMillisecondsSinceEpoch(at)) < ttl) {
+          _now().difference(DateTime.fromMillisecondsSinceEpoch(at)) <
+              (entry['video'] == null ? negativeTtl : ttl)) {
         final video = entry['video'];
         return video == null ? null : CatalogVideo.fromTmdb(video);
       }
     }
+    // A changed TMDB API key must take effect without restarting the app.
+    await _service.ensureReady();
+    await _service.reloadSettings();
     final videos = await _service.videos(mediaType, tmdbId, language: 'es-ES');
     // No answer (offline, no TMDB key): do not cache, try again next time.
     if (videos == null) return null;

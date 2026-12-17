@@ -13,6 +13,7 @@
 - Biblioteca: fondo Marea y carátulas que crecen y se iluminan en coral al enfocarlas con el mando.
 - Ficha de película: carátula a la izquierda e información a la derecha; «Reproducir» enfocado al entrar.
 - Ficha de serie: los capítulos al lado de la carátula, en filas de cristal con halo de foco; el mando empieza en el primer capítulo.
+- Ya no aparece «1 calidades disponibles»: con varias copias de la misma calidad dice «2 copias de la misma calidad» (y «2 copias» en las fichas y capítulos).
 - Las fichas de la biblioteca ya no se desbordan cuando el texto de calidades no cabe («2 calidades» en una línea con «…»).
 - Pruebas: se actualizan las dos que buscaban los textos antiguos de calidad y se añaden pruebas de mando para la biblioteca y las fichas.
 

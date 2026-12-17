@@ -148,4 +148,19 @@ void main() {
     await tester.pump();
     expect(played.last, endsWith('a720.nzb'));
   });
+
+  testWidgets('two copies of one quality never say «1 qualities»', (
+    tester,
+  ) async {
+    final library = Directory('${root.path}/nzb_library');
+    _write(library, 'c1', 'Coral (2024) [tmdbid=202] 1080p.mkv');
+    _write(library, 'c2', 'Coral (2024) [tmdbid=202] 1080p WEB-DL.mkv');
+    await pumpHome(tester);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -320));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Coral').first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 qualities'), findsNothing);
+    expect(find.text('2 copies of the same quality'), findsOneWidget);
+  });
 }

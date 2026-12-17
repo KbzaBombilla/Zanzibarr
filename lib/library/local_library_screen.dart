@@ -1240,7 +1240,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                     metadata: _movieMeta(item),
                     fallbackTitle: item.title,
                     subtitle: versions.length > 1
-                        ? _label('${groupedQualityVersions(versions).length} calidades', '${groupedQualityVersions(versions).length} qualities')
+                        ? _qualityCount(context, versions)
                         : (_resolved[_movieKey(item)]?.year ?? item.year)?.toString(),
                     icon: Icons.movie_outlined,
                     onTap: () => _openMovie(item, versions),
@@ -1762,6 +1762,24 @@ class _PosterTile extends StatelessWidget {
   }
 }
 
+/// «2 calidades», or for copies of one quality «2 copias 1080p»-style
+/// wording without the wrong «1 calidades».
+String _qualityCount(BuildContext context, List<LocalLibraryItem> versions,
+    {bool available = false}) {
+  final qualities = groupedQualityVersions(versions).length;
+  if (qualities > 1) {
+    return available
+        ? _detailLabel(context, '$qualities calidades disponibles',
+            '$qualities qualities available')
+        : _detailLabel(context, '$qualities calidades', '$qualities qualities');
+  }
+  final copies = versions.length;
+  return available
+      ? _detailLabel(context, '$copies copias de la misma calidad',
+          '$copies copies of the same quality')
+      : _detailLabel(context, '$copies copias', '$copies copies');
+}
+
 // Shared detail view: use available metadata without inventing fields.
 String _detailLabel(BuildContext context, String es, String en) =>
     Localizations.localeOf(context).languageCode == 'es' ? es : en;
@@ -2184,7 +2202,7 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                     Text(versionAudioLabel(context, info.audio), style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant)),
                     if (_versions.length > 1) Text(
-                      _detailLabel(context, '${groupedQualityVersions(_versions).length} calidades disponibles', '${groupedQualityVersions(_versions).length} qualities available'),
+                      _qualityCount(context, _versions, available: true),
                       style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.secondary)),
                   ])),
                   if (_versions.length > 1) TextButton.icon(
@@ -2340,7 +2358,7 @@ class _SeriesScreenState extends State<_SeriesScreen> {
           // Without an episode name the title says "Capítulo 3" and the code
           // stays in the subtitle, instead of "1x03" twice.
           title: Text(item.episodeTitle ?? _detailLabel(context, 'Capítulo ${item.episode}', 'Episode ${item.episode}')),
-          subtitle: Text(versions.length == 1 ? code : '$code · ${groupedQualityVersions(versions).length} ${_detailLabel(context, 'calidades', 'qualities')}'),
+          subtitle: Text(versions.length == 1 ? code : '$code · ${_qualityCount(context, versions)}'),
           trailing: SendToTv.enabled && !CloudLibrary.isCloudPath(_bestVersion(versions).nzbPath)
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(

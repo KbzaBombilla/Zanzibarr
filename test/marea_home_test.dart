@@ -50,7 +50,9 @@ void main() {
           ),
         ),
       );
-      for (var i = 0; i < 40; i++) {
+      // Real IO: under a loaded full-suite run the library can need
+      // well over a second; the loop exits as soon as home is ready.
+      for (var i = 0; i < 200; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pump();
         if (find

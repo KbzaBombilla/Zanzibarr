@@ -8,6 +8,11 @@
 - Texto del permiso de red local de iOS actualizado para mencionar Marea TV.
 - «Copiar biblioteca a la tele» (Gestionar biblioteca): pasa todos los NZB del teléfono a Marea TV en lotes firmados para verlos allí sin el móvil ni indexador. La tele descarta los que ya tiene; el móvil recuerda lo enviado y la siguiente vez solo manda lo nuevo. Se puede detener y reanudar; la biblioteca de la tele se actualiza sola.
 
+### Mejoras visuales (2026-12-17)
+- Sin carátula de TMDB, cada título tiene un póster propio: degradado de la paleta Marea según el título (siempre el mismo color para el mismo título), la onda y el título pintado como cartel. Sustituye a los cuadros grises con icono en Inicio, Catálogo, ficha y «Seguir viendo».
+- La ficha sin fondo usa el tono del título y ya no muestra «Sinopsis no disponible».
+- Capítulos sin nombre: «Capítulo 3» con «1x03» debajo, en vez de «1x03» dos veces.
+
 ### Reproductor, versiones y tráilers (propuestas A2, B1 y C1)
 - Reproductor (A2 «Mínimo»): nunca muestra el nombre del archivo, la extensión ni la URL. Barra superior, mensajes de estado, Chromecast, pestañas y el mando del móvil usan el título humano («Faro norte» o «Mareas vivas · T1 · E3»), tomado de la biblioteca o limpiado del nombre. Mientras arranca, pantalla negra con la onda Marea, el título y una sola palabra de estado (respeta «reducir movimiento»); se funde con el vídeo al empezar. Igual en el móvil/escritorio y en la tele. El nombre técnico sigue en «Información técnica».
 - Versiones (B1 «Tarjetas»): nuevo selector en hoja inferior con una tarjeta por versión para películas y episodios: resolución grande, chips (Dolby Vision, HDR10, Atmos, 5.1, HEVC, Remux…), audio (Castellano, Dual, Latino, VOSE, Multi) y tamaño si el nombre lo indica, y etiquetas Recomendada / Mejor calidad / Más compatible / Más ligera. La recomendada prioriza audio en español y la mejor resolución que el aparato reproduce bien (1080p en móvil, 4K en tele y ordenador) y es la que se reproduce por defecto. Las copias idénticas se agrupan en «N copias más».

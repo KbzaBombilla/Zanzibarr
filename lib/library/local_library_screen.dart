@@ -1614,6 +1614,8 @@ class _PosterTile extends StatelessWidget {
                   child: CatalogPoster(
                     path: data?.posterUrl(width: 342),
                     icon: icon,
+                    title: data?.title ?? fallbackTitle,
+                    year: data?.year ?? int.tryParse(subtitle ?? ''),
                   ),
                 ),
               ),
@@ -1668,10 +1670,13 @@ class _MediaDetailsHeader extends StatelessWidget {
     final backdrop = info?.backdropUrl(width: 1280);
     final poster = info?.posterUrl(width: 342);
     final top = MediaQuery.paddingOf(context).top;
+    // No backdrop: the title's own Marea tone, so every detail page has a
+    // colour of its own instead of a faded icon.
+    final (toneTop, toneBottom, _) = mareaPosterTone(title);
     Widget placeholder() => DecoratedBox(
-      decoration: BoxDecoration(gradient: MareaTheme.backdrop(theme.brightness)),
-      child: Center(child: Icon(icon, size: 64,
-          color: theme.colorScheme.onSurface.withValues(alpha: 0.08))),
+      decoration: BoxDecoration(gradient: LinearGradient(
+        begin: Alignment.topRight, end: Alignment.bottomLeft,
+        colors: [toneTop, toneBottom])),
     );
     // Full-bleed hero: official backdrop (or a designed placeholder) fading
     // into the page, poster with the Marea "drop" corner over it.
@@ -1697,7 +1702,7 @@ class _MediaDetailsHeader extends StatelessWidget {
           children: [
             SizedBox(width: 104, child: AspectRatio(aspectRatio: 2 / 3,
               child: ClipRRect(borderRadius: MareaShapes.drop,
-                child: CatalogPoster(path: poster, icon: icon)))),
+                child: CatalogPoster(path: poster, icon: icon, title: title, year: year)))),
             const SizedBox(width: 16),
             Expanded(child: Text(title, maxLines: 3, overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.headlineSmall)),
@@ -1721,10 +1726,13 @@ class _MediaDetailsHeader extends StatelessWidget {
           const SizedBox(height: 8),
           Text(info.genres.join(' · '), style: theme.textTheme.bodyMedium),
         ],
-        const SizedBox(height: 20),
-        Text(_detailLabel(context, 'Sinopsis', 'Overview'), style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Text(info?.overview ?? _detailLabel(context, 'Sinopsis no disponible.', 'Overview unavailable.')),
+        // Without an overview the section is left out instead of saying so.
+        if (info?.overview?.trim().isNotEmpty ?? false) ...[
+          const SizedBox(height: 20),
+          Text(_detailLabel(context, 'Sinopsis', 'Overview'), style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Text(info!.overview!),
+        ],
         if (info?.director != null) ...[
           const SizedBox(height: 16),
           Text(_detailLabel(context, 'Dirección', 'Director'), style: theme.textTheme.titleMedium),
@@ -2003,7 +2011,9 @@ class _SeriesScreenState extends State<_SeriesScreen> {
       rows.add(
         ListTile(
           leading: CircleAvatar(child: Text('${item.episode}')),
-          title: Text(item.episodeTitle ?? code),
+          // Without an episode name the title says "Capítulo 3" and the code
+          // stays in the subtitle, instead of "1x03" twice.
+          title: Text(item.episodeTitle ?? _detailLabel(context, 'Capítulo ${item.episode}', 'Episode ${item.episode}')),
           subtitle: Text(versions.length == 1 ? code : '$code · ${versions.length} ${_detailLabel(context, 'versiones', 'versions')}'),
           trailing: SendToTv.enabled && !CloudLibrary.isCloudPath(_bestVersion(versions).nzbPath)
               ? Row(mainAxisSize: MainAxisSize.min, children: [

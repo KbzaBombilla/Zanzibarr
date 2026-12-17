@@ -1114,9 +1114,12 @@ class _HistoryCardState extends State<_HistoryCard> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             AspectRatio(aspectRatio: 16 / 9, child: Stack(fit: StackFit.expand, children: [
               FutureBuilder<Uint8List?>(future: _thumbnail, builder: (context, frame) {
-                Widget poster() => ColoredBox(color: theme.colorScheme.surfaceContainerHighest,
-                  child: Center(child: AspectRatio(aspectRatio: 2 / 3,
-                    child: CatalogPoster(path: posterPath, icon: Icons.movie_outlined))));
+                // Without art: the generated Marea poster, full width.
+                Widget poster() => posterPath == null && !invalid
+                    ? MareaGeneratedPoster(title: title, icon: Icons.movie_outlined)
+                    : ColoredBox(color: theme.colorScheme.surfaceContainerHighest,
+                        child: Center(child: AspectRatio(aspectRatio: 2 / 3,
+                          child: CatalogPoster(path: posterPath, icon: Icons.movie_outlined))));
                 // Image hierarchy: captured frame → official backdrop →
                 // official poster → designed placeholder (CatalogPoster).
                 Widget cover() => backdrop != null

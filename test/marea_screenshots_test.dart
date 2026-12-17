@@ -15,6 +15,7 @@ import 'package:zanzibarr/l10n/app_localizations.dart';
 import 'package:zanzibarr/library/local_library.dart';
 import 'package:zanzibarr/library/local_library_screen.dart';
 import 'package:zanzibarr/metadata/metadata_service.dart';
+import 'package:zanzibarr/player/marea_startup_screen.dart';
 import 'package:zanzibarr/theme/marea_theme.dart';
 
 final _enabled = Platform.environment['GENERATE_MAREA_SCREENSHOTS'] == '1';
@@ -200,5 +201,21 @@ void main() {
     await tester.tap(find.text('Corrientes').first);
     await settle(tester);
     await shot('iphone-series');
+  }, skip: !_enabled);
+
+  testWidgets('iphone player loading', (tester) async {
+    phone(tester);
+    await tester.pumpWidget(
+      _app(
+        const Scaffold(
+          body: MareaStartupScreen(
+            title: 'Corrientes · T1 · E3',
+            status: 'Almacenando en búfer: Corrientes · T1 · E3',
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    await shot('iphone-player-loading');
   }, skip: !_enabled);
 }

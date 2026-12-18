@@ -131,22 +131,26 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Faro norte'));
     await tester.pumpAndSettle();
+    // Q1 «Pastillas»: both qualities visible, best one chosen.
     expect(find.text('4K'), findsOneWidget);
-    expect(find.text('2 qualities available'), findsOneWidget);
+    expect(find.text('720p'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Oynat'));
     await tester.pump();
     expect(played.single, endsWith('a2160.nzb'));
 
-    await tester.tap(find.text('Quality'));
-    await tester.pumpAndSettle();
-    expect(find.text('Choose quality'), findsOneWidget);
+    // One tap on a pill switches, with no sheet in between.
     await tester.tap(find.text('720p'));
     await tester.pumpAndSettle();
     expect(find.text('Choose quality'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'Oynat'));
     await tester.pump();
     expect(played.last, endsWith('a720.nzb'));
+
+    // «See all» still opens the full cards.
+    await tester.tap(find.text('See all (2) ›'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose quality'), findsOneWidget);
   });
 
   testWidgets('two copies of one quality never say «1 qualities»', (
@@ -161,6 +165,11 @@ void main() {
     await tester.tap(find.text('Coral').first);
     await tester.pumpAndSettle();
     expect(find.textContaining('1 qualities'), findsNothing);
-    expect(find.text('2 copies of the same quality'), findsOneWidget);
+    // One quality: no pills, the best copy plays and the others stay
+    // one tap away.
+    expect(find.text('See all (2) ›'), findsNothing);
+    await tester.tap(find.text('Best copy ›'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose quality'), findsOneWidget);
   });
 }

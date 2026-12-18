@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## [Sin publicar] — rama `visual/marea-calidad-pastillas` (2026-12-18)
+- Selector de calidad «Q1 Pastillas» en la ficha de película: una pastilla por calidad (4K, 1080p, 720p…) bajo «Reproducir»; un toque cambia, sin hojas ni menús. «Ver todas (N) ›» abre las tarjetas completas con todas las copias.
+- Con una sola calidad no se pregunta nada: una franja «1080p · Latino · 5.1 · 4,2 GB» y, si hay varias copias, «✓ Mejor copia ›» para elegir otra.
+- En la tele las pastillas llevan el halo de foco y se recorren con el mando. Los capítulos de series siguen con su selector al pulsarlos.
+
 ## [Marea 2.4.0+25] — 2026-12-17
 - LG webOS: se elimina la opción de mezcla de audio no compatible y se neutraliza la petición interna de volumen predeterminado del controlador Flutter. El volumen sigue dependiendo del mando de la TV.
 - Se añade una prueba de arranque del reproductor con un backend que rechaza ambas operaciones; no se modifican las rutas iOS/Tizen.

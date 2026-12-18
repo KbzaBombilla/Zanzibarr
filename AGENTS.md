@@ -439,6 +439,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 
 - **2026-12-17 — Marea Build 25:** physical Cloud connection confirmed by owner. Native webOS player rejects mixWithOthers and default volume call; adapter for LG only, no-op for default calls, forwards actual playback, regression fake rejects unsupported operations. CI/device playback pending.
 
+- **2026-12-18 — Selector de calidad Q1 «Pastillas»** (rama `visual/marea-calidad-pastillas`, sobre c2c8944). Elegido por el propietario entre 4 propuestas. `lib/library/quality_pills.dart` (`QualityPills`, `qualityPillGroups`) sustituye en la ficha de película la tarjeta con botón «Calidad». Una calidad: franja sin pregunta y «Mejor copia ›» si hay copias; varias: pastillas + «Ver todas (N) ›» (abre `showVersionPicker`, se conservan borrar e información). Episodios sin cambios. Suite: +492 ~22 -10 (las 10 ya existentes).
+
 ### Key technical decisions (the *why* — don't relitigate without cause)
 
 - **Rust + FRB, on-device, no server:** mature crate ecosystem (NNTP/yEnc/RAR/7z/PAR2), clean FFI, no runtime. NZBDav (C#, MIT) is reference blueprint only — algorithms ported, code never copied.

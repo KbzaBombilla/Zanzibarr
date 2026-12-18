@@ -85,8 +85,10 @@ void _sample(Directory library) {
     'La ultima ola (2023) 1080p.mkv',
     'Faro norte (2022) [tmdbid=101] 1080p.mkv',
     'Faro norte (2022) [tmdbid=101] 2160p HDR10 [spa,eng].mkv',
+    'Faro norte (2022) [tmdbid=101] 720p.mkv',
     'Coral (2024) 2160p.mkv',
-    'Bajamar (2021) 1080p.mkv',
+    'Bajamar (2021) [tmdbid=303] 1080p.mkv',
+    'Bajamar (2021) [tmdbid=303] 1080p WEB-DL latino 5.1.mkv',
     'Mareas vivas (2020) 720p.mkv',
     'Laguna azul profunda (2019) 1080p.mkv',
     'Resaca (2024) 1080p.mkv',
@@ -227,9 +229,17 @@ void main() {
     await tester.tap(find.text('Faro norte').first);
     await settle(tester);
     await shot('iphone-movie');
-    await tester.tap(find.text('Calidad'));
+    // Q1 «Pastillas»: one tap switches quality.
+    await tester.tap(find.text('1080p').first);
     await settle(tester);
     await shot('iphone-quality');
+  }, skip: !_enabled);
+
+  testWidgets('iphone movie with one quality', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Bajamar').first);
+    await settle(tester);
+    await shot('iphone-movie-single');
   }, skip: !_enabled);
 
   testWidgets('iphone series detail', (tester) async {

@@ -20,6 +20,7 @@ import 'cloud_library.dart';
 import 'cloud_library_settings.dart';
 import '../catalog/castilian_trailer.dart';
 import 'version_info.dart';
+import 'quality_pills.dart';
 import 'version_picker.dart';
 
 /// "NZB kitaplığım": kitaplık klasöründeki (ve Windows/Linux'ta eklenen
@@ -1762,22 +1763,15 @@ class _PosterTile extends StatelessWidget {
   }
 }
 
-/// «2 calidades», or for copies of one quality «2 copias 1080p»-style
-/// wording without the wrong «1 calidades».
-String _qualityCount(BuildContext context, List<LocalLibraryItem> versions,
-    {bool available = false}) {
+/// «2 calidades», or «2 copias» for copies of one quality, never the
+/// wrong «1 calidades».
+String _qualityCount(BuildContext context, List<LocalLibraryItem> versions) {
   final qualities = groupedQualityVersions(versions).length;
   if (qualities > 1) {
-    return available
-        ? _detailLabel(context, '$qualities calidades disponibles',
-            '$qualities qualities available')
-        : _detailLabel(context, '$qualities calidades', '$qualities qualities');
+    return _detailLabel(context, '$qualities calidades', '$qualities qualities');
   }
   final copies = versions.length;
-  return available
-      ? _detailLabel(context, '$copies copias de la misma calidad',
-          '$copies copies of the same quality')
-      : _detailLabel(context, '$copies copias', '$copies copies');
+  return _detailLabel(context, '$copies copias', '$copies copies');
 }
 
 // Shared detail view: use available metadata without inventing fields.
@@ -2150,8 +2144,6 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
           _selected = _bestVersion(_versions);
         }
         final selected = _selected;
-        final theme = Theme.of(context);
-        final info = versionInfoFor(selected);
         return MareaAmbient(
           tint: mareaAmbientTint(context, title),
           center: const Alignment(0, -0.9),
@@ -2193,22 +2185,14 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                   tmdbId: widget.item.tmdbId ?? int.tryParse(data?.tmdbId ?? ''),
                   title: title),
               const SizedBox(height: 12),
-              // The chosen version on glass; «Calidad» opens the cards.
-              MareaGlass(
-                borderRadius: BorderRadius.circular(18),
-                child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 4, 12), child: Row(children: [
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(versionSummary(context, info), style: theme.textTheme.titleMedium),
-                    Text(versionAudioLabel(context, info.audio), style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant)),
-                    if (_versions.length > 1) Text(
-                      _qualityCount(context, _versions, available: true),
-                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.secondary)),
-                  ])),
-                  if (_versions.length > 1) TextButton.icon(
-                    onPressed: _removing ? null : _chooseQuality,
-                    icon: const Icon(Icons.tune_rounded),
-                    label: Text(_detailLabel(context, 'Calidad', 'Quality'))),
+              // Q1 «Pastillas»: one tap per quality; «Ver todas» keeps the
+              // full cards with every copy.
+              QualityPills(
+                versions: _versions,
+                selected: selected,
+                onSelect: (v) => setState(() => _selected = v),
+                onShowAll: _removing ? null : _chooseQuality,
+                actions: [
                   IconButton(icon: const Icon(Icons.info_outline),
                     tooltip: _detailLabel(context, 'Información técnica', 'Technical details'),
                     onPressed: () => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
@@ -2219,7 +2203,7 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                     onPressed: _removing ? null : () => _remove(selected),
                     icon: const Icon(Icons.delete_outline),
                     tooltip: _detailLabel(context, 'Eliminar esta copia', 'Delete this copy')),
-                ])),
+                ],
               ),
             ])),
           ]),

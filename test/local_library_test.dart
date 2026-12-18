@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -76,6 +77,34 @@ void main() {
       expect(info.episode, 10);
       expect(info.seriesTitle, 'Some Show');
       expect(info.episodeTitle, isNull);
+    });
+
+    test('legacy chapter labels and acronym spelling identify the same series', () {
+      final first = parseLibraryRelease(
+        'S.W.A.T. Exiles [HDTV 720p][Cap.101].mkv',
+      );
+      final second = parseLibraryRelease(
+        'S.W.A.T Exiles [HDTV 720p][Cap.0102].mkv',
+      );
+      final explicit = parseLibraryRelease(
+        'S-W-A-T-Exiles-1-Temporada-720p-1x03-(HDTV-720p).mkv',
+      );
+      expect(first.seriesTitle, 'SWAT Exiles');
+      expect(second.seriesTitle, first.seriesTitle);
+      expect(explicit.seriesTitle, first.seriesTitle);
+      expect([first.season, second.season, explicit.season], [1, 1, 1]);
+      expect([first.episode, second.episode, explicit.episode], [1, 2, 3]);
+    });
+
+    test('chapter labels do not invent seasons for ambiguous or zero codes', () {
+      for (final name in [
+        'Film.Cap.01.720p.mkv',
+        'Film.Cap.20261.720p.mkv',
+        'Film.Cap.100.720p.mkv',
+        'Film.Cap.001.720p.mkv',
+      ]) {
+        expect(parseLibraryRelease(name).season, isNull, reason: name);
+      }
     });
 
     test('movie: tmdbid but no episode; resolutions are not episodes', () {
@@ -228,6 +257,52 @@ void main() {
       expect(item.tmdbId, 263346);
       expect(item.episodeTitle, 'El billete');
       expect(item.title, '');
+    });
+
+    test('legacy chapters group as one series with separate episodes', () async {
+      final store = LocalLibraryStore(directory: root);
+      final library = await store.libraryDirectory();
+      for (final entry in {
+        'a': 'S.W.A.T. Exiles [HDTV 720p][Cap.101].mkv',
+        'b': 'S.W.A.T Exiles [HDTV 720p][Cap.102].mkv',
+      }.entries) {
+        File('${library.path}/${entry.key}.nzb').writeAsStringSync('<nzb/>');
+        File('${library.path}/${entry.key}.manifest.json').writeAsStringSync(
+          '{"files":[{"original_name":"${entry.value}","size":5}]}',
+        );
+      }
+      final series = groupSeries(await store.scan()).single;
+      expect(series.title, 'SWAT Exiles');
+      expect(series.seasons, [1]);
+      expect(series.episodes.map((item) => item.episode), [1, 2]);
+    });
+
+    test('old parsed cache is refreshed without changing NZB files', () async {
+      final store = LocalLibraryStore(directory: root);
+      final library = await store.libraryDirectory();
+      final nzb = File('${library.path}/chapter.nzb')
+        ..writeAsStringSync('<nzb/>');
+      final sidecar = File('${library.path}/chapter.manifest.json')
+        ..writeAsStringSync(
+          '{"files":[{"original_name":"Example [Cap.101].mkv","size":5}]}',
+        );
+      expect((await store.scan()).single.isEpisode, isTrue);
+      final cache = File('${library.path}/read_cache_v4.json');
+      final records = jsonDecode(cache.readAsStringSync()) as Map;
+      final record = records[nzb.path] as Map;
+      record.remove('parserVersion');
+      final item = record['item'] as Map;
+      item['season'] = null;
+      item['episode'] = null;
+      item['title'] = 'Example Cap 101';
+      cache.writeAsStringSync(jsonEncode(records));
+      final reloaded = LocalLibraryStore(directory: root);
+      final parsed = (await reloaded.scan()).single;
+      expect(parsed.season, 1);
+      expect(parsed.episode, 1);
+      expect(parsed.title, 'Example');
+      expect(nzb.readAsStringSync(), '<nzb/>');
+      expect(sidecar.existsSync(), isTrue);
     });
 
     test('a missing added folder is skipped', () async {

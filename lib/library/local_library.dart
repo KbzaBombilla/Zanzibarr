@@ -118,6 +118,36 @@ final _episodePattern = RegExp(
   caseSensitive: false,
 );
 
+// Legacy Spanish release labels: Cap.101 = S01E01, Cap.0102 = S01E02.
+// Require an explicit chapter label and exactly three or four digits.
+final _chapterPattern = RegExp(
+  r'(?:^|[\s._\-\[(])cap(?:[ií]tulo)?[. _-]*(\d{1,2})(\d{2})(?=$|[\s._\-\])])',
+  caseSensitive: false,
+);
+final _seasonLabel = RegExp(
+  r'[ ._-]+\d{1,2}[ ._-]+temporada\b',
+  caseSensitive: false,
+);
+final _acronym = RegExp(r'\b(?:[A-Z][.-]){2,}[A-Z]\b\.?');
+
+// Increment only when the parsed metadata changes, not for NZB content.
+const _releaseParserVersion = 2;
+
+String _episodeSeriesTitle(String before) {
+  // Both "S.W.A.T. Exiles" and "S-W-A-T-Exiles" should resolve to
+  // the same search title; preserve ordinary hyphenated titles.
+  var title = before.replaceAllMapped(
+    _acronym,
+    (match) => match.group(0)!.replaceAll(RegExp(r'[.-]'), ''),
+  );
+  final seasonLabel = _seasonLabel.firstMatch(title);
+  if (seasonLabel != null) {
+    title = title.substring(0, seasonLabel.start).replaceAll('-', ' ');
+  }
+  title = MetadataService.parseRelease(title).title;
+  return title.replaceAll(RegExp(r'[\s\-]+$'), '').trim();
+}
+
 /// Sürüm adındaki TMDB kimliği ve bölüm bilgisi (yan etkisiz).
 ({
   int? tmdbId,
@@ -130,8 +160,13 @@ parseLibraryRelease(String release) {
   final tmdbId = int.tryParse(
     _tmdbIdPattern.firstMatch(release)?.group(1) ?? '',
   );
-  final match = _episodePattern.firstMatch(release);
-  if (match == null) {
+  final explicit = _episodePattern.firstMatch(release);
+  final chapter = explicit == null ? _chapterPattern.firstMatch(release) : null;
+  final match = explicit ?? chapter;
+  if (match == null ||
+      (chapter != null &&
+          (int.parse(chapter.group(1)!) == 0 ||
+              int.parse(chapter.group(2)!) == 0))) {
     return (
       tmdbId: tmdbId,
       season: null,
@@ -142,9 +177,7 @@ parseLibraryRelease(String release) {
   }
   final season = int.parse(match.group(1) ?? match.group(3)!);
   final episode = int.parse(match.group(2) ?? match.group(4)!);
-  final before = release.substring(0, match.start);
-  var seriesTitle = MetadataService.parseRelease(before).title;
-  seriesTitle = seriesTitle.replaceAll(RegExp(r'[\s\-]+$'), '').trim();
+  final seriesTitle = _episodeSeriesTitle(release.substring(0, match.start));
   // Bölüm adı yalnızca "01x04 - Ad [..]" biçiminde güvenilir; sahne
   // adlarında (S01E04.1080p.WEB) eşleşmeden sonrası teknik etikettir.
   String? episodeTitle;
@@ -683,7 +716,7 @@ class LocalLibraryStore {
           ? await jsonDecodeOffThread(text)
           : jsonDecode(text);
       if (decoded is! Map ||
-          decoded['version'] != 1 ||
+          decoded['version'] != _releaseParserVersion ||
           decoded['items'] is! List) {
         return const [];
       }
@@ -727,7 +760,7 @@ class LocalLibraryStore {
         '${(await libraryDirectory()).path}${Platform.pathSeparator}$_snapshotFile',
       );
       final payload = {
-        'version': 1,
+        'version': _releaseParserVersion,
         'items': [
           for (final i in items)
             {
@@ -933,7 +966,7 @@ class LocalLibraryStore {
   }) async {
     final record = await _cacheRecord(nzb, sidecarExists: sidecarExists);
     final saved = record['item'];
-    if (saved is Map) {
+    if (saved is Map && record['parserVersion'] == _releaseParserVersion) {
       return LocalLibraryItem(
         nzbPath: nzb.path,
         imported: imported,
@@ -966,6 +999,7 @@ class LocalLibraryStore {
     );
     final info = parseLibraryRelease(resolved.releaseName);
     final isEpisode = info.season != null;
+    record['parserVersion'] = _releaseParserVersion;
     record['item'] = {
       'releaseName': resolved.releaseName,
       'title': isEpisode ? (info.seriesTitle ?? '') : resolved.title,

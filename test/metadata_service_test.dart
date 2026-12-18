@@ -281,6 +281,101 @@ void main() {
       service.dispose();
     });
 
+    test('TV title matches the original name even when localized and punctuated', () async {
+      final requests = <Uri>[];
+      final service = _service(
+        const MetadataSettings(tmdbApiKey: 'KEY'),
+        MockClient((request) async {
+          requests.add(request.url);
+          if (request.url.path == '/3/search/tv') {
+            return _json({
+              'results': [
+                {'id': 8, 'name': 'S.W.A.T.', 'popularity': 100},
+                {
+                  'id': 9,
+                  'name': 'S.W.A.T. Exiles: Nueva Generación',
+                  'original_name': 'S.W.A.T. Exiles',
+                  'popularity': 1,
+                },
+              ],
+            });
+          }
+          expect(request.url.path, '/3/tv/9');
+          return _json({
+            'id': 9,
+            'name': 'S.W.A.T. Exiles: Nueva Generación',
+            'poster_path': '/series.jpg',
+            'overview': 'Sinopsis de ejemplo',
+          });
+        }),
+      );
+      final result = await service.lookup(
+        releaseTitle: 'SWAT Exiles',
+        mediaType: 'tv',
+        language: 'es',
+      );
+      expect(result?.tmdbId, '9');
+      expect(result?.posterPath, '/series.jpg');
+      expect(result?.overview, 'Sinopsis de ejemplo');
+      expect(requests, hasLength(2));
+      expect(requests.last.queryParameters['language'], 'es-ES');
+      service.dispose();
+    });
+
+    test('TV retries dotted initials and never selects a shorter parent title', () async {
+      final queries = <String>[];
+      final service = _service(
+        const MetadataSettings(tmdbApiKey: 'KEY'),
+        MockClient((request) async {
+          if (request.url.path == '/3/search/tv') {
+            final query = request.url.queryParameters['query']!;
+            queries.add(query);
+            return _json({
+              'results': [
+                {'id': 8, 'name': 'S.W.A.T.', 'popularity': 100},
+                if (query == 'S.W.A.T. Exiles')
+                  {'id': 9, 'name': 'S.W.A.T. Exiles'},
+              ],
+            });
+          }
+          expect(request.url.path, '/3/tv/9');
+          return _json({'id': 9, 'name': 'S.W.A.T. Exiles'});
+        }),
+      );
+      final result = await service.lookup(
+        releaseTitle: 'SWAT Exiles', mediaType: 'tv',
+      );
+      expect(result?.tmdbId, '9');
+      expect(queries, ['SWAT Exiles', 'S.W.A.T. Exiles']);
+      service.dispose();
+    });
+
+    test('TV retries English search while keeping localized details', () async {
+      final languages = <String>[];
+      final service = _service(
+        const MetadataSettings(tmdbApiKey: 'KEY'),
+        MockClient((request) async {
+          final language = request.url.queryParameters['language']!;
+          languages.add(language);
+          if (request.url.path == '/3/search/tv') {
+            return _json({
+              'results': [
+                if (language == 'en-US') {'id': 10, 'name': 'Example Show'},
+              ],
+            });
+          }
+          expect(request.url.path, '/3/tv/10');
+          return _json({'id': 10, 'name': 'Serie Ejemplo'});
+        }),
+      );
+      final result = await service.lookup(
+        releaseTitle: 'Example Show', mediaType: 'tv', language: 'es',
+      );
+      expect(result?.title, 'Serie Ejemplo');
+      expect(languages, ['es-ES', 'en-US', 'es-ES']);
+      service.dispose();
+    });
+
     test('anahtar yoksa hiç istek atmaz', () async {
       var calls = 0;
       final service = _service(

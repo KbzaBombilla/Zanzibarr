@@ -600,18 +600,34 @@ class MetadataService {
     String type,
     String language,
   ) async {
-    final search = await _getJson(
-      _tmdbUri('search/$type', {
-        'query': title,
-        'language': language,
-        'include_adult': 'false',
-        if (year != null)
-          (type == 'tv' ? 'first_air_date_year' : 'year'): '$year',
-      }),
-    );
-    final results = search?['results'];
-    if (results is! List || results.isEmpty) return null;
-    final best = _bestMatch(results, title, year);
+    Future<Map<String, dynamic>?> search(String query, String locale) async {
+      final response = await _getJson(
+        _tmdbUri('search/$type', {
+          'query': query,
+          'language': locale,
+          'include_adult': 'false',
+          if (year != null)
+            (type == 'tv' ? 'first_air_date_year' : 'year'): '$year',
+        }),
+      );
+      final results = response?['results'];
+      if (results is! List || results.isEmpty) return null;
+      return _bestMatch(results, title, year, isTv: type == 'tv');
+    }
+
+    var best = await search(title, language);
+    if (best == null && type == 'tv') {
+      // Some TV titles are indexed using punctuated initials, e.g.
+      // SWAT / S.W.A.T. Keep this fallback bounded to avoid excessive calls.
+      final dotted = title.replaceAllMapped(
+        RegExp(r'\b[A-Z]{3,5}\b'),
+        (match) => '${match.group(0)!.split('').join('.')}.',
+      );
+      if (dotted != title) best = await search(dotted, language);
+      if (best == null && !language.toLowerCase().startsWith('en')) {
+        best = await search(title, 'en-US');
+      }
+    }
     if (best == null) return null;
     final id = best['id'];
     if (id == null) return null;
@@ -653,32 +669,41 @@ class MetadataService {
   static Map<String, dynamic>? _bestMatch(
     List<dynamic> results,
     String title,
-    int? year,
-  ) {
+    int? year, {
+    required bool isTv,
+  }) {
     final wanted = _normalize(title);
     Map<String, dynamic>? best;
     var bestScore = -1.0;
     for (final entry in results) {
       if (entry is! Map) continue;
       final candidate = Map<String, dynamic>.from(entry);
-      final candidateTitle = _normalize(
-        _nonEmpty(candidate['title']) ??
-            _nonEmpty(candidate['name']) ??
-            _nonEmpty(candidate['original_title']) ??
-            _nonEmpty(candidate['original_name']) ??
-            '',
-      );
-      if (candidateTitle.isEmpty) continue;
-      var score = 0.0;
-      if (candidateTitle == wanted) {
-        score += 10;
-      } else if (candidateTitle.startsWith(wanted) ||
-          wanted.startsWith(candidateTitle)) {
-        score += 6;
-      } else if (candidateTitle.contains(wanted) ||
-          wanted.contains(candidateTitle)) {
-        score += 3;
+      // TMDB may return a translated title with a subtitle and the original
+      // name separately. Score both instead of discarding the original.
+      final names = <String>{
+        for (final field in ['title', 'name', 'original_title', 'original_name'])
+          if (_nonEmpty(candidate[field]) case final String name)
+            _normalize(name),
+      };
+      var titleScore = 0.0;
+      for (final name in names) {
+        if (name.isEmpty) continue;
+        var score = 0.0;
+        if (name == wanted) {
+          score = 10;
+        } else if (isTv) {
+          // A shorter parent show (SWAT) is not the requested spin-off.
+          // Accept a longer title with an exact title prefix (a subtitle).
+          if (name.startsWith('$wanted ')) score = 6;
+        } else if (name.startsWith(wanted) || wanted.startsWith(name)) {
+          score = 6;
+        } else if (name.contains(wanted) || wanted.contains(name)) {
+          score = 3;
+        }
+        if (score > titleScore) titleScore = score;
       }
+      if (titleScore == 0) continue;
+      var score = titleScore;
       final candidateYear = _yearOf(
         candidate['release_date'] ?? candidate['first_air_date'],
       );
@@ -838,7 +863,10 @@ class MetadataService {
     required String language,
   }) {
     final parsed = parseRelease(releaseTitle);
-    return '${_mediaTypeFor(mediaType, releaseTitle)}'
+    final type = _mediaTypeFor(mediaType, releaseTitle);
+    // Retry old TV negative/wrong-title cache entries after the matcher fix.
+    final cacheType = type == 'tv' ? 'tv2' : type;
+    return '$cacheType'
         '|${parsed.title.toLowerCase()}|${year ?? parsed.year ?? ''}|$language';
   }
 
@@ -986,10 +1014,17 @@ int? _minutes(String? value) {
   return match == null ? null : int.tryParse(match.group(0)!);
 }
 
-String _normalize(String value) => value
-    .toLowerCase()
-    .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
-    .trim();
+String _normalize(String value) {
+  final normalized = value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+      .trim();
+  // Fold runs of at least three initials, not arbitrary word boundaries.
+  return normalized.replaceAllMapped(
+    RegExp(r'\b(?:[a-z] ){2,}[a-z]\b'),
+    (match) => match.group(0)!.replaceAll(' ', ''),
+  );
+}
 
 // Select localized artwork explicitly, rather than relying on API order.
 String? _preferredPoster(Map<String, dynamic> json, String language) {

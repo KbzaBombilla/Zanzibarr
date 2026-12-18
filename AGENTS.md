@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-18)
 
+**2026-12-18 — Marea Build 27:** Build 26 physically recognizes the two SWAT Exiles episodes. The title lookup failed to display metadata: fix matching both translated/original names and dotted initials; add bounded TV query fallback, reject shorter parent shows and version TV name-cache keys. Actual TMDB connection and physical display remain pending.
+
 **2026-12-18 — Marea Build 26:** shared local/Cloud catalog recognizes explicit legacy Spanish chapter labels (Cap.101/Cap.0101), normalizes acronyms and refreshes stale parsed metadata; keeps content hashes and stored objects unchanged. Existing title-based TMDB lookup is reused. Device verification and CI pending.
 
 **2026-12-17 — Marea Build 25:** user confirms Cloud setup works on LG; playback reached native video initialization but failed at `VideoPlayerOptions.mixWithOthers`. Pinned webOS plugin rejects mixing and stream volume; Flutter controller also invokes default volume internally after initialization. New LG-only adapter skips default audio requests and delegates actual playback; CI/device playback pending.
@@ -245,6 +247,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Build 27: verify Spanish TMDB lookup, localized poster and synopsis on iOS/LG. Metadata configuration and actual API result not verified in the development environment.
+
 - Build 26: check existing cached Cloud entries appear under Series after update/sync; verify TMDB title matching on device. No claim that an object absent from R2 can be recovered by parsing.
 
 - Marea physical LG playback: Build 24 reports unsupported mixWithOthers; Build 25 must be verified with a supported test video on the actual TV. Do not equate packaging success with hardware playback.
@@ -283,6 +287,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Build 27: validate metadata match regressions and physical display; manual record selection remains deferred.
 
 - Build 26: verify legacy episode grouping, stale cache migration and iOS/LG installation; consider explicit manual identification later.
 
@@ -448,6 +454,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-18 — Selector de calidad Q1 «Pastillas»** (rama `visual/marea-calidad-pastillas`, sobre c2c8944). Elegido por el propietario entre 4 propuestas. `lib/library/quality_pills.dart` (`QualityPills`, `qualityPillGroups`) sustituye en la ficha de película la tarjeta con botón «Calidad». Una calidad: franja sin pregunta y «Mejor copia ›» si hay copias; varias: pastillas + «Ver todas (N) ›» (abre `showVersionPicker`, se conservan borrar e información). Episodios sin cambios. Suite: +492 ~22 -10 (las 10 ya existentes).
 
 - **2026-12-18 — Build 26:** add strict legacy chapter parser and regression coverage for acronym spelling, episode grouping, invalid chapter numbers and old cache refresh. Integration uses the owner's accepted quality-pills revision. No engine or Cloud publishing changes; full gate not runnable locally (Flutter/Rust SDK unavailable), CI requested.
+
+- **2026-12-18 — Build 27:** normalize initialisms and score both localized/original TMDB aliases. Retry TV names with dotted initials and English search only when needed; details use requested locale. New TV name-cache key avoids old negative results. Added synthetic regression tests to iOS gate; no content or credentials modified. Full gate unavailable locally.
 
 ### Key technical decisions (the *why* — don't relitigate without cause)
 

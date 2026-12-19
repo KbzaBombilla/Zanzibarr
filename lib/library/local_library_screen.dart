@@ -113,6 +113,42 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   String _movieFavorite(LocalLibraryItem item) => 'favorite:${_movieGroupKey(item)}';
   String _seriesFavorite(LocalSeries series) => 'favorite:series:${series.key}';
 
+  bool _isSeriesFavorite(LocalSeries series) =>
+      _favorites.contains(_seriesFavorite(series)) ||
+      series.aliases.any((key) => _favorites.contains('favorite:series:$key'));
+
+  Future<bool> _toggleSeriesFavorite(LocalSeries series) async {
+    final selected = _isSeriesFavorite(series);
+    final next = Set<String>.of(_favorites);
+    if (selected) {
+      next.remove(_seriesFavorite(series));
+      for (final key in series.aliases) {
+        next.remove('favorite:series:$key');
+      }
+    } else {
+      next.add(_seriesFavorite(series));
+    }
+    await _store.saveFavorites(next);
+    if (mounted) setState(() => _favorites = next);
+    return !selected;
+  }
+
+  Object? _seriesGroupsCacheKey;
+  List<LocalSeries>? _seriesGroupsCache;
+
+  List<LocalSeries> _seriesGroups() {
+    final key = (_series, _resolvedVersion);
+    final cached = _seriesGroupsCache;
+    if (cached != null && _seriesGroupsCacheKey == key) return cached;
+    final ids = <String, int>{};
+    for (final series in _series) {
+      final id = int.tryParse(_resolved[_seriesKey(series)]?.tmdbId ?? '');
+      if (id != null && id > 0) ids[series.key] = id;
+    }
+    _seriesGroupsCacheKey = key;
+    return _seriesGroupsCache = mergeResolvedSeries(_series, ids);
+  }
+
   bool _isMovieFavorite(LocalLibraryItem item) =>
       _favorites.contains(_movieFavorite(item)) ||
       _favorites.contains('favorite:${_movieKey(item)}');
@@ -925,8 +961,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           metadata: _seriesMeta(series),
           onPlay: _play,
           onActions: _showActions,
-          favorite: _favorites.contains(_seriesFavorite(series)),
-          onFavorite: () => _toggleFavorite(_seriesFavorite(series)),
+          favorite: _isSeriesFavorite(series),
+          onFavorite: () => _toggleSeriesFavorite(series),
         ),
       ),
     );
@@ -1007,8 +1043,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             subtitle: Text(_label('Recuperar todas las copias retiradas.', 'Recover all removed copies.')),
             onTap: _busy || _loading ? null : _restoreCleanupTrash,
           ),
-          Text(_label('${_movieGroups().length} películas · ${_series.length} series',
-            '${_movieGroups().length} movies · ${_series.length} series')),
+          Text(_label('${_movieGroups().length} películas · ${_seriesGroups().length} series',
+            '${_movieGroups().length} movies · ${_seriesGroups().length} series')),
         ]),
       );
     }
@@ -1075,7 +1111,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               ? TabBar(
                   tabs: [
                     Tab(text: '${l10n.libraryMovies} (${_movieGroups().length})'),
-                    Tab(text: '${l10n.librarySeries} (${_series.length})'),
+                    Tab(text: '${l10n.librarySeries} (${_seriesGroups().length})'),
                   ],
                 )
               : null,
@@ -1260,7 +1296,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                     fallbackTitle: series.title.isNotEmpty
                         ? series.title
                         : 'TMDB ${series.tmdbId ?? ''}',
-                    subtitle: l10n.libraryEpisodes('${series.episodes.length}'),
+                    subtitle: l10n.libraryEpisodes('${series.episodeCount}'),
                     icon: Icons.tv_rounded,
                     onTap: () => _openSeries(series),
                   );
@@ -1311,11 +1347,11 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     final movies = groups.values.map((versions) => versions.first).toList()
       ..sort((a, b) => _compare(_movieKey(a), a.title, a.year,
           _movieKey(b), b.title, b.year));
-    final series = List<LocalSeries>.of(_series)
+    final series = List<LocalSeries>.of(_seriesGroups())
       ..sort((a, b) => _compare(_seriesKey(a), _seriesTitle(a), null,
           _seriesKey(b), _seriesTitle(b), null));
     final favMovies = movies.where((m) => groups[_movieGroupKey(m)]!.any(_isMovieFavorite)).toList();
-    final favSeries = series.where((x) => _favorites.contains(_seriesFavorite(x))).toList();
+    final favSeries = series.where((x) => _isSeriesFavorite(x)).toList();
     Widget movieTile(LocalLibraryItem item) {
       final versions = groups[_movieGroupKey(item)] ?? [item];
       return _PosterTile(
@@ -1361,15 +1397,15 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           metadata: _seriesMeta(x),
           open: () => _openSeries(x),
           play: () => _openSeries(x),
-          favorite: _favorites.contains(_seriesFavorite(x)),
-          toggleFavorite: () => _toggleFavorite(_seriesFavorite(x)),
+          favorite: _isSeriesFavorite(x),
+          toggleFavorite: () => _toggleSeriesFavorite(x),
         ),
     ]..sort((a, b) => rank(a.key).compareTo(rank(b.key)));
     Widget seriesTile(LocalSeries item) => _PosterTile(
       key: ValueKey('home:${_seriesKey(item)}'),
       metadata: _seriesMeta(item),
       fallbackTitle: item.title.isNotEmpty ? item.title : 'TMDB ${item.tmdbId ?? ''}',
-      subtitle: l10n.libraryEpisodes('${item.episodes.length}'),
+      subtitle: l10n.libraryEpisodes('${item.episodeCount}'),
       icon: Icons.tv_rounded,
       onTap: () => _openSeries(item),
     );
@@ -1460,8 +1496,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         .map((versions) => versions.first).toList()
       ..sort((a, b) => _compare(_movieKey(a), a.title, a.year,
           _movieKey(b), b.title, b.year));
-    final baseSeries = _series.where((series) =>
-        (_destination != 2 || _favorites.contains(_seriesFavorite(series))) &&
+    final baseSeries = _seriesGroups().where((series) =>
+        (_destination != 2 || _isSeriesFavorite(series)) &&
         _matches(_seriesKey(series), _seriesTitle(series))).toList();
     final seriesItems = baseSeries
         .where((series) => _metaFilterMatch(_seriesKey(series), null)).toList()
@@ -1530,7 +1566,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     for (final versions in _movieGroups().values) {
       add(_movieKey(versions.first), versions.first.year);
     }
-    for (final series in _series) {
+    for (final series in _seriesGroups()) {
       add(_seriesKey(series), null);
     }
     return (genres: genres, decades: decades, unresolved: unresolved);

@@ -130,6 +130,45 @@ void main() {
           episode: e,
         );
 
+    test('merges TV groups after metadata resolves, retaining episode copies', () {
+      final raw = groupSeries([
+        for (var n = 1; n <= 7; n++) ep('main$n', null, 1, n, 'Example Show'),
+        ep('alternate5', null, 1, 5, 'Example.Show'),
+        ep('unrelated', null, 1, 1, 'Another Show'),
+      ]);
+      expect(mergeResolvedSeries(raw, {}), hasLength(3));
+      final merged = mergeResolvedSeries(raw, {
+        'title:example show': 101,
+        'title:example.show': 101,
+        'title:another show': 102,
+      });
+      expect(merged, hasLength(2));
+      final series = merged.singleWhere((s) => s.tmdbId == 101);
+      expect(series.episodeCount, 7);
+      expect(series.episodes, hasLength(8));
+      expect(series.episodes.where((e) => e.episode == 5).map((e) => e.nzbPath),
+          unorderedEquals(['main5', 'alternate5']));
+      expect(series.aliases, containsAll(['title:example show', 'title:example.show']));
+      expect(raw, hasLength(3));
+    });
+
+    test('prefers explicit IDs and does not merge conflicting IDs', () {
+      final raw = groupSeries([
+        ep('a', 101, 2, 1),
+        ep('b', null, 1, 1, 'Alias'),
+        ep('c', 102, 1, 1),
+      ]);
+      final result = mergeResolvedSeries(raw, {
+        'title:alias': 101,
+        'tmdb:102': 101,
+      });
+      expect(result, hasLength(2));
+      final series = result.singleWhere((s) => s.tmdbId == 101);
+      expect(series.key, 'tmdb:101');
+      expect(series.episodes.map((e) => e.nzbPath), ['b', 'a']);
+      expect(series.aliases, contains('title:alias'));
+    });
+
     test('groups by tmdbid, sorts episodes, ignores movies', () {
       final movie = LocalLibraryItem(
         nzbPath: 'm',

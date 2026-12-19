@@ -64,6 +64,7 @@ class LocalSeries {
     required this.title,
     required this.tmdbId,
     required this.episodes,
+    this.aliases = const [],
   });
 
   final String key;
@@ -75,6 +76,11 @@ class LocalSeries {
 
   /// Sezon ve bölüm numarasına göre sıralı.
   final List<LocalLibraryItem> episodes;
+
+  /// Original grouping keys, retained for existing favorites.
+  final List<String> aliases;
+
+  int get episodeCount => episodes.map((e) => (e.season, e.episode)).toSet().length;
 
   List<int> get seasons =>
       episodes.map((e) => e.season!).toSet().toList()..sort();
@@ -107,6 +113,55 @@ List<LocalSeries> groupSeries(Iterable<LocalLibraryItem> items) {
     return a.title.toLowerCase().compareTo(b.title.toLowerCase());
   });
   return series;
+}
+
+/// Merge groups only when their TV metadata identifies the same TMDB series.
+/// Keep distinct NZB paths as playable alternatives and never change storage.
+List<LocalSeries> mergeResolvedSeries(
+  Iterable<LocalSeries> raw,
+  Map<String, int> resolvedIds,
+) {
+  final groups = <String, List<LocalSeries>>{};
+  for (final series in raw) {
+    final id = series.tmdbId ?? resolvedIds[series.key];
+    groups.putIfAbsent(id == null ? series.key : 'tmdb:$id', () => []).add(series);
+  }
+  final result = <LocalSeries>[];
+  for (final group in groups.values) {
+    if (group.length == 1) {
+      result.add(group.single);
+      continue;
+    }
+    // Prefer a stable explicit-ID group, otherwise a deterministic raw key.
+    group.sort((a, b) {
+      if ((a.tmdbId != null) != (b.tmdbId != null)) {
+        return a.tmdbId != null ? -1 : 1;
+      }
+      return a.key.compareTo(b.key);
+    });
+    final first = group.first;
+    final seen = <String>{};
+    final episodes = [
+      for (final series in group)
+        for (final episode in series.episodes)
+          if (seen.add(episode.nzbPath)) episode,
+    ]..sort((a, b) {
+        final bySeason = a.season!.compareTo(b.season!);
+        if (bySeason != 0) return bySeason;
+        final byEpisode = a.episode!.compareTo(b.episode!);
+        return byEpisode != 0 ? byEpisode : a.nzbPath.compareTo(b.nzbPath);
+      });
+    result.add(LocalSeries(
+      key: first.key,
+      title: first.title,
+      tmdbId: first.tmdbId ?? resolvedIds[first.key],
+      episodes: episodes,
+      aliases: [
+        for (final series in group) ...[series.key, ...series.aliases],
+      ],
+    ));
+  }
+  return result;
 }
 
 final _tmdbIdPattern = RegExp(r'tmdb(?:id)?[=:-](\d+)', caseSensitive: false);

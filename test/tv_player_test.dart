@@ -16,6 +16,7 @@ import 'package:zanzibarr/player/tv/tv_player_screen.dart';
 import 'package:zanzibarr/player/tv/tv_stream_backend.dart';
 import 'package:zanzibarr/player/tv/webos_video_platform.dart';
 import 'package:zanzibarr/settings/provider_settings.dart';
+import 'package:zanzibarr/theme/marea_tv.dart';
 import 'package:zanzibarr/src/rust/api/streaming.dart';
 
 import 'l10n_test_helper.dart';
@@ -120,6 +121,7 @@ void main() {
       String? entryKey,
       String? audioLanguage,
       PlaybackDefaults? defaults,
+      bool nativeScale = false,
     }) async {
       final store = MediaPreferencesStore(storage: preferences);
       if (defaults != null) {
@@ -134,8 +136,7 @@ void main() {
           value.encode(),
         );
       }
-      await tester.pumpWithL10n(
-        TvPlayerScreen(
+      final screen = TvPlayerScreen(
           nzbPath: '/tmp/show.nzb',
           initialEntryKey: entryKey,
           platform: platform,
@@ -144,12 +145,31 @@ void main() {
           historyStore: PlaybackHistoryStore(storage: history),
           watchedStore: WatchedEpisodeStore(storage: watched),
           streamBackend: stream,
-        ),
       );
+      await tester.pumpWithL10n(nativeScale
+          ? MareaTvScale(nativeVideoAware: true, child: screen)
+          : screen);
       for (var i = 0; i < 12; i++) {
         await tester.pump(const Duration(milliseconds: 80));
       }
     }
+
+    testWidgets('webOS video uses full panel layout while chrome remains enlarged', (tester) async {
+      final oldTv = MareaTv.enabled;
+      MareaTv.enabled = true;
+      addTearDown(() => MareaTv.enabled = oldTv);
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpPlayer(tester, entryKey: 'direct:e1',
+          platform: TvPlatform.webos, nativeScale: true);
+      expect(MareaTv.nativeVideoOwners.value, 1);
+      expect(tester.getSize(find.byType(VideoPlayer)), const Size(1920, 1080));
+      expect(tester.getSize(find.byType(TvPlayerControls)), const Size(1280, 720));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+      expect(MareaTv.nativeVideoOwners.value, 0);
+    });
 
     testWidgets('opens the native stream and applies saved audio language', (
       tester,

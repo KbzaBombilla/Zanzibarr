@@ -28,6 +28,7 @@ import '../subtitle_search_dialog.dart';
 import '../up_next_overlay.dart';
 import '../library_episode_run.dart';
 import '../../library/local_library.dart';
+import '../../theme/marea_tv.dart';
 import 'tv_audio_tracks.dart';
 import 'tv_platform.dart';
 import '../display_title.dart';
@@ -130,12 +131,27 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   Timer? _historyTimer;
 
   late final _remote = _TvRemoteHandle(this);
+  VoidCallback? _releaseNativeViewport;
+  bool get _nativeViewport => MareaTv.enabled && widget.platform == TvPlatform.webos;
+
+  Widget _scaledChrome(Widget child) =>
+      _nativeViewport ? MareaTvScale(child: child) : child;
 
   @override
   void initState() {
     super.initState();
     RemotePlaybackHub.instance.attach(_remote);
-    unawaited(_start());
+    if (_nativeViewport) {
+      // Changing the navigator layout during a child build is illegal.
+      // Acquire the unscaled viewport before creating the native video view.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _releaseNativeViewport = MareaTv.acquireNativeVideoViewport();
+        unawaited(_start());
+      });
+    } else {
+      unawaited(_start());
+    }
   }
 
   bool _titleRequested = false;
@@ -840,6 +856,11 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   @override
   void dispose() {
     RemotePlaybackHub.instance.detach(_remote);
+    final release = _releaseNativeViewport;
+    _releaseNativeViewport = null;
+    if (release != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => release());
+    }
     _controlsTimer?.cancel();
     _historyTimer?.cancel();
     _keyboardFocusNode.dispose();
@@ -934,7 +955,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: _error != null ? _buildErrorView() : _buildPlayerView(),
+      body: _error != null ? _scaledChrome(_buildErrorView()) : _buildPlayerView(),
     );
   }
 
@@ -994,90 +1015,95 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
                 aspectRatio: controller.value.aspectRatio,
                 child: VideoPlayer(controller),
               ),
-            )
-          else
-            Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox.square(
-                    dimension: 42,
-                    child: CircularProgressIndicator(strokeWidth: 3),
+            ),
+          _scaledChrome(Stack(
+            fit: StackFit.expand,
+            children: [
+              if (controller == null || !controller.value.isInitialized)
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox.square(
+                        dimension: 42,
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      ),
+                      const SizedBox(height: 16),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 32),
+                        child: Text(
+                          _status,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white60),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 16),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    child: Text(
-                      _status,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white60),
-                    ),
+                ),
+              if (_subtitleEnabled && controller != null)
+                ClosedCaption(
+                  text: controller.value.caption.text,
+                  textStyle: TextStyle(
+                    color: _subtitleColor,
+                    fontSize: 26 * _preferences.subtitleScale,
+                    fontFamily: switch (_preferences.subtitleFont) {
+                      'serif' => 'Noto Serif',
+                      'mono' => 'Noto Sans Mono',
+                      _ => 'Noto Sans',
+                    },
+                    backgroundColor: Colors.black54,
                   ),
-                ],
+                ),
+              TvPlayerControls(
+                visible: _controlsVisible,
+                ready: _ready,
+                playing: _playing,
+                buffering: _buffering,
+                filename: _shownTitle,
+                status: _ready ? '$_status · ${widget.platform.playerBadge}' : _status,
+                position: _position,
+                duration: _duration,
+                rate: _rate,
+                volume: _volume,
+                volumeSupported: widget.platform.supportsInAppVolume,
+                audioTracks: _audioTracks,
+                subtitleEnabled: _subtitleEnabled,
+                playButtonFocusNode: _playButtonFocusNode,
+                onClose: () => unawaited(_close()),
+                onTogglePlay: () => unawaited(_togglePlay()),
+                onSeek: (target) => unawaited(_controller?.seekTo(target)),
+                onSeekRelative: (offset) => unawaited(_seekRelative(offset)),
+                onRate: (value) => unawaited(_setRate(value)),
+                onVolume: (value) => unawaited(_setVolume(value)),
+                onAudioTrack: (id) => unawaited(_selectAudioTrack(id)),
+                onToggleSubtitles: () => unawaited(_toggleSubtitles()),
+                onSearchSubtitles: () => unawaited(_openSubtitleSearch()),
               ),
-            ),
-          if (_subtitleEnabled && controller != null)
-            ClosedCaption(
-              text: controller.value.caption.text,
-              textStyle: TextStyle(
-                color: _subtitleColor,
-                fontSize: 26 * _preferences.subtitleScale,
-                fontFamily: switch (_preferences.subtitleFont) {
-                  'serif' => 'Noto Serif',
-                  'mono' => 'Noto Sans Mono',
-                  _ => 'Noto Sans',
-                },
-                backgroundColor: Colors.black54,
-              ),
-            ),
-          TvPlayerControls(
-            visible: _controlsVisible,
-            ready: _ready,
-            playing: _playing,
-            buffering: _buffering,
-            filename: _shownTitle,
-            status: _ready ? '$_status · ${widget.platform.playerBadge}' : _status,
-            position: _position,
-            duration: _duration,
-            rate: _rate,
-            volume: _volume,
-            volumeSupported: widget.platform.supportsInAppVolume,
-            audioTracks: _audioTracks,
-            subtitleEnabled: _subtitleEnabled,
-            playButtonFocusNode: _playButtonFocusNode,
-            onClose: () => unawaited(_close()),
-            onTogglePlay: () => unawaited(_togglePlay()),
-            onSeek: (target) => unawaited(_controller?.seekTo(target)),
-            onSeekRelative: (offset) => unawaited(_seekRelative(offset)),
-            onRate: (value) => unawaited(_setRate(value)),
-            onVolume: (value) => unawaited(_setVolume(value)),
-            onAudioTrack: (id) => unawaited(_selectAudioTrack(id)),
-            onToggleSubtitles: () => unawaited(_toggleSubtitles()),
-            onSearchSubtitles: () => unawaited(_openSubtitleSearch()),
-          ),
-          if (_ready && !_subtitlePanelVisible && !_hasUpNext && _displayTitle != null)
-            NowWatchingBanner(
-              title: _displayTitle!,
-              controlsVisible: _controlsVisible || !_playing,
-            ),
-          if (_ready && !_subtitlePanelVisible && !_hasUpNext)
-            Positioned(top: 88, right: 24, child: IntroActions(
-              controller: _intro, position: _position, duration: _duration,
-              showSettings: _controlsVisible,
-              onChanged: () { if (mounted) setState(() {}); },
-              onSkip: (target) => unawaited(_seekRelative(target - _position)),
-            )),
-          if (_subtitlePanelVisible) _buildSubtitlePanel(),
-          if (_hasUpNext && !_subtitlePanelVisible)
-            UpNextOverlay(
-              countdownEnabled: _completionHandled || (_playing && !_buffering),
-              entryName: _libraryUpNext ?? nowWatchingTitle(playbackTitleFromName(_upNext!.name,
-                  languageCode: Localizations.localeOf(context).languageCode),
-                  languageCode: Localizations.localeOf(context).languageCode),
-              onPlayNow: () => unawaited(_playUpNextNow()),
-              onCancel: _dismissUpNext,
-              onClearQueue: _upNext == null ? null : _clearUpNextQueue,
-            ),
+              if (_ready && !_subtitlePanelVisible && !_hasUpNext && _displayTitle != null)
+                NowWatchingBanner(
+                  title: _displayTitle!,
+                  controlsVisible: _controlsVisible || !_playing,
+                ),
+              if (_ready && !_subtitlePanelVisible && !_hasUpNext)
+                Positioned(top: 88, right: 24, child: IntroActions(
+                  controller: _intro, position: _position, duration: _duration,
+                  showSettings: _controlsVisible,
+                  onChanged: () { if (mounted) setState(() {}); },
+                  onSkip: (target) => unawaited(_seekRelative(target - _position)),
+                )),
+              if (_subtitlePanelVisible) _buildSubtitlePanel(),
+              if (_hasUpNext && !_subtitlePanelVisible)
+                UpNextOverlay(
+                  countdownEnabled: _completionHandled || (_playing && !_buffering),
+                  entryName: _libraryUpNext ?? nowWatchingTitle(playbackTitleFromName(_upNext!.name,
+                      languageCode: Localizations.localeOf(context).languageCode),
+                      languageCode: Localizations.localeOf(context).languageCode),
+                  onPlayNow: () => unawaited(_playUpNextNow()),
+                  onCancel: _dismissUpNext,
+                  onClearQueue: _upNext == null ? null : _clearUpNextQueue,
+                ),
+            ],
+          )),
         ],
       ),
     );

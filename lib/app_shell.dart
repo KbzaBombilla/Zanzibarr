@@ -196,9 +196,9 @@ class ZanzibarrApp extends StatelessWidget {
         themeMode: controller?.themeMode ?? ThemeMode.dark,
         theme: MareaTheme.light(),
         darkTheme: MareaTheme.dark(),
-        // TV: every screen drawn 1.5× so it reads from the sofa.
+        // TV: scale Flutter UI, but keep the native webOS video viewport at 1x.
         builder: MareaTv.enabled
-            ? (context, child) => MareaTvScale(child: child!)
+            ? (context, child) => MareaTvScale(nativeVideoAware: true, child: child!)
             : null,
         home: home ?? HomeScreen(uiPreferences: controller),
       ),

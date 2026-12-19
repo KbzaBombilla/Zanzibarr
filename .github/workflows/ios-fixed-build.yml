@@ -52,17 +52,21 @@ jobs:
           node --test cloud/r2-worker/worker.test.mjs
           python3 -m unittest discover -s cloud -p 'test_*.py'
 
+      # TV-only pushes still execute all regression tests but do not package an IPA.
       - name: flutter build ios (release, sin firmar)
+        if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[tv-only]') }}
         run: flutter build ios --release --no-codesign
 
       # Runner.app -> Payload/ -> .ipa (la firma la hace el usuario).
       - name: Empaquetar (ipa)
+        if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[tv-only]') }}
         run: |
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qr Marea-iOS-2.4-R2.ipa Payload
 
       - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[tv-only]') }}
         with:
           name: Marea-iOS-2.4-R2
           path: Marea-iOS-2.4-R2.ipa

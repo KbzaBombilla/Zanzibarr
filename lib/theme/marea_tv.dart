@@ -13,6 +13,20 @@ abstract final class MareaTv {
   /// becomes a 1280×720 canvas, so every screen (including those without a
   /// TV layout of their own, such as settings or dialogs) reads from the sofa.
   static const scale = 1.5;
+
+  // Native webOS video surfaces use layout coordinates, not Flutter paint
+  // transforms. While a player owns the viewport, keep the navigator at 1x.
+  static final ValueNotifier<int> nativeVideoOwners = ValueNotifier(0);
+
+  static VoidCallback acquireNativeVideoViewport() {
+    nativeVideoOwners.value++;
+    var released = false;
+    return () {
+      if (released) return;
+      released = true;
+      nativeVideoOwners.value--;
+    };
+  }
 }
 
 /// Draws [child] [MareaTv.scale] times larger: the layout sees a smaller
@@ -23,15 +37,27 @@ class MareaTvScale extends StatelessWidget {
     super.key,
     required this.child,
     this.scale = MareaTv.scale,
+    this.nativeVideoAware = false,
   });
 
   final Widget child;
   final double scale;
+  final bool nativeVideoAware;
 
   @override
   Widget build(BuildContext context) {
+    if (!nativeVideoAware) return _layout(context, scale, child);
+    return ValueListenableBuilder<int>(
+      valueListenable: MareaTv.nativeVideoOwners,
+      child: child,
+      builder: (context, owners, child) =>
+          _layout(context, owners > 0 ? 1.0 : scale, child!),
+    );
+  }
+
+  Widget _layout(BuildContext context, double effectiveScale, Widget child) {
     final media = MediaQuery.of(context);
-    final logical = media.size / scale;
+    final logical = media.size / effectiveScale;
     return FittedBox(
       fit: BoxFit.fill,
       alignment: Alignment.topLeft,
@@ -40,10 +66,10 @@ class MareaTvScale extends StatelessWidget {
         child: MediaQuery(
           data: media.copyWith(
             size: logical,
-            devicePixelRatio: media.devicePixelRatio * scale,
-            padding: media.padding / scale,
-            viewPadding: media.viewPadding / scale,
-            viewInsets: media.viewInsets / scale,
+            devicePixelRatio: media.devicePixelRatio * effectiveScale,
+            padding: media.padding / effectiveScale,
+            viewPadding: media.viewPadding / effectiveScale,
+            viewInsets: media.viewInsets / effectiveScale,
           ),
           child: child,
         ),

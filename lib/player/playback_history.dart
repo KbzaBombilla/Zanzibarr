@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:image/image.dart' as img;
 
@@ -200,8 +201,7 @@ class WatchedEpisodeEntry {
   int get hashCode => Object.hash(nzbPath, entryKey, title, watchedAtMs);
 }
 
-/// İzlenmiş bölüm kayıtlarını güvenli depoda (şifreli) tutar; en yeni kayıt
-/// başta olacak şekilde sıralıdır ve liste [_maxEntries] ile sınırlanır.
+/// Durable watched episodes, ordered newest first, independent of resume history.
 class WatchedEpisodeStore {
   WatchedEpisodeStore({PlayerPreferenceStorage? storage})
     : _storage = storage ?? FlutterSecurePlayerPreferenceStorage();
@@ -209,7 +209,9 @@ class WatchedEpisodeStore {
   final PlayerPreferenceStorage _storage;
 
   static const storageKey = 'zanzibarr.watched_episodes.v1';
-  static const _maxEntries = 400;
+  // Watched state is not a recent-history list: never evict old episodes.
+  static final changes = ValueNotifier<int>(0);
+  static const singleEpisodeKey = 'marea:single';
 
   Future<List<WatchedEpisodeEntry>> load() async {
     final encoded = await _storage.read(storageKey);
@@ -246,8 +248,7 @@ class WatchedEpisodeStore {
     return keys;
   }
 
-  /// Kaydı ekler veya günceller; liste [_maxEntries] kaydı aşmaz
-  /// (en eski izlenme düşer).
+  /// Upsert a watched episode without evicting older records.
   Future<void> add(WatchedEpisodeEntry entry) {
     return _serializedHistoryMutation(() async {
       final entries = List.of(await load());
@@ -257,16 +258,7 @@ class WatchedEpisodeStore {
             existing.entryKey == entry.entryKey,
       );
       entries.insert(0, entry);
-      if (entries.length > _maxEntries) {
-        entries.removeRange(_maxEntries, entries.length);
-      }
-      await _storage.write(
-        storageKey,
-        jsonEncode(<String, Object>{
-          'version': 1,
-          'entries': [for (final item in entries) item.toJson()],
-        }),
-      );
+      await _write(entries);
     });
   }
 
@@ -279,14 +271,36 @@ class WatchedEpisodeStore {
             existing.nzbPath == nzbPath &&
             (entryKey == null || existing.entryKey == entryKey),
       );
-      await _storage.write(
-        storageKey,
-        jsonEncode(<String, Object>{
-          'version': 1,
-          'entries': [for (final item in entries) item.toJson()],
-        }),
-      );
+      await _write(entries);
     });
+  }
+
+  /// Update all versions of a library episode (or a whole series) atomically.
+  Future<void> setPathsWatched(Map<String, String> paths, {required bool watched}) {
+    return _serializedHistoryMutation(() async {
+      final entries = List.of(await load());
+      if (watched) {
+        final existing = entries.map((e) => e.nzbPath).toSet();
+        final now = DateTime.now().millisecondsSinceEpoch;
+        entries.insertAll(0, [
+          for (final item in paths.entries)
+            if (!existing.contains(item.key))
+              WatchedEpisodeEntry(nzbPath: item.key, entryKey: singleEpisodeKey,
+                  title: item.value, watchedAtMs: now),
+        ]);
+      } else {
+        entries.removeWhere((e) => paths.containsKey(e.nzbPath));
+      }
+      await _write(entries);
+    });
+  }
+
+  Future<void> _write(List<WatchedEpisodeEntry> entries) async {
+    await _storage.write(storageKey, jsonEncode(<String, Object>{
+      'version': 1,
+      'entries': [for (final item in entries) item.toJson()],
+    }));
+    changes.value++;
   }
 }
 
@@ -365,6 +379,16 @@ class PlaybackHistoryStore {
           'entries': [for (final e in entries) e.toJson()],
         }),
       );
+    });
+  }
+
+  Future<void> removePaths(Set<String> paths) {
+    return _serializedHistoryMutation(() async {
+      final entries = (await load()).where((e) => !paths.contains(e.nzbPath)).toList();
+      await _storage.write(storageKey, jsonEncode(<String, Object>{
+        'version': 1,
+        'entries': [for (final e in entries) e.toJson()],
+      }));
     });
   }
 

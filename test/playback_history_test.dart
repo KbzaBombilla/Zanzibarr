@@ -285,7 +285,7 @@ void main() {
       expect(entries.first.watchedAtMs, 3);
     });
 
-    test('liste en güncel 400 kayıtla sınırlı', () async {
+    test('watched episodes survive more than 400 entries', () async {
       final storage = _MemoryPreferenceStorage();
       final store = WatchedEpisodeStore(storage: storage);
 
@@ -296,9 +296,21 @@ void main() {
       }
 
       final entries = await store.load();
-      expect(entries, hasLength(400));
+      expect(entries, hasLength(405));
       expect(entries.first.nzbPath, '/media/paket-404.nzb');
-      expect(entries.last.nzbPath, '/media/paket-5.nzb');
+      expect(entries.last.nzbPath, '/media/paket-0.nzb');
+    });
+
+    test('bulk watch and unwatch preserves unrelated entries', () async {
+      final store = WatchedEpisodeStore(storage: _MemoryPreferenceStorage());
+      await store.add(watched('/media/other.nzb', key: 'rar:e01'));
+      const paths = {'/media/episode1080.nzb': 'ep1', '/media/episode4k.nzb': 'ep1'};
+      await store.setPathsWatched(paths, watched: true);
+      expect((await store.load()).length, 3);
+      await store.setPathsWatched(paths, watched: true);
+      expect((await store.load()).length, 3);
+      await store.setPathsWatched(paths, watched: false);
+      expect((await store.load()).single.nzbPath, '/media/other.nzb');
     });
 
     test('bozuk JSON boş listeye düşer', () async {

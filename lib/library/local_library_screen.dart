@@ -20,6 +20,7 @@ import '../theme/marea_glass.dart';
 import '../theme/marea_theme.dart';
 import '../theme/marea_tv.dart';
 import 'local_library.dart';
+import 'library_watch_state.dart';
 import 'cloud_library.dart';
 import 'cloud_library_settings.dart';
 import '../catalog/castilian_trailer.dart';
@@ -89,6 +90,30 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   int _catalogTab = 0;
   int _catalogTabRequest = 0;
   Set<String> _favorites = <String>{};
+  Set<String> _watchedSeriesPaths = const {};
+  int _watchGeneration = 0;
+
+  void _onWatchedChanged() => unawaited(_refreshWatched());
+
+  Future<void> _refreshWatched() async {
+    final generation = ++_watchGeneration;
+    try {
+      final entries = await WatchedEpisodeStore().load();
+      if (mounted && generation == _watchGeneration) {
+        setState(() => _watchedSeriesPaths = entries.map((e) => e.nzbPath).toSet());
+      }
+    } catch (_) {}
+  }
+
+  String _seriesSubtitle(LocalSeries series) {
+    final state = LibraryWatchState(series.episodes, _watchedSeriesPaths);
+    if (state.allAvailableWatched) return _label('✓ Todos vistos', '✓ All watched');
+    if (state.watched.isNotEmpty) {
+      return _label('${state.watched.length}/${state.available.length} vistos',
+          '${state.watched.length}/${state.available.length} watched');
+    }
+    return AppLocalizations.of(context).libraryEpisodes('${series.episodeCount}');
+  }
   Map<String, int> _arrivals = const {};
   // Quick filters (catalog and My list). Resolution uses _qualityRank:
   // 4 = 4K, 3 = 1080p. Quality applies to movies only (it varies per episode).
@@ -414,6 +439,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     LocalLibraryStore.changes.addListener(_onLibraryChanged);
+    WatchedEpisodeStore.changes.addListener(_onWatchedChanged);
+    unawaited(_refreshWatched());
     if (widget.catalogHome && _store.supportsSyncFolder) {
       _syncTimer = Timer.periodic(const Duration(seconds: 30),
           (_) => unawaited(_pollFolder()));
@@ -434,6 +461,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     WidgetsBinding.instance.removeObserver(this);
     _homeTint.dispose();
     LocalLibraryStore.changes.removeListener(_onLibraryChanged);
+    WatchedEpisodeStore.changes.removeListener(_onWatchedChanged);
     _syncTimer?.cancel();
     _generation++;
     _metadataRefresh?.cancel();
@@ -1360,7 +1388,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                     fallbackTitle: series.title.isNotEmpty
                         ? series.title
                         : 'TMDB ${series.tmdbId ?? ''}',
-                    subtitle: l10n.libraryEpisodes('${series.episodeCount}'),
+                    subtitle: _seriesSubtitle(series),
                     icon: Icons.tv_rounded,
                     onTap: () => _openSeries(series),
                   );
@@ -1469,7 +1497,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       key: ValueKey('home:${_seriesKey(item)}'),
       metadata: _seriesMeta(item),
       fallbackTitle: item.title.isNotEmpty ? item.title : 'TMDB ${item.tmdbId ?? ''}',
-      subtitle: l10n.libraryEpisodes('${item.episodeCount}'),
+      subtitle: _seriesSubtitle(item),
       icon: Icons.tv_rounded,
       onTap: () => _openSeries(item),
     );
@@ -2380,6 +2408,12 @@ class _SeriesScreenState extends State<_SeriesScreen> {
   final _catalog = CatalogService();
   final Map<(int, int), CatalogEpisode> _episodeInfo = {};
   List<CatalogSeason> _officialSeasons = const [];
+  String? _seriesStatus;
+  bool _watchBusy = false;
+  bool _watchLoaded = false;
+  int _progressGeneration = 0;
+
+  void _onWatchedChanged() => unawaited(_loadProgress());
   final Set<String> _watchedPaths = {};
   final Map<String, double> _progressByPath = {};
   bool _requestedMetadata = false;
@@ -2391,17 +2425,20 @@ class _SeriesScreenState extends State<_SeriesScreen> {
     super.didChangeDependencies();
     if (_requestedMetadata) return;
     _requestedMetadata = true;
+    WatchedEpisodeStore.changes.addListener(_onWatchedChanged);
     final language = Localizations.localeOf(context).toLanguageTag();
     unawaited(_loadEpisodeMetadata(language));
     unawaited(_loadProgress());
   }
 
   Future<void> _loadProgress() async {
+    final generation = ++_progressGeneration;
     try {
       final watched = await WatchedEpisodeStore().load();
       final history = await PlaybackHistoryStore().load();
-      if (!mounted) return;
+      if (!mounted || generation != _progressGeneration) return;
       setState(() {
+        _watchLoaded = true;
         _watchedPaths
           ..clear()
           ..addAll(watched.map((e) => e.nzbPath));
@@ -2419,7 +2456,10 @@ class _SeriesScreenState extends State<_SeriesScreen> {
       if (id == null || !mounted) return;
       final details = await _catalog.tvDetails(id, language: language);
       if (!mounted) return;
-      setState(() => _officialSeasons = details?.seasons ?? const []);
+      setState(() {
+        _officialSeasons = details?.seasons ?? const [];
+        _seriesStatus = details?.status;
+      });
       // Fetch one request per season, never per file or alternative version.
       final seasons = <int>{
         ..._episodes.map((e) => e.season).whereType<int>(),
@@ -2445,9 +2485,45 @@ class _SeriesScreenState extends State<_SeriesScreen> {
   bool _watched(List<LocalLibraryItem> versions) =>
       versions.any((e) => _watchedPaths.contains(e.nzbPath));
 
+  Future<void> _setWatched(List<LocalLibraryItem> items, bool watched,
+      {bool entireSeries = false}) async {
+    if (_watchBusy || !_watchLoaded || _playing) return;
+    if (entireSeries) {
+      final confirmed = await showDialog<bool>(context: context, builder: (ctx) =>
+        AlertDialog(
+          title: Text(watched
+              ? _detailLabel(ctx, 'Marcar toda la serie como vista', 'Mark entire series watched')
+              : _detailLabel(ctx, 'Desmarcar toda la serie', 'Mark entire series unwatched')),
+          content: Text(_detailLabel(ctx,
+              'Se aplicará a los capítulos que tienes actualmente en la biblioteca, en todas sus calidades.',
+              'This applies to episodes currently in your library, in all qualities.')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false),
+                child: Text(_detailLabel(ctx, 'Cancelar', 'Cancel'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true),
+                child: Text(_detailLabel(ctx, 'Confirmar', 'Confirm'))),
+          ],
+        ));
+      if (confirmed != true || !mounted || _watchBusy || _playing) return;
+    }
+    setState(() => _watchBusy = true);
+    try {
+      final paths = {for (final item in items) item.nzbPath: item.releaseName};
+      await WatchedEpisodeStore().setPathsWatched(paths, watched: watched);
+      if (watched) await PlaybackHistoryStore().removePaths(paths.keys.toSet());
+      await _loadProgress();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_detailLabel(context, 'No se pudo guardar el estado de visionado.',
+            'Could not save watched status.'))));
+    } finally {
+      if (mounted) setState(() => _watchBusy = false);
+    }
+  }
+
   Future<void> _playSeries(LocalLibraryItem first) async {
-    if (_playing) return;
-    _playing = true;
+    if (_playing || _watchBusy) return;
+    setState(() => _playing = true);
     try {
       var item = first;
       while (mounted) {
@@ -2474,7 +2550,7 @@ class _SeriesScreenState extends State<_SeriesScreen> {
         item = next;
       }
     } finally {
-      _playing = false;
+      if (mounted) setState(() => _playing = false);
     }
   }
 
@@ -2518,6 +2594,7 @@ class _SeriesScreenState extends State<_SeriesScreen> {
 
   @override
   void dispose() {
+    WatchedEpisodeStore.changes.removeListener(_onWatchedChanged);
     _catalog.dispose();
     _tvFirstEpisode.dispose();
     super.dispose();
@@ -2608,18 +2685,26 @@ class _SeriesScreenState extends State<_SeriesScreen> {
               Text(info!.overview!, maxLines: 2, overflow: TextOverflow.ellipsis),
             if (!watched && progress > 0) LinearProgressIndicator(value: progress),
           ]),
-          trailing: SendToTv.enabled && !CloudLibrary.isCloudPath(_bestVersion(versions).nzbPath)
-              ? Row(mainAxisSize: MainAxisSize.min, children: [
-                  IconButton(
-                    tooltip: _detailLabel(context, 'Enviar a la TV', 'Send to TV'),
-                    icon: const Icon(Icons.tv_rounded),
-                    onPressed: () => unawaited(showSendToTv(context,
-                        nzbPath: _bestVersion(versions).nzbPath,
-                        title: '${widget.series.title.isNotEmpty ? widget.series.title : item.title} $code')),
-                  ),
-                  const Icon(Icons.play_arrow_rounded),
-                ])
-              : const Icon(Icons.play_arrow_rounded),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(
+              tooltip: watched
+                  ? _detailLabel(context, 'Marcar como no visto', 'Mark unwatched')
+                  : _detailLabel(context, 'Marcar como visto', 'Mark watched'),
+              icon: Icon(watched ? Icons.check_circle : Icons.check_circle_outline,
+                  color: watched ? theme.colorScheme.primary : null),
+              onPressed: !_watchLoaded || _watchBusy || _playing
+                  ? null : () => _setWatched(versions, !watched),
+            ),
+            if (SendToTv.enabled && !CloudLibrary.isCloudPath(_bestVersion(versions).nzbPath))
+              IconButton(
+                tooltip: _detailLabel(context, 'Enviar a la TV', 'Send to TV'),
+                icon: const Icon(Icons.tv_rounded),
+                onPressed: () => unawaited(showSendToTv(context,
+                    nzbPath: _bestVersion(versions).nzbPath,
+                    title: '${widget.series.title.isNotEmpty ? widget.series.title : item.title} $code')),
+              ),
+            const Icon(Icons.play_arrow_rounded),
+          ]),
           onTap: () async {
             if (versions.length == 1) {
               await _playSeries(item);
@@ -2640,6 +2725,9 @@ class _SeriesScreenState extends State<_SeriesScreen> {
       );
     }
     final unwatched = episodeGroups.values.where((versions) => !_watched(versions)).toList();
+    final watchState = LibraryWatchState(_episodes, _watchedPaths);
+    final allWatched = watchState.allAvailableWatched;
+    final seriesFinished = watchState.seriesFinished(_seriesStatus, _officialSeasons);
     // Resume an in-progress episode before starting a new one.
     final inProgress = unwatched.where((versions) =>
         versions.any((e) => (_progressByPath[e.nzbPath] ?? 0) > 0)).toList();
@@ -2654,11 +2742,26 @@ class _SeriesScreenState extends State<_SeriesScreen> {
         const SizedBox(height: 8),
         Text('${episodeGroups.length - unwatched.length}/${episodeGroups.length} '
             '${_detailLabel(context, "vistos", "watched")}'),
+        if (allWatched)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.check_circle, color: theme.colorScheme.primary),
+            title: Text(seriesFinished
+                ? _detailLabel(context, 'Serie vista', 'Series finished')
+                : _detailLabel(context, 'Todos los capítulos disponibles vistos', 'All available episodes watched')),
+          ),
         Wrap(spacing: 8, runSpacing: 8, children: [
           if (resumeItem != null)
             FilledButton.icon(onPressed: () => _playSeries(resumeItem),
               icon: const Icon(Icons.play_arrow),
               label: Text(_detailLabel(context, 'Continuar serie', 'Continue series'))),
+          OutlinedButton.icon(
+            onPressed: !_watchLoaded || _watchBusy || _playing || _episodes.isEmpty
+                ? null : () => _setWatched(_episodes, !allWatched, entireSeries: true),
+            icon: Icon(allWatched ? Icons.undo : Icons.done_all),
+            label: Text(allWatched
+                ? _detailLabel(context, 'Desmarcar todos', 'Mark all unwatched')
+                : _detailLabel(context, 'Marcar todos como vistos', 'Mark all watched'))),
           OutlinedButton.icon(onPressed: _showCalendar,
             icon: const Icon(Icons.calendar_month),
             label: Text(_detailLabel(context, 'Calendario', 'Calendar'))),

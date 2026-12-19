@@ -1033,23 +1033,7 @@ class PlayerScreenState extends State<PlayerScreen>
     }
     if (!_playbackReady) return;
     // Geçmişe son konum yazılır: tamamlanan bölümlerin kartı düşer.
-    unawaited(_saveHistoryPosition());
-    final entryKey = _resolvedEntryKey;
-    final path = widget.nzbPath;
-    final title = _info?.filename ?? '';
-    final isLibraryRun = LibraryEpisodeRun.contains(path);
-    unawaited(() async {
-      try {
-        final watchedKey = entryKey ?? ((isLibraryRun ||
-            (await LocalLibraryStore.shared.itemAtPath(path))?.isEpisode == true)
-            ? 'marea:single' : null);
-        if (watchedKey == null) return;
-        await _watchedStore.add(WatchedEpisodeEntry(
-          nzbPath: path, entryKey: watchedKey, title: title,
-          watchedAtMs: DateTime.now().millisecondsSinceEpoch,
-        ));
-      } catch (_) {}
-    }());
+    unawaited(_saveHistoryPosition(finished: true));
     if (_queue.isEmpty) {
       unawaited(() async {
         if (await LibraryEpisodeRun.offer(context, widget.nzbPath) && mounted) {
@@ -1376,27 +1360,53 @@ class PlayerScreenState extends State<PlayerScreen>
     finally { _capturingResumeFrame = false; }
   }
 
-  Future<void> _saveHistoryPosition() async {
+  Future<void> _saveHistoryPosition({bool finished = false}) async {
     if (_disposing || !_playbackReady) return;
     final duration = _duration;
-    final position = _position;
-    if (position <= const Duration(seconds: 3)) return;
+    final position = finished && duration > Duration.zero ? duration : _position;
+    final key = _resolvedEntryKey;
+    final title = _info?.filename.isNotEmpty ?? false
+        ? _info!.filename
+        : widget.nzbPath.split(RegExp(r'[/\\]')).last;
+    if (!finished && position <= const Duration(seconds: 3)) return;
     unawaited(_captureResumeFrame());
+    final entry = PlaybackHistoryEntry(
+      nzbPath: widget.nzbPath, entryKey: key, title: title,
+      positionSeconds: position.inMilliseconds / 1000,
+      durationSeconds: duration.inMilliseconds / 1000,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
     try {
-      await _historyStore.save(
-        PlaybackHistoryEntry(
-          nzbPath: widget.nzbPath,
-          entryKey: _resolvedEntryKey,
-          title: _info?.filename.isNotEmpty ?? false
-              ? _info!.filename
-              : widget.nzbPath.split(RegExp(r'[/\\]')).last,
-          positionSeconds: position.inMilliseconds / 1000,
-          durationSeconds: duration.inMilliseconds / 1000,
-          updatedAtMs: DateTime.now().millisecondsSinceEpoch,
-        ),
-      );
+      if (finished || entry.isCompleted || _recordedWatched.contains(key)) {
+        await _recordWatched(key, title);
+        if (entry.isCompleted) {
+          await _historyStore.save(entry);
+        } else {
+          await _historyStore.remove(widget.nzbPath, entryKey: key);
+        }
+      } else {
+        await _historyStore.save(entry);
+      }
     } catch (_) {
-      // Depo yazılamazsa oynatma kesilmez.
+      // History storage must never interrupt playback.
+    }
+  }
+
+  final Set<String?> _recordedWatched = {};
+  Future<void> _recordWatched(String? entryKey, String title) async {
+    if (!_recordedWatched.add(entryKey)) return;
+    final path = widget.nzbPath;
+    try {
+      final isEpisode = entryKey == null && (LibraryEpisodeRun.contains(path) ||
+          (await LocalLibraryStore.shared.itemAtPath(path))?.isEpisode == true);
+      final key = entryKey ?? (isEpisode ? WatchedEpisodeStore.singleEpisodeKey : null);
+      if (key == null) return;
+      await _watchedStore.add(WatchedEpisodeEntry(
+        nzbPath: path, entryKey: key, title: title,
+        watchedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ));
+    } catch (_) {
+      _recordedWatched.remove(entryKey);
     }
   }
 

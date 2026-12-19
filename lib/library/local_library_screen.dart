@@ -9,6 +9,7 @@ import '../catalog/catalog_widgets.dart';
 import '../accounts/account_screen.dart';
 import '../catalog/catalog_service.dart';
 import '../player/library_episode_run.dart';
+import '../player/display_title.dart';
 import '../player/playback_tabs.dart';
 import '../l10n/app_localizations.dart';
 import '../metadata/metadata_service.dart';
@@ -2536,8 +2537,12 @@ class _SeriesScreenState extends State<_SeriesScreen> {
           await widget.onPlay(item);
           break;
         }
+        final language = Localizations.localeOf(context).languageCode;
         final run = LibraryEpisodeRun(item.nzbPath,
-            next == null ? null : '${next.season}x${next.episode.toString().padLeft(2, '0')}');
+            next == null ? null : nowWatchingTitle(
+              formatPlaybackTitle(title: widget.series.title, season: next.season,
+                episode: next.episode, languageCode: language),
+              languageCode: language));
         LibraryEpisodeRun.active = run;
         try {
           await widget.onPlay(item);

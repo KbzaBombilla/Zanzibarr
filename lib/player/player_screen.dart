@@ -49,6 +49,7 @@ import 'subtitle_controls_overlay.dart';
 import 'subtitle_fonts.dart';
 import 'subtitle_search_dialog.dart';
 import 'display_title.dart';
+import 'now_watching_banner.dart';
 import 'up_next_overlay.dart';
 import 'library_episode_run.dart';
 import '../library/local_library.dart';
@@ -538,6 +539,7 @@ class PlayerScreenState extends State<PlayerScreen>
 
   // Human title shown everywhere in the player (never the file name).
   String? _displayTitle;
+  int _displayTitleGeneration = 0;
 
   String get _shownTitle {
     final title = _displayTitle;
@@ -546,6 +548,7 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _resolveDisplayTitle({String? streamName}) async {
+    final generation = ++_displayTitleGeneration;
     final language = mounted ? Localizations.localeOf(context).languageCode : 'es';
     // Instant title from the name, refined below with the library data.
     final quick = playbackTitleFromName(
@@ -560,7 +563,8 @@ class PlayerScreenState extends State<PlayerScreen>
       streamName: streamName,
       languageCode: language,
     );
-    if (!mounted || title.isEmpty || title == _displayTitle) return;
+    if (!mounted || generation != _displayTitleGeneration ||
+        title.isEmpty || title == _displayTitle) return;
     setState(() => _displayTitle = title);
   }
 
@@ -4231,6 +4235,13 @@ class PlayerScreenState extends State<PlayerScreen>
                         : null,
                   ),
                   if (_playbackReady && !_canvasEditing && !_subtitleControlsVisible &&
+                      _castSession == null && _upNext == null && !_scrubbing &&
+                      _displayTitle != null)
+                    NowWatchingBanner(
+                      title: _displayTitle!,
+                      controlsVisible: _controlsVisible || !_playing,
+                    ),
+                  if (_playbackReady && !_canvasEditing && !_subtitleControlsVisible &&
                       _castSession == null && _upNext == null && !_scrubbing)
                     Positioned(top: 80, right: 24, child: IntroActions(
                       controller: _intro, position: _position, duration: _duration,
@@ -4243,7 +4254,9 @@ class PlayerScreenState extends State<PlayerScreen>
                   // kurar (D-pad gezintisi + Geri ile iptal).
                   if (_upNext case final upNext?)
                     UpNextOverlay(
-                      entryName: upNext.name,
+                      entryName: nowWatchingTitle(playbackTitleFromName(upNext.name,
+                          languageCode: Localizations.localeOf(context).languageCode),
+                          languageCode: Localizations.localeOf(context).languageCode),
                       onPlayNow: () => unawaited(_playUpNextNow()),
                       onCancel: _dismissUpNext,
                       onClearQueue: _clearUpNextQueue,

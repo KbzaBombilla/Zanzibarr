@@ -64,19 +64,51 @@ Future<String> resolvePlaybackTitle(
   final fromStream = streamName == null
       ? null
       : parseLibraryRelease(streamName.split(RegExp(r'[\\/]')).last);
-  if (item != null && item.title.trim().isNotEmpty) {
+  if (item != null) {
     final season = item.season ?? fromStream?.season;
     final episode = item.episode ?? fromStream?.episode;
-    return formatPlaybackTitle(
-      title: item.title,
-      season: season,
-      episode: episode,
-      languageCode: languageCode,
-    );
+    var name = item.title.trim();
+    // Reborn episode names may contain only an episode title and TMDB ID.
+    // Reuse cached metadata rather than displaying a naked episode code.
+    if (item.tmdbId != null && (name.isEmpty || item.isEpisode)) {
+      try {
+        final data = await MetadataService.shared.lookupById(
+          tmdbId: item.tmdbId!,
+          mediaType: item.isEpisode ? 'tv' : 'movie',
+          language: languageCode,
+        ).timeout(const Duration(seconds: 5));
+        final resolvedName = data?.title?.trim();
+        if (resolvedName != null && resolvedName.isNotEmpty) name = resolvedName;
+      } catch (_) {}
+    }
+    if (name.isEmpty) name = fromStream?.seriesTitle ?? '';
+    if (name.isNotEmpty || (season != null && episode != null)) {
+      return formatPlaybackTitle(
+        title: name,
+        season: season,
+        episode: episode,
+        languageCode: languageCode,
+      );
+    }
   }
   if (streamName != null) {
     final title = playbackTitleFromName(streamName, languageCode: languageCode);
     if (title.isNotEmpty) return title;
   }
   return playbackTitleFromName(nzbPath, languageCode: languageCode);
+}
+
+
+/// Expand the compact player-bar code into a clearly readable episode banner.
+String nowWatchingTitle(String title, {String languageCode = 'es'}) {
+  final match = RegExp(r'^(?:(.*?) · )?[TS](\d+) · E(\d+)$').firstMatch(title);
+  if (match == null) return title;
+  final name = match.group(1) ?? '';
+  final season = int.parse(match.group(2)!);
+  final episode = int.parse(match.group(3)!);
+  final number = episode.toString().padLeft(2, '0');
+  final label = languageCode == 'es'
+      ? 'Capítulo $number · Temporada $season'
+      : 'Episode $number · Season $season';
+  return name.isEmpty ? label : '$name · $label';
 }

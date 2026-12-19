@@ -14,6 +14,8 @@ import 'metadata/metadata_service.dart';
 import 'catalog/catalog_widgets.dart';
 import 'player/player_format.dart';
 import 'player/playback_history.dart';
+import 'player/library_episode_run.dart';
+import 'player/display_title.dart';
 import 'player/playback_tabs.dart';
 import 'player/player_launcher.dart';
 import 'update/update_service.dart';
@@ -398,9 +400,42 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _openPath(String path, {String? entryKey}) async {
     try {
-      final local = await CloudLibrary.shared.preparePlayback(path);
-      if (!mounted) return;
-      await PlaybackTabsCoordinator.open(context, local, entryKey: entryKey);
+      // Series details already own their cross-NZB run. For Continue
+      // Watching, create the same short-lived handoff from the cached catalog.
+      if (LibraryEpisodeRun.active != null || PlaybackTabsCoordinator.isEnabled) {
+        final local = await CloudLibrary.shared.preparePlayback(path);
+        if (!mounted) return;
+        await PlaybackTabsCoordinator.open(context, local, entryKey: entryKey);
+      } else {
+        var current = path;
+        var selectedEntry = entryKey;
+        List<LocalLibraryItem> library = const [];
+        try {
+          library = await LocalLibraryStore.shared.loadSnapshot()
+              .timeout(const Duration(seconds: 2));
+        } catch (_) {}
+        while (mounted) {
+          final local = await CloudLibrary.shared.preparePlayback(current);
+          if (!mounted) return;
+          final next = nextFromLibrarySnapshot(library, current);
+          final language = Localizations.localeOf(context).languageCode;
+          final label = next == null ? null : nowWatchingTitle(
+            formatPlaybackTitle(title: next.title, season: next.season,
+                episode: next.episode, languageCode: language),
+            languageCode: language,
+          );
+          final run = next == null ? null : LibraryEpisodeRun(local, label);
+          if (run != null) LibraryEpisodeRun.active = run;
+          try {
+            await PlaybackTabsCoordinator.open(context, local, entryKey: selectedEntry);
+          } finally {
+            if (identical(LibraryEpisodeRun.active, run)) LibraryEpisodeRun.active = null;
+          }
+          if (run?.advance != true || next == null || !mounted) break;
+          current = next.nzbPath;
+          selectedEntry = null;
+        }
+      }
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(AppLocalizations.of(context).errorOpenNzb('$error')),

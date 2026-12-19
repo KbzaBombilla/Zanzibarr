@@ -7,7 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../src/rust/api/streaming.dart';
 
 /// Bölüm sonunda otomatik geçişten önce beklenen süre.
-const upNextCountdown = Duration(seconds: 10);
+const upNextCountdown = Duration(seconds: 15);
 
 /// Doğal sıralı aday listesinden, seçilen adayın ardından gelenleri oynatma
 /// kuyruğu olarak üretir.
@@ -42,37 +42,48 @@ class UpNextOverlay extends StatefulWidget {
     required this.entryName,
     required this.onPlayNow,
     required this.onCancel,
-    required this.onClearQueue,
+    this.onClearQueue,
     this.countdown = upNextCountdown,
   });
 
   final String entryName;
   final VoidCallback onPlayNow;
   final VoidCallback onCancel;
-  final VoidCallback onClearQueue;
+  final VoidCallback? onClearQueue;
   final Duration countdown;
 
   @override
   State<UpNextOverlay> createState() => _UpNextOverlayState();
 }
 
-class _UpNextOverlayState extends State<UpNextOverlay> {
+class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserver {
   late int _remaining = widget.countdown.inSeconds;
   Timer? _timer;
   bool _finished = false;
+  bool _foreground = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || _remaining <= 0) return;
+      if (!mounted || !_foreground || _remaining <= 0 ||
+          ModalRoute.of(context)?.isCurrent == false) return;
       setState(() => _remaining--);
       if (_remaining <= 0) _play();
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
@@ -95,7 +106,7 @@ class _UpNextOverlayState extends State<UpNextOverlay> {
     if (_finished) return;
     _finished = true;
     _timer?.cancel();
-    widget.onClearQueue();
+    widget.onClearQueue?.call();
   }
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
@@ -113,17 +124,16 @@ class _UpNextOverlayState extends State<UpNextOverlay> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final foreground = Theme.of(context).brightness == Brightness.dark
-        ? Colors.white
-        : Colors.black;
+    const foreground = Colors.white;
+    final spanish = Localizations.localeOf(context).languageCode == 'es';
     return Align(
-      alignment: Alignment.bottomCenter,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 96),
+      alignment: Alignment.bottomRight,
+      child: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(16, 0, 20, 112),
         child: Focus(
           onKeyEvent: _handleKey,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
+            constraints: const BoxConstraints(maxWidth: 370),
             child: Material(
               color: const Color(0xF21A2430),
               surfaceTintColor: Colors.transparent,
@@ -148,7 +158,7 @@ class _UpNextOverlayState extends State<UpNextOverlay> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            l10n.upNextTitle,
+                            spanish ? 'A continuación' : l10n.upNextTitle,
                             style: TextStyle(
                               color: foreground.withValues(alpha: 0.6),
                               fontSize: 12,
@@ -166,6 +176,13 @@ class _UpNextOverlayState extends State<UpNextOverlay> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      value: widget.countdown.inSeconds <= 0 ? 0 :
+                          _remaining / widget.countdown.inSeconds,
+                      minHeight: 3,
+                      backgroundColor: Colors.white12,
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -186,18 +203,19 @@ class _UpNextOverlayState extends State<UpNextOverlay> {
                       spacing: 6,
                       runSpacing: 4,
                       children: [
-                        TextButton(
+                        if (widget.onClearQueue != null) TextButton(
                           onPressed: _clearQueue,
                           child: Text(l10n.upNextClearQueue),
                         ),
                         TextButton(
                           onPressed: _cancel,
-                          child: Text(l10n.upNextFinish),
+                          child: Text(spanish ? 'Cancelar' : l10n.upNextFinish),
                         ),
-                        FilledButton(
+                        FilledButton.icon(
                           autofocus: true,
                           onPressed: _play,
-                          child: Text(l10n.upNextPlayNow),
+                          icon: const Icon(Icons.skip_next_rounded),
+                          label: Text(spanish ? 'Siguiente capítulo' : l10n.upNextPlayNow),
                         ),
                       ],
                     ),

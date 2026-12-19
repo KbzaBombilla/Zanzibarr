@@ -31,6 +31,7 @@ import '../../library/local_library.dart';
 import 'tv_audio_tracks.dart';
 import 'tv_platform.dart';
 import '../display_title.dart';
+import '../now_watching_banner.dart';
 import 'tv_player_controls.dart';
 import 'tv_stream_backend.dart';
 
@@ -137,6 +138,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
 
   // Human title shown in the TV chrome and sent to the phone remote.
   String? _displayTitle;
+  int _displayTitleGeneration = 0;
 
   String get _shownTitle {
     final title = _displayTitle;
@@ -145,6 +147,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   }
 
   Future<void> _resolveDisplayTitle({String? streamName}) async {
+    final generation = ++_displayTitleGeneration;
     final language = mounted ? Localizations.localeOf(context).languageCode : 'es';
     // Instant title from the name, refined below with the library data.
     final quick = playbackTitleFromName(
@@ -159,7 +162,8 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       streamName: streamName,
       languageCode: language,
     );
-    if (!mounted || title.isEmpty || title == _displayTitle) return;
+    if (!mounted || generation != _displayTitleGeneration ||
+        title.isEmpty || title == _displayTitle) return;
     setState(() => _displayTitle = title);
   }
 
@@ -992,6 +996,11 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
             onToggleSubtitles: () => unawaited(_toggleSubtitles()),
             onSearchSubtitles: () => unawaited(_openSubtitleSearch()),
           ),
+          if (_ready && !_subtitlePanelVisible && _upNext == null && _displayTitle != null)
+            NowWatchingBanner(
+              title: _displayTitle!,
+              controlsVisible: _controlsVisible || !_playing,
+            ),
           if (_ready && !_subtitlePanelVisible && _upNext == null)
             Positioned(top: 88, right: 24, child: IntroActions(
               controller: _intro, position: _position, duration: _duration,
@@ -1002,7 +1011,9 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
           if (_subtitlePanelVisible) _buildSubtitlePanel(),
           if (_upNext case final next?)
             UpNextOverlay(
-              entryName: next.name,
+              entryName: nowWatchingTitle(playbackTitleFromName(next.name,
+                  languageCode: Localizations.localeOf(context).languageCode),
+                  languageCode: Localizations.localeOf(context).languageCode),
               onPlayNow: () => unawaited(_playUpNextNow()),
               onCancel: _dismissUpNext,
               onClearQueue: _clearUpNextQueue,

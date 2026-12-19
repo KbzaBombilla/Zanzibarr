@@ -1,0 +1,30 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zanzibarr/library/local_library.dart';
+import 'package:zanzibarr/player/library_episode_run.dart';
+
+LocalLibraryItem item(String path, int id, int season, int episode, String quality) =>
+    LocalLibraryItem(nzbPath: path, releaseName: '$path $quality', title: 'Show',
+      year: null, imported: true, tmdbId: id, season: season, episode: episode);
+
+void main() {
+  test('resume follows next episode and prefers the same resolution', () {
+    final library = [
+      item('first', 10, 1, 1, '1080p'),
+      item('wrong-series', 11, 1, 2, '1080p'),
+      item('4k', 10, 1, 2, '4K'),
+      item('hd', 10, 1, 2, '1080p'),
+    ];
+    expect(nextFromLibrarySnapshot(library, 'first')?.nzbPath, 'hd');
+    expect(nextFromLibrarySnapshot(library, 'hd'), isNull);
+  });
+  test('does not jump over a missing episode or unverified season boundary', () {
+    final library = [
+      item('first', 10, 1, 1, '1080p'),
+      item('third', 10, 1, 3, '1080p'),
+      item('season2', 10, 2, 1, '1080p'),
+    ];
+    expect(nextFromLibrarySnapshot(library, 'first'), isNull);
+    expect(nextFromLibrarySnapshot(library, 'third'), isNull);
+    expect(nextFromLibrarySnapshot(library, 'absent'), isNull);
+  });
+}

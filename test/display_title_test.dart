@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/l10n/app_localizations.dart';
 import 'package:zanzibarr/player/display_title.dart';
 import 'package:zanzibarr/player/marea_startup_screen.dart';
+import 'package:zanzibarr/player/now_watching_banner.dart';
 
 void main() {
   group('playbackTitleFromName', () {
@@ -52,6 +53,14 @@ void main() {
     });
   });
 
+  test('now watching expands series codes and leaves movie titles unchanged', () {
+    expect(nowWatchingTitle('The Rookie · T1 · E8'),
+        'The Rookie · Capítulo 08 · Temporada 1');
+    expect(nowWatchingTitle('The Rookie · S1 · E8', languageCode: 'en'),
+        'The Rookie · Episode 08 · Season 1');
+    expect(nowWatchingTitle('Faro norte'), 'Faro norte');
+  });
+
   test('formatPlaybackTitle', () {
     expect(formatPlaybackTitle(title: 'Faro norte'), 'Faro norte');
     expect(
@@ -59,6 +68,23 @@ void main() {
       'Mareas vivas · T2 · E7',
     );
     expect(formatPlaybackTitle(title: '', season: 1, episode: 1), 'T1 · E1');
+  });
+
+  testWidgets('now watching banner expands title and fades after six seconds',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      locale: Locale('es'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: Scaffold(body: NowWatchingBanner(
+        title: 'The Rookie · T1 · E8', controlsVisible: false)),
+    ));
+    expect(find.text('Estás viendo'), findsOneWidget);
+    expect(find.text('The Rookie · Capítulo 08 · Temporada 1'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   test('startup phase strips the title from the status line', () {

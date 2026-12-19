@@ -1,6 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
+
+import '../library/local_library.dart';
+import '../library/version_info.dart';
+import 'up_next_overlay.dart';
 
 /// A short-lived handoff between a library series detail and a single player
 /// route. Pack-internal queues take precedence. No persistent global queue.
@@ -21,10 +23,16 @@ class LibraryEpisodeRun {
       return false;
     }
     run._offered = true;
-    final result = await showDialog<bool>(
+    final result = await showGeneralDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _NextEpisodeDialog(label: run.nextLabel!),
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogContext, _, _) => UpNextOverlay(
+        entryName: run.nextLabel!,
+        onPlayNow: () => Navigator.of(dialogContext).pop(true),
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+      ),
     );
     if (!identical(active, run) || result != true) return false;
     run.advance = true;
@@ -32,56 +40,26 @@ class LibraryEpisodeRun {
   }
 }
 
-class _NextEpisodeDialog extends StatefulWidget {
-  const _NextEpisodeDialog({required this.label});
-  final String label;
-  @override
-  State<_NextEpisodeDialog> createState() => _NextEpisodeDialogState();
-}
-
-class _NextEpisodeDialogState extends State<_NextEpisodeDialog> {
-  int seconds = 10;
-  Timer? timer;
-  bool closed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || closed) return;
-      if (seconds <= 1) {
-        finish(true);
-      } else {
-        setState(() => seconds--);
-      }
-    });
-  }
-
-  void finish(bool play) {
-    if (closed) return;
-    closed = true;
-    timer?.cancel();
-    Navigator.of(context).pop(play);
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final es = Localizations.localeOf(context).languageCode == 'es';
-    return AlertDialog(
-      title: Text(es ? 'Siguiente capítulo' : 'Next episode'),
-      content: Text('${widget.label}\n${es ? "Empieza en" : "Starting in"} $seconds s'),
-      actions: [
-        TextButton(autofocus: true, onPressed: () => finish(false),
-          child: Text(es ? 'Cancelar' : 'Cancel')),
-        FilledButton(onPressed: () => finish(true),
-          child: Text(es ? 'Reproducir ahora' : 'Play now')),
-      ],
-    );
-  }
+/// Find the next chapter when opening directly from Continue Watching.
+/// Only match a known series; never jump over unavailable episodes.
+/// Cross-season auto-advance in this fallback requires known season metadata,
+/// which is not available here. The series detail handles season boundaries.
+LocalLibraryItem? nextFromLibrarySnapshot(
+  List<LocalLibraryItem> library, String path,
+) {
+  final current = library.where((item) => item.nzbPath == path).firstOrNull;
+  if (current == null || !current.isEpisode ||
+      (current.tmdbId == null && current.title.trim().isEmpty)) return null;
+  final matching = library.where((item) => item.isEpisode &&
+      (current.tmdbId != null
+          ? item.tmdbId == current.tmdbId
+          : item.tmdbId == null &&
+              item.title.toLowerCase() == current.title.toLowerCase()));
+  final next = nextLibraryEpisode(matching, current)
+      .where((item) => item.season == current.season).toList();
+  if (next.isEmpty) return null;
+  final currentRank = VersionInfo.parse(current.releaseName).rank;
+  return next.firstWhere(
+      (item) => VersionInfo.parse(item.releaseName).rank == currentRank,
+      orElse: () => next.first);
 }

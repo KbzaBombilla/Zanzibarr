@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-19)
 
+**2026-12-19 — Marea 2.6 build 33:** shared bottom-right next-episode card, 15-second countdown, explicit play now and cancel for pack-internal and library chapter runs, countdown pauses when backgrounded. Continue Watching uses cached library adjacency and matches quality where possible; cross-season fallback is limited to series detail. Noninteractive top-left now-watching title strip on both player backends for six seconds and when controls are visible; episode numbers expanded and TMDB ID lookup for missing series titles. No network prefetch, no engine changes. CI/device validation pending.
+
 **2026-12-19 — Marea 2.6 build 32:** local watched state updated at existing 97% completion threshold or native end-of-media on both backends. Library series detail exposes per-episode toggle and confirmed bulk mark/unmark, counts equivalent qualities as one episode, displays all-available-watched; full-series finished requires ended/canceled TMDB status and all official regular episodes. New episodes reopen the available progress count. Existing secure storage key retained, removes the silent 400-entry eviction; large real-device persistence remains to be validated. No profile sync or cloud metadata changes. CI pending.
 
 **2026-12-19 — Marea 2.6 build 31:** per-NZB/entry explicit decoder choice restored before opening; DV cleanup respects software selection. User-marked intro ranges shared by explicit TV ID/season, otherwise per file; explicit skip, no automatic detection. Adaptive libmpv buffer reallocates existing 64 MiB total (32+32 → 48+16) after two sustained stalls, excludes seeks, startup and low-memory mode; native TV buffer/decoder remain platform-controlled. No Rust/network changes. CI/device validation pending.
@@ -257,6 +259,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Build 33: verify corner card remote focus, pause/resume countdown, iOS portrait/landscape, title strip on Cloud episode names, and actual EOF transitions. Direct resume uses cached catalog and only same-season adjacency; no unknown season jumps.
+
 - Build 32 watched records use the existing local secure storage; test large libraries and profile separation before enabling cross-device synchronization. Previously evicted watched records are not recoverable by this change.
 
 - Build 31: owner reports green/magenta skin tones corrected by software decode. Actual codec/HDR profile unknown; verify restore on affected iOS files and avoid claiming automatic colour diagnosis. Check intro markers/remote focus on LG and verify adaptive buffering in real stalls.
@@ -307,6 +311,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Validate build 33 next-episode flow and title strip on iOS and LG, including cancellation and missing episodes.
 
 - Validate watched toggles, completion at 97% and EOF, series status, and new episodes on iOS and native TV. Future profile sync should migrate watched state without overwriting local records.
 
@@ -513,6 +519,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **OTA via GitHub Releases:** update check reads latest release; Android installs in-app through a FileProvider content URI; desktop links out.
 
 - **2026-12-19 — Marea build 32:** automatic and manual watched-state consistency, local series progress and non-evicting episode records; CI/device checks pending.
+
+- **2026-12-19 — Marea build 33:** shared 15-second corner next-episode card and now-watching strip; cached-library direct resume adjacency; regression tests added, pending CI.
 
 ## 10. Onboarding order for a fresh agent
 

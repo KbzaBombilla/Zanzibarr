@@ -69,7 +69,7 @@ void main() {
 
       expect(find.text('Sıradaki bölüm'), findsOneWidget);
       expect(find.text('dizi.s01e02.mkv'), findsOneWidget);
-      expect(find.text('10 sn içinde başlıyor'), findsOneWidget);
+      expect(find.text('15 sn içinde başlıyor'), findsOneWidget);
     });
 
     testWidgets('"Şimdi oynat" geçişi hemen tetikler', (tester) async {
@@ -141,15 +141,16 @@ void main() {
             entryName: 'e02.mkv',
             onPlayNow: () => played = true,
             onCancel: () {},
-            onClearQueue: () {},
           ),
         ),
       );
 
-      expect(find.text('10 sn içinde başlıyor'), findsOneWidget);
+      expect(find.text('15 sn içinde başlıyor'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
-      expect(find.text('7 sn içinde başlıyor'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 7));
+      expect(find.text('12 sn içinde başlıyor'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 11));
+      expect(played, isFalse);
+      await tester.pump(const Duration(seconds: 1));
 
       expect(played, isTrue);
     });

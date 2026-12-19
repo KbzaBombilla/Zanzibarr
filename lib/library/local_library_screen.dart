@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../catalog/catalog_widgets.dart';
 import '../accounts/account_screen.dart';
@@ -20,6 +21,7 @@ import '../remote/send_to_tv.dart';
 import '../theme/marea_glass.dart';
 import '../theme/marea_theme.dart';
 import '../theme/marea_tv.dart';
+import '../tv_focus.dart';
 import 'local_library.dart';
 import 'library_watch_state.dart';
 import 'cloud_library.dart';
@@ -76,6 +78,12 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   bool _busy = false;
   bool _postersAvailable = true;
   final _searchController = TextEditingController();
+  bool get _tvCatalog => MareaTv.enabled || _store.isNativeTv;
+  final _tvSearchFocus = FocusNode(debugLabel: 'TV search');
+  final _tvMovieFirst = FocusNode(debugLabel: 'TV first movie');
+  final _tvSeriesFirst = FocusNode(debugLabel: 'TV first series');
+  final _tvMovieScroll = ScrollController();
+  final _tvSeriesScroll = ScrollController();
   final Map<String, MediaMetadata> _resolved = {};
   Timer? _metadataRefresh;
   int _generation = 0;
@@ -361,12 +369,91 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     return result;
   }
 
-  Widget _libraryControls(int movieCount, int seriesCount, int movieTotal, int seriesTotal) {
+  Future<void> _openTvSearch() async {
+    final query = await showDialog<String>(
+      context: context,
+      builder: (context) => _TvLibrarySearchDialog(
+        initialQuery: _query,
+        title: _label('Buscar por nombre', 'Search by title'),
+        cancel: _label('Cancelar', 'Cancel'),
+        search: _label('Buscar', 'Search'),
+      ),
+    );
+    if (!mounted) return;
+    if (query != null) {
+      _searchController.text = query;
+      setState(() => _query = query);
+    }
+    _tvSearchFocus.requestFocus();
+  }
+
+  // The keyboard must never take focus while browsing. Down on the search
+  // button goes straight to the first result in the current tab.
+  bool _focusFirstTvPoster(BuildContext context, int movieCount, int seriesCount) {
+    final isSeries = DefaultTabController.of(context).index == 1;
+    if ((isSeries ? seriesCount : movieCount) == 0) return false;
+    final node = isSeries ? _tvSeriesFirst : _tvMovieFirst;
+    final scroll = isSeries ? _tvSeriesScroll : _tvMovieScroll;
+    if (scroll.hasClients && scroll.offset != 0) scroll.jumpTo(0);
+    if (node.context != null && node.canRequestFocus) {
+      node.requestFocus();
+      return true;
+    }
+    if (!scroll.hasClients) return false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _tvSearchFocus.hasFocus &&
+          node.context != null && node.canRequestFocus) {
+        node.requestFocus();
+      }
+    });
+    return true;
+  }
+
+  Widget _libraryControls(BuildContext context, int movieCount, int seriesCount, int movieTotal, int seriesTotal) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_tvCatalog)
+            Row(
+              children: [
+                Expanded(
+                  child: Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onKeyEvent: (_, event) {
+                      if (_tvSearchFocus.hasFocus &&
+                          event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.arrowDown &&
+                          _focusFirstTvPoster(context, movieCount, seriesCount)) {
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: OutlinedButton.icon(
+                      focusNode: _tvSearchFocus,
+                      onPressed: _openTvSearch,
+                      icon: const Icon(Icons.search),
+                      label: Text(_query.isEmpty
+                          ? _label('Buscar por nombre...', 'Search by title...')
+                          : _query, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ),
+                if (_query.isNotEmpty)
+                  IconButton(
+                    icon: const Icon(Icons.clear),
+                    tooltip: _label('Borrar búsqueda', 'Clear search'),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _query = '');
+                      _tvSearchFocus.requestFocus();
+                    },
+                  ),
+              ],
+            )
+          else
           TextField(
             controller: _searchController,
             onChanged: (value) => setState(() => _query = value),
@@ -467,6 +554,11 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     _generation++;
     _metadataRefresh?.cancel();
     _searchController.dispose();
+    _tvSearchFocus.dispose();
+    _tvMovieFirst.dispose();
+    _tvSeriesFirst.dispose();
+    _tvMovieScroll.dispose();
+    _tvSeriesScroll.dispose();
     // The shared MetadataService outlives this screen; never dispose it.
     super.dispose();
   }
@@ -1154,8 +1246,16 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                       1 => _label('Seguir viendo', 'Continue watching'),
                       _ => _label('Mi lista', 'My list'),
                     }
-                  : _store.isNativeTv ? _label('Biblioteca Cloud', 'Cloud library') : l10n.libraryCardTitle),
+                  : _tvCatalog && _destination == 2
+                      ? _label('Mi lista', 'My list')
+                      : _store.isNativeTv ? _label('Biblioteca Cloud', 'Cloud library') : l10n.libraryCardTitle),
           actions: [
+            if (_tvCatalog && !widget.catalogHome)
+              TextButton.icon(
+                onPressed: _loading ? null : () => _selectDestination(_destination == 2 ? 0 : 2),
+                icon: Icon(_destination == 2 ? Icons.video_library_outlined : Icons.favorite_border),
+                label: Text(_destination == 2 ? _label('Catálogo', 'Catalog') : _label('Mi lista', 'My list')),
+              ),
             if (hasItems && _destination != 1)
               IconButton(tooltip: _label('Novedades', 'New arrivals'), icon: const Icon(Icons.new_releases_outlined), onPressed: _openNewArrivals),
             if (!widget.catalogHome) ...[
@@ -1203,13 +1303,15 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           bottom: showTabs
               ? TabBar(
                   tabs: [
-                    Tab(text: '${l10n.libraryMovies} (${_movieGroups().length})'),
-                    Tab(text: '${l10n.librarySeries} (${_seriesGroups().length})'),
+                    Tab(text: '${l10n.libraryMovies} (${_tvCatalog && _destination == 2 ? _movieGroups().values.where((versions) => versions.any(_isMovieFavorite)).length : _movieGroups().length})'),
+                    Tab(text: '${l10n.librarySeries} (${_tvCatalog && _destination == 2 ? _seriesGroups().where(_isSeriesFavorite).length : _seriesGroups().length})'),
                   ],
                 )
               : null,
         ),
-        body: AnimatedSwitcher(
+        body: _tvCatalog && !widget.catalogHome
+            ? Builder(builder: (context) => _buildBody(context, l10n, canImport))
+            : AnimatedSwitcher(
           duration: MareaMotion.duration,
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
@@ -1333,7 +1435,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         : _label('No se encontraron resultados', 'No results found');
     return Column(
       children: [
-        _libraryControls(movies.length, seriesItems.length, view.movieTotal, view.seriesTotal),
+        _libraryControls(context, movies.length, seriesItems.length, view.movieTotal, view.seriesTotal),
         if (!_postersAvailable)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -1361,12 +1463,14 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             children: [
               _grid(
                 count: movies.length,
+                controller: _tvCatalog ? _tvMovieScroll : null,
                 emptyText: emptyText,
                 builder: (index) {
                   final item = movies[index];
                   final versions = groups[_movieGroupKey(item)]!;
                   return _PosterTile(
                     key: ValueKey(_movieKey(item)),
+                    focusNode: _tvCatalog && index == 0 ? _tvMovieFirst : null,
                     metadata: _movieMeta(item),
                     fallbackTitle: item.title,
                     subtitle: versions.length > 1
@@ -1380,11 +1484,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               ),
               _grid(
                 count: seriesItems.length,
+                controller: _tvCatalog ? _tvSeriesScroll : null,
                 emptyText: emptyText,
                 builder: (index) {
                   final series = seriesItems[index];
                   return _PosterTile(
                     key: ValueKey(_seriesKey(series)),
+                    focusNode: _tvCatalog && index == 0 ? _tvSeriesFirst : null,
                     metadata: _seriesMeta(series),
                     fallbackTitle: series.title.isNotEmpty
                         ? series.title
@@ -1412,6 +1518,18 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     setState(() {
       _destination = index;
       _query = '';
+      if (_tvCatalog) {
+        _clearFilters();
+        if (index == 2) {
+          final hasFavoriteMovies = _movieGroups().values.any(
+            (versions) => versions.any(_isMovieFavorite),
+          );
+          if (!hasFavoriteMovies && _seriesGroups().any(_isSeriesFavorite)) {
+            _catalogTab = 1;
+            _catalogTabRequest++;
+          }
+        }
+      }
     });
   }
 
@@ -1803,6 +1921,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     required int count,
     required String emptyText,
     required Widget Function(int index) builder,
+    ScrollController? controller,
   }) {
     return RefreshIndicator(
       onRefresh: _refreshLibrary,
@@ -1816,6 +1935,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               ],
             )
           : GridView.builder(
+              controller: controller,
               padding: const EdgeInsets.all(16),
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 170,
@@ -1830,6 +1950,71 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   }
 }
 
+// Search has its own route, so Back never leaves a text field in the catalog.
+class _TvLibrarySearchDialog extends StatefulWidget {
+  const _TvLibrarySearchDialog({
+    required this.initialQuery,
+    required this.title,
+    required this.cancel,
+    required this.search,
+  });
+
+  final String initialQuery, title, cancel, search;
+
+  @override
+  State<_TvLibrarySearchDialog> createState() => _TvLibrarySearchDialogState();
+}
+
+class _TvLibrarySearchDialogState extends State<_TvLibrarySearchDialog> {
+  late final _controller = TextEditingController(text: widget.initialQuery);
+  late final _fieldFocus = dpadTraversalFocusNode(_controller);
+
+  @override
+  void dispose() {
+    _fieldFocus.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_controller.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.escape ||
+                event.logicalKey == LogicalKeyboardKey.goBack ||
+                event.logicalKey == LogicalKeyboardKey.browserBack)) {
+          Navigator.of(context).pop();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: AlertDialog(
+        title: Text(widget.title),
+        content: TextField(
+          controller: _controller,
+          focusNode: _fieldFocus,
+          autofocus: true,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(
+            hintText: widget.title,
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(widget.cancel)),
+          FilledButton(onPressed: _submit, child: Text(widget.search)),
+        ],
+      ),
+    );
+  }
+}
+
 /// Afiş + başlık kartı; başlık TMDB'den gelirse onun adı gösterilir.
 class _PosterTile extends StatelessWidget {
   const _PosterTile({
@@ -1840,8 +2025,10 @@ class _PosterTile extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.onLongPress,
+    this.focusNode,
   });
 
+  final FocusNode? focusNode;
   final Future<MediaMetadata?> metadata;
   final String fallbackTitle;
   final String? subtitle;
@@ -1857,6 +2044,7 @@ class _PosterTile extends StatelessWidget {
       builder: (context, snapshot) {
         final data = snapshot.data;
         final tile = InkWell(
+          focusNode: focusNode,
           borderRadius: MareaShapes.drop,
           onTap: onTap,
           onLongPress: onLongPress,

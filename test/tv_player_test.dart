@@ -239,6 +239,30 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
 
+    testWidgets('credit advance does not wait for a slow watched write', (tester) async {
+      await pumpPlayer(tester, entryKey: 'direct:e1');
+      final gate = Completer<void>();
+      watched.writeGate = gate;
+      video.position = const Duration(seconds: 59);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 80));
+      }
+      expect(find.text('Şimdi oynat'), findsOneWidget);
+      await tester.tap(find.text('Şimdi oynat'));
+      video.position = Duration.zero;
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(stream.beganKeys, ['direct:e1', 'direct:e2']);
+      expect(gate.isCompleted, isFalse);
+      gate.complete();
+      await tester.pump();
+      expect(await WatchedEpisodeStore(storage: watched).watchedKeys('/tmp/show.nzb'),
+          contains('direct:e1'));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
     testWidgets('completed episode advances with the correct queue key', (
       tester,
     ) async {
@@ -320,12 +344,17 @@ class _CompleteProviderStore extends ProviderSettingsStore {
 
 class _MemoryPreferenceStorage implements PlayerPreferenceStorage {
   final values = <String, String>{};
+  Completer<void>? writeGate;
 
   @override
   Future<String?> read(String key) async => values[key];
 
   @override
-  Future<void> write(String key, String value) async => values[key] = value;
+  Future<void> write(String key, String value) async {
+    final gate = writeGate;
+    if (gate != null) await gate.future;
+    values[key] = value;
+  }
 
   @override
   Future<void> delete(String key) async => values.remove(key);

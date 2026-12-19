@@ -394,7 +394,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
     try {
-      if (finished || _completionHandled || entry.isCompleted) {
+      if (finished || _completionHandled || entry.isCompleted || _recordedWatched.contains(key)) {
         await _recordWatched(key, info.filename);
         if (entry.isCompleted) {
           await _historyStore.save(entry);
@@ -467,12 +467,16 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       _upNext = null;
       _libraryUpNext = null;
     });
-    // Explicitly advancing during credits counts as watched, even before 97%.
-    await _saveHistory(finished: true);
+    // Capture the current entry and queue its watched/history write before
+    // opening the next stream. A slow keychain must not stall playback.
+    _historyTimer?.cancel();
+    if (!_completionHandled) {
+      unawaited(_saveHistory(finished: true));
+    }
     if (!mounted || _disposing) return;
     if (next == null) {
       if (library != null && LibraryEpisodeRun.advanceFromPlayer(widget.nzbPath)) {
-        await _close();
+        await _close(saveHistory: false);
       } else {
         _nextAdvancing = false;
       }
@@ -543,10 +547,10 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     }
   }
 
-  Future<void> _close() async {
+  Future<void> _close({bool saveHistory = true}) async {
     if (_disposing) return;
     _disposing = true;
-    await _saveHistory();
+    if (saveHistory) await _saveHistory();
     await _stopSession();
     await _disposeController();
     if (mounted) await Navigator.of(context).maybePop();

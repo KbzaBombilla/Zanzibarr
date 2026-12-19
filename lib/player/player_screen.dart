@@ -1119,12 +1119,16 @@ class PlayerScreenState extends State<PlayerScreen>
       _upNext = null;
       _libraryUpNext = null;
     });
-    // Explicitly advancing during credits counts as watched, even before 97%.
-    await _saveHistoryPosition(finished: true);
+    // Capture the current entry before replacing it. The history write is
+    // best-effort and must not block a transition on a slow secure store.
+    _historySaveTimer?.cancel();
+    if (!_nextEof) {
+      unawaited(_saveHistoryPosition(finished: true));
+    }
     if (!mounted || _disposing) return;
     if (next == null) {
       if (library != null && LibraryEpisodeRun.advanceFromPlayer(widget.nzbPath)) {
-        await _closePlayer();
+        await _closePlayer(saveHistory: false);
       } else {
         _nextAdvancing = false;
       }
@@ -1455,7 +1459,7 @@ class PlayerScreenState extends State<PlayerScreen>
         ? _info!.filename
         : widget.nzbPath.split(RegExp(r'[/\\]')).last;
     if (!finished && position <= const Duration(seconds: 3)) return;
-    unawaited(_captureResumeFrame());
+    if (!finished) unawaited(_captureResumeFrame());
     final entry = PlaybackHistoryEntry(
       nzbPath: widget.nzbPath, entryKey: key, title: title,
       positionSeconds: position.inMilliseconds / 1000,
@@ -2001,7 +2005,7 @@ class PlayerScreenState extends State<PlayerScreen>
     WidgetsBinding.instance.removeObserver(this);
     // Son izleme konumu kapanışta kaydedilir; _disposing bayrağından önce
     // çalışmalı ki yazma atlanmasın.
-    unawaited(_saveHistoryPosition());
+    if (!_nextAdvancing) unawaited(_saveHistoryPosition());
     _historySaveTimer?.cancel();
     // Cast oturumu ekranla birlikte kapanır; alıcıya stop gönderilir.
     _castSession = null;
@@ -3236,9 +3240,11 @@ class PlayerScreenState extends State<PlayerScreen>
     _revealControls();
   }
 
-  Future<void> _closePlayer() async {
-    await _captureResumeFrame(force: true);
-    await _saveHistoryPosition();
+  Future<void> _closePlayer({bool saveHistory = true}) async {
+    if (saveHistory) {
+      await _captureResumeFrame(force: true);
+      await _saveHistoryPosition();
+    }
     if (!mounted) return;
     final state = _videoKey.currentState;
     if (state?.isFullscreen() ?? false) {

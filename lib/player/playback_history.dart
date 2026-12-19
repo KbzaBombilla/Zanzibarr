@@ -11,20 +11,30 @@ import '../storage/container_paths.dart';
 import '../storage/off_thread.dart';
 import 'media_preferences.dart';
 
-Future<void> _historyMutationTail = Future<void>.value();
+// The real secure store is shared across tabs. Injected stores can be
+// independent (e.g. test fixtures or separate storage backends), and a
+// pending write in one must not block unrelated stores.
+final Object _secureHistoryScope = Object();
+final Expando<Future<void>> _historyMutationTails = Expando();
 
-/// Serializes read-modify-write JSON list mutations across player tabs.
-Future<void> _serializedHistoryMutation(Future<void> Function() operation) {
-  final result = Completer<void>();
-  _historyMutationTail = _historyMutationTail.then((_) async {
-    try {
-      await operation();
-      result.complete();
-    } catch (error, stackTrace) {
-      result.completeError(error, stackTrace);
+Future<void> _serializedHistoryMutation(
+  PlayerPreferenceStorage storage,
+  Future<void> Function() operation,
+) {
+  final scope = storage is FlutterSecurePlayerPreferenceStorage
+      ? _secureHistoryScope
+      : storage;
+  final previous = _historyMutationTails[scope];
+  final next = previous == null
+      ? Future<void>.sync(operation)
+      : previous.then<void>((_) => operation(),
+          onError: (Object _, StackTrace __) => operation());
+  _historyMutationTails[scope] = next;
+  return next.whenComplete(() {
+    if (identical(_historyMutationTails[scope], next)) {
+      _historyMutationTails[scope] = null;
     }
   });
-  return result.future;
 }
 
 /// Rewrites NZB paths stored before an iOS container move (app update or
@@ -250,7 +260,7 @@ class WatchedEpisodeStore {
 
   /// Upsert a watched episode without evicting older records.
   Future<void> add(WatchedEpisodeEntry entry) {
-    return _serializedHistoryMutation(() async {
+    return _serializedHistoryMutation(_storage, () async {
       final entries = List.of(await load());
       entries.removeWhere(
         (existing) =>
@@ -264,7 +274,7 @@ class WatchedEpisodeStore {
 
   /// Kaydı siler; [entryKey] verilmezse NZB'nin tüm bölüm kayıtları düşer.
   Future<void> remove(String nzbPath, {String? entryKey}) {
-    return _serializedHistoryMutation(() async {
+    return _serializedHistoryMutation(_storage, () async {
       final entries = List.of(await load());
       entries.removeWhere(
         (existing) =>
@@ -277,7 +287,7 @@ class WatchedEpisodeStore {
 
   /// Update all versions of a library episode (or a whole series) atomically.
   Future<void> setPathsWatched(Map<String, String> paths, {required bool watched}) {
-    return _serializedHistoryMutation(() async {
+    return _serializedHistoryMutation(_storage, () async {
       final entries = List.of(await load());
       if (watched) {
         final existing = entries.map((e) => e.nzbPath).toSet();
@@ -360,7 +370,7 @@ class PlaybackHistoryStore {
   /// kalan, tüm paket için tek) kaydını da süpürür — yoksa ana ekranda
   /// hedefi artık bulunamayan hayalet bir kart kalırdı.
   Future<void> save(PlaybackHistoryEntry entry) {
-    return _serializedHistoryMutation(() async {
+    return _serializedHistoryMutation(_storage, () async {
       final entries = List.of(await load());
       entries.removeWhere(
         (e) =>
@@ -383,7 +393,7 @@ class PlaybackHistoryStore {
   }
 
   Future<void> removePaths(Set<String> paths) {
-    return _serializedHistoryMutation(() async {
+    return _serializedHistoryMutation(_storage, () async {
       final entries = (await load()).where((e) => !paths.contains(e.nzbPath)).toList();
       await _storage.write(storageKey, jsonEncode(<String, Object>{
         'version': 1,
@@ -393,7 +403,7 @@ class PlaybackHistoryStore {
   }
 
   Future<void> remove(String nzbPath, {String? entryKey}) {
-    return _serializedHistoryMutation(() async {
+    return _serializedHistoryMutation(_storage, () async {
       final entries = List.of(await load());
       entries.removeWhere(
         (e) => e.nzbPath == nzbPath && e.entryKey == entryKey,

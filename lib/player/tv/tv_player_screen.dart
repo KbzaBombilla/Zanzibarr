@@ -105,6 +105,10 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   Duration _seekStep = const Duration(seconds: 10);
   List<PlayableEntryDto> _queue = const [];
   PlayableEntryDto? _upNext;
+  String? _libraryUpNext;
+  bool get _hasUpNext => _upNext != null || _libraryUpNext != null;
+  bool _nextOffered = false;
+  bool _nextAdvancing = false;
   List<VideoAudioTrack> _audioTracks = const [];
 
   Object? _error;
@@ -267,6 +271,9 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     _buffering = false;
     _error = null;
     _upNext = null;
+    _libraryUpNext = null;
+    _nextOffered = false;
+    _nextAdvancing = false;
     await _disposeController();
     await _stopSession();
 
@@ -349,7 +356,12 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
         _status = AppLocalizations.of(context).statusPlaying(_shownTitle);
       }
     });
-    if (value.isCompleted) _onCompleted();
+    if (value.isCompleted) {
+      _onCompleted();
+    } else {
+      if (_completionHandled && value.isPlaying) _completionHandled = false;
+      _checkEpisodeEnd();
+    }
   }
 
   Future<void> _resumeHistory() async {
@@ -413,44 +425,87 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     }
   }
 
-  void _onCompleted() {
-    if (_completionHandled || !_ready || _disposing) return;
-    _completionHandled = true;
-    unawaited(_saveHistory(finished: true));
-    if (_queue.isNotEmpty && mounted) {
-      setState(() => _upNext = _queue.first);
-    } else if (mounted) {
-      unawaited(() async {
-        if (await LibraryEpisodeRun.offer(context, widget.nzbPath) && mounted) {
-          await _close();
-        }
-      }());
+  void _checkEpisodeEnd() {
+    if (!mounted || _disposing || !_ready || _nextAdvancing) return;
+    final nearEnd = _completionHandled || reachedEpisodeEnd(_position, _duration);
+    if (!nearEnd) {
+      if (_hasUpNext) {
+        setState(() {
+          _upNext = null;
+          _libraryUpNext = null;
+          _nextOffered = false;
+        });
+      }
+      return;
     }
+    if (_nextOffered || (!_playing && !_completionHandled) ||
+        ModalRoute.of(context)?.isCurrent != true) return;
+    final next = _queue.firstOrNull;
+    final library = next == null ? LibraryEpisodeRun.nextLabelFor(widget.nzbPath) : null;
+    if (next == null && library == null) return;
+    _controlsTimer?.cancel();
+    setState(() {
+      _nextOffered = true;
+      _upNext = next;
+      _libraryUpNext = library;
+    });
+  }
+
+  void _onCompleted() {
+    if (_completionHandled || !_ready || _disposing || _nextAdvancing) return;
+    setState(() => _completionHandled = true);
+    unawaited(_saveHistory(finished: true));
+    _checkEpisodeEnd();
   }
 
   Future<void> _playUpNextNow() async {
-    if (_queue.isEmpty) return;
-    final next = _queue.first;
+    if (!mounted || _disposing || _nextAdvancing || !_hasUpNext) return;
+    final next = _upNext;
+    final library = _libraryUpNext;
     setState(() {
-      _queue = _queue.skip(1).toList(growable: false);
+      _nextAdvancing = true;
       _upNext = null;
+      _libraryUpNext = null;
     });
-    // The entry key is carried through the queue item; resume/history uses the
-    // same key on the next episode through this local replacement.
-    await _openEntry(next.key);
+    // Explicitly advancing during credits counts as watched, even before 97%.
+    await _saveHistory(finished: true);
+    if (!mounted || _disposing) return;
+    if (next == null) {
+      if (library != null && LibraryEpisodeRun.advanceFromPlayer(widget.nzbPath)) {
+        await _close();
+      } else {
+        _nextAdvancing = false;
+      }
+      return;
+    }
+    _queue = _queue.skip(1).toList(growable: false);
+    try {
+      await _openEntry(next.key);
+    } catch (error) {
+      await _fail(error);
+    } finally {
+      _nextAdvancing = false;
+    }
   }
 
+  // Cancelling suppresses a second prompt at EOF for the same episode.
   void _dismissUpNext() {
-    if (mounted) setState(() => _upNext = null);
+    if (!mounted) return;
+    setState(() {
+      _upNext = null;
+      _libraryUpNext = null;
+    });
+    _keyboardFocusNode.requestFocus();
   }
 
   void _clearUpNextQueue() {
-    if (mounted) {
-      setState(() {
-        _queue = const [];
-        _upNext = null;
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      _upNext = null;
+      _libraryUpNext = null;
+      _queue = const <PlayableEntryDto>[];
+    });
+    _keyboardFocusNode.requestFocus();
   }
 
   Future<void> _fail(Object error) async {
@@ -996,12 +1051,12 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
             onToggleSubtitles: () => unawaited(_toggleSubtitles()),
             onSearchSubtitles: () => unawaited(_openSubtitleSearch()),
           ),
-          if (_ready && !_subtitlePanelVisible && _upNext == null && _displayTitle != null)
+          if (_ready && !_subtitlePanelVisible && !_hasUpNext && _displayTitle != null)
             NowWatchingBanner(
               title: _displayTitle!,
               controlsVisible: _controlsVisible || !_playing,
             ),
-          if (_ready && !_subtitlePanelVisible && _upNext == null)
+          if (_ready && !_subtitlePanelVisible && !_hasUpNext)
             Positioned(top: 88, right: 24, child: IntroActions(
               controller: _intro, position: _position, duration: _duration,
               showSettings: _controlsVisible,
@@ -1009,14 +1064,15 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
               onSkip: (target) => unawaited(_seekRelative(target - _position)),
             )),
           if (_subtitlePanelVisible) _buildSubtitlePanel(),
-          if (_upNext case final next?)
+          if (_hasUpNext && !_subtitlePanelVisible)
             UpNextOverlay(
-              entryName: nowWatchingTitle(playbackTitleFromName(next.name,
+              countdownEnabled: _completionHandled || (_playing && !_buffering),
+              entryName: _libraryUpNext ?? nowWatchingTitle(playbackTitleFromName(_upNext!.name,
                   languageCode: Localizations.localeOf(context).languageCode),
                   languageCode: Localizations.localeOf(context).languageCode),
               onPlayNow: () => unawaited(_playUpNextNow()),
               onCancel: _dismissUpNext,
-              onClearQueue: _clearUpNextQueue,
+              onClearQueue: _upNext == null ? null : _clearUpNextQueue,
             ),
         ],
       ),

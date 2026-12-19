@@ -221,6 +221,24 @@ void main() {
       },
     );
 
+    testWidgets('credits prompt appears before EOF and cancellation survives EOF', (tester) async {
+      await pumpPlayer(tester, entryKey: 'direct:e1');
+      expect(find.text('Şimdi oynat'), findsNothing);
+      video.position = const Duration(seconds: 59);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 80));
+      }
+      expect(find.text('Şimdi oynat'), findsOneWidget);
+      await tester.tap(find.text('Bölümü bitir'));
+      await tester.pump();
+      video.complete(1);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Şimdi oynat'), findsNothing);
+      expect(stream.beganKeys, ['direct:e1']);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
     testWidgets('completed episode advances with the correct queue key', (
       tester,
     ) async {
@@ -372,6 +390,7 @@ class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
   int volumeCalls = 0;
   int mixCalls = 0;
   int playCalls = 0;
+  Duration position = Duration.zero;
   final selectedAudioTrackIds = <int, String>{};
   final seekTargets = <Duration>[];
   final _events = <int, StreamController<platform_interface.VideoEvent>>{};
@@ -451,7 +470,7 @@ class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
   }
 
   @override
-  Future<Duration> getPosition(int playerId) async => Duration.zero;
+  Future<Duration> getPosition(int playerId) async => position;
 
   @override
   Widget buildView(int playerId) => const ColoredBox(color: Colors.black);

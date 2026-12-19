@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-19)
 
+**2026-12-19 — Marea 2.6 build 35:** next-episode prompt during credits on both player backends for pack and library queues. media_kit reads existing demuxer chapter labels/times, accepting explicit closing labels in the last quarter; native TV uses 97% fallback, as does media_kit without a valid marker. EOF remains fallback. Countdown pauses for pause/buffering, cancellation suppresses EOF re-prompt, and explicit advancement marks watched before transition. No media scanning or next-stream prefetch; CI/device validation pending.
+
 **2026-12-19 — Marea 2.6 build 34:** TV catalog exposes My list, search only opens on explicit activation, Down focuses current tab’s first poster and Back dismisses search. Existing favorites storage unchanged; mobile layout unchanged. Builds and physical TV validation pending. Build 33 iOS and TV workflows succeeded.
 
 **2026-12-19 — Marea 2.6 build 33:** shared bottom-right next-episode card, 15-second countdown, explicit play now and cancel for pack-internal and library chapter runs, countdown pauses when backgrounded. Continue Watching uses cached library adjacency and matches quality where possible; cross-season fallback is limited to series detail. Noninteractive top-left now-watching title strip on both player backends for six seconds and when controls are visible; episode numbers expanded and TMDB ID lookup for missing series titles. No network prefetch, no engine changes. CI/device validation pending.
@@ -261,6 +263,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Build 35: 97% is an estimate, not actual credit detection; verify marker availability, countdown during credits, cancellation and watched history on iOS and LG.
+
 - Build 34: validate LG remote Down from catalog search, Back from the search dialog with native IME, and movie/series favorites access. No Cloud or favorite storage changes.
 
 - Build 33: verify corner card remote focus, pause/resume countdown, iOS portrait/landscape, title strip on Cloud episode names, and actual EOF transitions. Direct resume uses cached catalog and only same-season adjacency; no unknown season jumps.
@@ -315,6 +319,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Validate build 35 credits prompt with embedded labeled chapters, unlabeled episodes and actual remote cancellation; native TV has no chapter metadata API.
 
 - Validate build 34 native TV catalog navigation and My list on the physical TV.
 
@@ -529,6 +535,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-19 — Marea build 33:** shared 15-second corner next-episode card and now-watching strip; cached-library direct resume adjacency; regression tests added, pending CI.
 
 - **2026-12-19 — Marea build 34:** native TV catalog My list action, separate search dialog, remote Down directly to the current tab’s first poster; regression test in iOS CI. Physical TV validation pending.
+
+- **2026-12-19 — Marea build 35:** early credits prompt, percentage fallback, pause/cancel safety and explicit watched transition for library/pack queues; tests added, CI pending.
 
 ## 10. Onboarding order for a fresh agent
 

@@ -18,6 +18,26 @@ Widget _host(UpNextOverlay overlay) =>
     Scaffold(body: Center(child: overlay));
 
 void main() {
+  group('credits threshold', () {
+    const duration = Duration(minutes: 40);
+    test('only explicit closing labels are accepted', () {
+      expect(isEndCreditsTitle('End Credits'), isTrue);
+      expect(isEndCreditsTitle('Créditos finales'), isTrue);
+      expect(isEndCreditsTitle('Opening Credits'), isFalse);
+      expect(isEndCreditsTitle('Post-Credits Scene'), isFalse);
+      expect(isEndCreditsTitle('Chapter 12'), isFalse);
+    });
+    test('uses embedded marker or falls back to 97 percent', () {
+      const marker = Duration(minutes: 38);
+      expect(episodeEndThreshold(duration, creditsStart: marker), marker);
+      expect(reachedEpisodeEnd(const Duration(minutes: 37), duration, creditsStart: marker), isFalse);
+      expect(reachedEpisodeEnd(marker, duration, creditsStart: marker), isTrue);
+      expect(episodeEndThreshold(duration), const Duration(seconds: 2328));
+      expect(episodeEndThreshold(duration, creditsStart: const Duration(minutes: 2)),
+          const Duration(seconds: 2328));
+      expect(episodeEndThreshold(Duration.zero), isNull);
+    });
+  });
   group('queueAfterEntry', () {
     test('seçilen adaydan sonrakileri doğal sırayla döndürür', () {
       final entries = [
@@ -153,6 +173,19 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       expect(played, isTrue);
+    });
+
+    testWidgets('countdown waits while playback is paused or buffering', (tester) async {
+      var played = false;
+      await tester.pumpWithL10n(_host(UpNextOverlay(
+        entryName: 'e02.mkv',
+        onPlayNow: () => played = true,
+        onCancel: () {},
+        countdownEnabled: false,
+      )));
+      await tester.pump(const Duration(seconds: 20));
+      expect(played, isFalse);
+      expect(find.text('15 sn içinde başlıyor'), findsOneWidget);
     });
 
     testWidgets('Esc kartı kapatır (geri sayım iptal)', (tester) async {

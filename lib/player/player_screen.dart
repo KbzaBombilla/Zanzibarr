@@ -338,6 +338,15 @@ class PlayerScreenState extends State<PlayerScreen>
   List<PlayableEntryDto> _queue = const [];
   // Bölüm sonunda gösterilen "sıradaki bölüm" kartı; null = kapalı.
   PlayableEntryDto? _upNext;
+  String? _libraryUpNext;
+  bool get _hasUpNext => _upNext != null || _libraryUpNext != null;
+  bool _nextOffered = false;
+  bool _nextEof = false;
+  bool _nextAdvancing = false;
+  bool _creditsLoading = false;
+  List<Duration> _creditsMarkers = const [];
+  Duration? get _creditsStart => _creditsMarkers.where((marker) =>
+      episodeEndThreshold(_duration, creditsStart: marker) == marker).firstOrNull;
   StreamSubscription<bool>? _completedSubscription;
   bool _engineConfigured = false;
   // Android çok-sesli sessiz açılış düzeltmesi tek seferlik uygulanır.
@@ -491,6 +500,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _positionSubscription = _player.stream.position.listen((position) {
       if (!mounted || _scrubbing) return;
       setState(() => _position = position);
+      _checkEpisodeEnd();
       if (!_resolutionRecorded && _singleVideoForResolution && _playbackReady &&
           position >= const Duration(seconds: 1)) {
         final width = _player.state.width ?? 0;
@@ -732,6 +742,13 @@ class PlayerScreenState extends State<PlayerScreen>
       _error = null;
       _info = null;
       _playbackReady = false;
+      _nextOffered = false;
+      _nextEof = false;
+      _nextAdvancing = false;
+      _upNext = null;
+      _libraryUpNext = null;
+      _creditsMarkers = const [];
+      _creditsLoading = true;
       _position = Duration.zero;
       _duration = Duration.zero;
       _playing = false;
@@ -1024,43 +1041,98 @@ class PlayerScreenState extends State<PlayerScreen>
     }
   }
 
-  /// Bölüm sonu (EOF) olayı: bölüm izlendi olarak işaretlenir ve kuyrukta
-  /// sonraki bölüm varsa "sıradaki bölüm" geri sayım kartı açılır.
-  ///
-  /// Geri sarma/yeniden oynatma completed=false üretir; bu durumda kart
-  /// kapanır, bölüm yeniden sona ulaşırsa teklif yenilenir.
-  void _onCompleted(bool completed) {
-    if (!mounted || _disposing || _startupFailed) return;
-    if (!completed) {
-      if (_upNext != null) _dismissUpNext();
-      return;
+  // Read only the demuxer's existing chapter metadata. No extra stream or
+  // content scan is started. Unknown/unnamed chapters use the percentage.
+  Future<void> _readCreditsMarker() async {
+    final generation = _bufferGeneration;
+    final markers = <Duration>[];
+    Future<String> property(String name) => _playback.debugGetProperty(name)
+        .timeout(const Duration(seconds: 2));
+    try {
+      final count = int.tryParse((await property('chapter-list/count')).trim()) ?? 0;
+      for (var i = 0; i < count && i < 128; i++) {
+        if (!mounted || generation != _bufferGeneration) return;
+        final title = await property('chapter-list/$i/title');
+        if (!isEndCreditsTitle(title)) continue;
+        final seconds = double.tryParse((await property('chapter-list/$i/time')).trim());
+        if (seconds == null || !seconds.isFinite || seconds <= 0) continue;
+        final candidate = Duration(milliseconds: (seconds * 1000).round());
+        markers.add(candidate);
+      }
+    } catch (_) {
+      // The demuxer may not expose chapter metadata.
+    } finally {
+      if (mounted && generation == _bufferGeneration) {
+        _creditsMarkers = markers..sort();
+        _creditsLoading = false;
+        _checkEpisodeEnd();
+      }
     }
-    if (!_playbackReady) return;
-    // Geçmişe son konum yazılır: tamamlanan bölümlerin kartı düşer.
-    unawaited(_saveHistoryPosition(finished: true));
-    if (_queue.isEmpty) {
-      unawaited(() async {
-        if (await LibraryEpisodeRun.offer(context, widget.nzbPath) && mounted) {
-          await _closePlayer();
-        }
-      }());
-      return;
-    }
-    _controlsTimer?.cancel();
-    setState(() => _upNext = _queue.first);
   }
 
-  /// "Sıradaki bölüm" kartı: şimdi oynat (veya geri sayım bitti).
-  Future<void> _playUpNextNow() async {
-    final next = _upNext;
-    if (next == null) return;
-    if (!mounted) return;
+  void _checkEpisodeEnd() {
+    if (!mounted || _disposing || !_playbackReady || _startupFailed ||
+        _nextAdvancing || _casting || _isPictureInPicture || _scrubbing ||
+        _canvasEditing || _subtitleControlsVisible) return;
+    if (_creditsLoading && !_nextEof) return;
+    final nearEnd = _nextEof || reachedEpisodeEnd(_position, _duration, creditsStart: _creditsStart);
+    if (!nearEnd) {
+      if (_hasUpNext) {
+        setState(() {
+          _upNext = null;
+          _libraryUpNext = null;
+          _nextOffered = false;
+        });
+      }
+      return;
+    }
+    if (_nextOffered || (!_playing && !_nextEof) ||
+        ModalRoute.of(context)?.isCurrent != true) return;
+    final next = _queue.firstOrNull;
+    final library = next == null ? LibraryEpisodeRun.nextLabelFor(widget.nzbPath) : null;
+    if (next == null && library == null) return;
+    _controlsTimer?.cancel();
     setState(() {
-      _upNext = null;
-      _queue = _queue.length > 1
-          ? List<PlayableEntryDto>.unmodifiable(_queue.sublist(1))
-          : const <PlayableEntryDto>[];
+      _nextOffered = true;
+      _upNext = next;
+      _libraryUpNext = library;
     });
+  }
+
+  void _onCompleted(bool completed) {
+    if (!mounted || _disposing || _startupFailed || !_playbackReady || _nextAdvancing) return;
+    if (!completed) {
+      _nextEof = false;
+      return;
+    }
+    if (!_nextEof) unawaited(_saveHistoryPosition(finished: true));
+    setState(() => _nextEof = true);
+    _checkEpisodeEnd();
+  }
+
+  Future<void> _playUpNextNow() async {
+    if (!mounted || _nextAdvancing || !_hasUpNext) return;
+    final next = _upNext;
+    final library = _libraryUpNext;
+    setState(() {
+      _nextAdvancing = true;
+      _upNext = null;
+      _libraryUpNext = null;
+    });
+    // Explicitly advancing during credits counts as watched, even before 97%.
+    await _saveHistoryPosition(finished: true);
+    if (!mounted || _disposing) return;
+    if (next == null) {
+      if (library != null && LibraryEpisodeRun.advanceFromPlayer(widget.nzbPath)) {
+        await _closePlayer();
+      } else {
+        _nextAdvancing = false;
+      }
+      return;
+    }
+    _queue = _queue.length > 1
+        ? List<PlayableEntryDto>.unmodifiable(_queue.sublist(1))
+        : const <PlayableEntryDto>[];
     final store = widget.store ?? ProviderSettingsStore();
     try {
       final settings = await store.load();
@@ -1068,21 +1140,26 @@ class PlayerScreenState extends State<PlayerScreen>
       await _openEntry(settings, next.key);
     } catch (error) {
       await _handleStreamStartupError(error);
+    } finally {
+      _nextAdvancing = false;
     }
   }
 
-  /// "Bölümü bitir" / Geri: otomatik geçiş iptal edilir; kuyruk korunur.
+  // Cancelling suppresses a second prompt at EOF for the same episode.
   void _dismissUpNext() {
     if (!mounted) return;
-    setState(() => _upNext = null);
+    setState(() {
+      _upNext = null;
+      _libraryUpNext = null;
+    });
     _refocusKeyboardRoot();
   }
 
-  /// "Kuyruğu temizle": bu oturumda otomatik geçiş tamamen kapanır.
   void _clearUpNextQueue() {
     if (!mounted) return;
     setState(() {
       _upNext = null;
+      _libraryUpNext = null;
       _queue = const <PlayableEntryDto>[];
     });
     _refocusKeyboardRoot();
@@ -1238,6 +1315,11 @@ class PlayerScreenState extends State<PlayerScreen>
     _configurePeriodicInfoTimer();
     _revealControls();
     _startHistoryTracking();
+    if (_queue.isNotEmpty || LibraryEpisodeRun.nextLabelFor(widget.nzbPath) != null) {
+      unawaited(_readCreditsMarker());
+    } else {
+      _creditsLoading = false;
+    }
     if (_backgroundPauseRequested) {
       unawaited(_player.pause());
     } else if (_resumeWhenForeground) {
@@ -4235,14 +4317,14 @@ class PlayerScreenState extends State<PlayerScreen>
                         : null,
                   ),
                   if (_playbackReady && !_canvasEditing && !_subtitleControlsVisible &&
-                      _castSession == null && _upNext == null && !_scrubbing &&
+                      _castSession == null && !_hasUpNext && !_scrubbing &&
                       _displayTitle != null)
                     NowWatchingBanner(
                       title: _displayTitle!,
                       controlsVisible: _controlsVisible || !_playing,
                     ),
                   if (_playbackReady && !_canvasEditing && !_subtitleControlsVisible &&
-                      _castSession == null && _upNext == null && !_scrubbing)
+                      _castSession == null && !_hasUpNext && !_scrubbing)
                     Positioned(top: 80, right: 24, child: IntroActions(
                       controller: _intro, position: _position, duration: _duration,
                       showSettings: _controlsVisible,
@@ -4252,14 +4334,15 @@ class PlayerScreenState extends State<PlayerScreen>
                   // "Sıradaki bölüm" kartı kontrollerden bağımsızdır: bölüm
                   // sonunda kalan son kare üzerinde kendi odak zincirini
                   // kurar (D-pad gezintisi + Geri ile iptal).
-                  if (_upNext case final upNext?)
+                  if (_hasUpNext && !_casting && !_isPictureInPicture && !_canvasEditing && !_subtitleControlsVisible)
                     UpNextOverlay(
-                      entryName: nowWatchingTitle(playbackTitleFromName(upNext.name,
+                      countdownEnabled: _nextEof || (_playing && !_buffering && !_scrubbing),
+                      entryName: _libraryUpNext ?? nowWatchingTitle(playbackTitleFromName(_upNext!.name,
                           languageCode: Localizations.localeOf(context).languageCode),
                           languageCode: Localizations.localeOf(context).languageCode),
                       onPlayNow: () => unawaited(_playUpNextNow()),
                       onCancel: _dismissUpNext,
-                      onClearQueue: _clearUpNextQueue,
+                      onClearQueue: _upNext == null ? null : _clearUpNextQueue,
                     ),
                 ],
               ),

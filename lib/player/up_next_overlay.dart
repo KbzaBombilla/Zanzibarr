@@ -9,6 +9,29 @@ import '../src/rust/api/streaming.dart';
 /// Bölüm sonunda otomatik geçişten önce beklenen süre.
 const upNextCountdown = Duration(seconds: 15);
 
+// Only explicit end-credit labels near the end are trusted. Generic chapter
+// numbers, opening titles and post-credit scenes are not credit markers.
+bool isEndCreditsTitle(String title) {
+  final normalized = title.toLowerCase().trim();
+  if (RegExp(r'\b(opening|intro|post|after|mid|inicio|apertura|escena)\b')
+      .hasMatch(normalized)) return false;
+  return RegExp(r'\b(end credits?|closing credits?|final credits?|credits?|cr[eé]ditos(?: finales)?|ending|outro)\b')
+      .hasMatch(normalized);
+}
+
+Duration? episodeEndThreshold(Duration duration, {Duration? creditsStart}) {
+  if (duration < const Duration(minutes: 1)) return null;
+  if (creditsStart != null &&
+      creditsStart.inMilliseconds >= duration.inMilliseconds * 0.75 &&
+      creditsStart < duration) return creditsStart;
+  return Duration(milliseconds: (duration.inMilliseconds * 0.97).ceil());
+}
+
+bool reachedEpisodeEnd(Duration position, Duration duration, {Duration? creditsStart}) {
+  final threshold = episodeEndThreshold(duration, creditsStart: creditsStart);
+  return threshold != null && position >= threshold;
+}
+
 /// Doğal sıralı aday listesinden, seçilen adayın ardından gelenleri oynatma
 /// kuyruğu olarak üretir.
 ///
@@ -33,7 +56,7 @@ List<PlayableEntryDto> queueAfterEntry(
 /// - [onCancel]: "Bölümü bitir", Geri/Esc veya geri sayım dışında kapatma.
 /// - [onClearQueue]: "Kuyruğu temizle" — otomatik geçiş bu oturum için kapanır.
 ///
-/// Kart yalnızca bitişte gösterilir; sonraki akış geçiş anında başlar ve motor
+/// The card can appear during credits or at EOF; sonraki akış geçiş anında başlar ve motor
 /// yalnızca oynatılan kareleri çeker (tembel akış kuralı). Kuyruk kurulumu ise
 /// tamamen ağsız yapılır: NZB zaten ayrıştırılmış aday listesinden gelir.
 class UpNextOverlay extends StatefulWidget {
@@ -44,6 +67,7 @@ class UpNextOverlay extends StatefulWidget {
     required this.onCancel,
     this.onClearQueue,
     this.countdown = upNextCountdown,
+    this.countdownEnabled = true,
   });
 
   final String entryName;
@@ -51,6 +75,7 @@ class UpNextOverlay extends StatefulWidget {
   final VoidCallback onCancel;
   final VoidCallback? onClearQueue;
   final Duration countdown;
+  final bool countdownEnabled;
 
   @override
   State<UpNextOverlay> createState() => _UpNextOverlayState();
@@ -69,7 +94,7 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
     final state = WidgetsBinding.instance.lifecycleState;
     _foreground = state == null || state == AppLifecycleState.resumed;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || !_foreground || _remaining <= 0 ||
+      if (!mounted || !_foreground || !widget.countdownEnabled || _remaining <= 0 ||
           ModalRoute.of(context)?.isCurrent == false) return;
       setState(() => _remaining--);
       if (_remaining <= 0) _play();

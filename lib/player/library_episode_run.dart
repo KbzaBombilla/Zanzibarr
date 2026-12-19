@@ -16,6 +16,16 @@ class LibraryEpisodeRun {
 
   static bool contains(String path) => active?.path == path;
 
+  static String? nextLabelFor(String path) =>
+      contains(path) ? active?.nextLabel : null;
+
+  static bool advanceFromPlayer(String path) {
+    final run = active;
+    if (run == null || run.path != path || run.nextLabel == null) return false;
+    run.advance = true;
+    return true;
+  }
+
   static Future<bool> offer(BuildContext context, String path) async {
     final run = active;
     if (run == null || run.path != path || run._offered ||

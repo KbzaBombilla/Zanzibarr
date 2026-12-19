@@ -7,6 +7,17 @@ LocalLibraryItem item(String path, int id, int season, int episode, String quali
       year: null, imported: true, tmdbId: id, season: season, episode: episode);
 
 void main() {
+  test('only the active library episode can request advancement', () {
+    final run = LibraryEpisodeRun('first', 'Episode 2');
+    LibraryEpisodeRun.active = run;
+    addTearDown(() => LibraryEpisodeRun.active = null);
+    expect(LibraryEpisodeRun.nextLabelFor('wrong'), isNull);
+    expect(LibraryEpisodeRun.advanceFromPlayer('wrong'), isFalse);
+    expect(run.advance, isFalse);
+    expect(LibraryEpisodeRun.nextLabelFor('first'), 'Episode 2');
+    expect(LibraryEpisodeRun.advanceFromPlayer('first'), isTrue);
+    expect(run.advance, isTrue);
+  });
   test('resume follows next episode and prefers the same resolution', () {
     final library = [
       item('first', 10, 1, 1, '1080p'),

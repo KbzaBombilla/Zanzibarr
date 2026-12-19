@@ -144,6 +144,26 @@ void main() {
     expect(backend.properties['demuxer-max-back-bytes'], '${32 * 1024 * 1024}');
   });
 
+  test('forward adaptive buffer keeps total cache bounded', () async {
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(backend);
+    await controller.setForwardBuffering();
+    expect(backend.properties['demuxer-max-bytes'], '${48 * 1024 * 1024}');
+    expect(backend.properties['demuxer-max-back-bytes'], '${16 * 1024 * 1024}');
+  });
+
+  test('active DV reset respects explicitly selected software decoding', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(backend);
+    await controller.setHardwareDecoding(false);
+    await controller.setDolbyVisionReshaping(true);
+    await controller.setDolbyVisionReshaping(false);
+    expect(controller.hardwareDecoding, isFalse);
+    expect(backend.properties['hwdec'], 'no');
+  });
+
   test('libmpv sürümü native property üzerinden okunuyor', () async {
     final backend = _FakeBackend()
       ..readbackOverrides['mpv-version'] = 'mpv 0.41.0';

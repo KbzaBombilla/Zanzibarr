@@ -20,6 +20,7 @@ import '../../src/rust/api/subtitles.dart'
         searchOpensubtitles;
 import '../entry_picker.dart';
 import '../media_preferences.dart';
+import '../intro_markers.dart';
 import '../playback_history.dart';
 import '../playback_startup_guard.dart';
 import '../player_keyboard_controls.dart';
@@ -78,6 +79,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       widget.streamBackend ?? const FrbTvStreamBackend();
   late final MediaPreferencesStore _preferenceStore =
       widget.preferenceStore ?? MediaPreferencesStore();
+  late final IntroMarkerController _intro = IntroMarkerController(_preferenceStore);
   late final PlaybackHistoryStore _historyStore =
       widget.historyStore ?? PlaybackHistoryStore();
   late final WatchedEpisodeStore _watchedStore =
@@ -192,6 +194,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       } catch (_) {
         // beginStream has the authoritative, more detailed error surface.
       }
+      if (entries.length <= 1) unawaited(_loadIntroMarkers());
       var entryKey = widget.initialEntryKey;
       if (entryKey == null && entries.length > 1) {
         Set<String> watchedKeys = const {};
@@ -217,6 +220,15 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     } catch (error) {
       await _fail(error);
     }
+  }
+
+  Future<void> _loadIntroMarkers() async {
+    try {
+      final item = await LocalLibraryStore.shared.itemAtPath(widget.nzbPath);
+      if (!mounted || _disposing) return;
+      await _intro.load(item);
+      if (mounted && !_disposing) setState(() {});
+    } catch (_) {}
   }
 
   Future<void> _loadPreferences() async {
@@ -969,6 +981,13 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
             onToggleSubtitles: () => unawaited(_toggleSubtitles()),
             onSearchSubtitles: () => unawaited(_openSubtitleSearch()),
           ),
+          if (_ready && !_subtitlePanelVisible && _upNext == null)
+            Positioned(top: 88, right: 24, child: IntroActions(
+              controller: _intro, position: _position, duration: _duration,
+              showSettings: _controlsVisible,
+              onChanged: () { if (mounted) setState(() {}); },
+              onSkip: (target) => unawaited(_seekRelative(target - _position)),
+            )),
           if (_subtitlePanelVisible) _buildSubtitlePanel(),
           if (_upNext case final next?)
             UpNextOverlay(

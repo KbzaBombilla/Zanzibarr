@@ -35,6 +35,8 @@ import 'entry_picker.dart';
 import 'external_player.dart';
 import 'gyuni_player_controls.dart';
 import 'media_preferences.dart';
+import 'intro_markers.dart';
+import 'rebuffer_policy.dart';
 import 'picture_in_picture_window.dart';
 import 'playback_history.dart';
 import 'playback_startup_guard.dart';
@@ -153,6 +155,10 @@ class PlayerScreenState extends State<PlayerScreen>
   late final PictureInPictureWindow _pictureInPictureWindow;
   late final PlaybackStartupGuard _startupGuard;
   late final MediaPreferencesStore _preferenceStore;
+  late final IntroMarkerController _intro;
+  final _rebufferPolicy = RebufferPolicy();
+  int _bufferGeneration = 0;
+  DateTime? _lastUserSeek;
   late final PlaybackHistoryStore _historyStore;
   late final WatchedEpisodeStore _watchedStore;
   late final CastController _castService;
@@ -240,6 +246,8 @@ class PlayerScreenState extends State<PlayerScreen>
   CanvasCrop _canvasCommitted = const CanvasCrop.full();
   bool _startupActive = false;
   bool _startupFailed = false;
+  bool _repairAllowed = false;
+  bool _retryAllowed = false;
   bool _playbackReady = false;
   bool _singleVideoForResolution = false;
   bool _resolutionRecorded = false;
@@ -474,6 +482,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _pictureInPictureWindow =
         widget.pictureInPictureWindow ?? NativePictureInPictureWindow();
     _preferenceStore = widget.preferenceStore ?? MediaPreferencesStore();
+    _intro = IntroMarkerController(_preferenceStore);
     _historyStore = widget.historyStore ?? PlaybackHistoryStore();
     _watchedStore = widget.watchedStore ?? WatchedEpisodeStore();
     _castService = widget.castService ?? AppCastService();
@@ -498,6 +507,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _playingSubscription = _player.stream.playing.listen((playing) {
       if (!mounted) return;
       setState(() => _playing = playing);
+      if (!playing && !_buffering) _rebufferPolicy.interrupt();
       _revealControls();
     });
     // open() yalnız libmpv komutunun kabulünü bekler. Demux/decode ve HTTP
@@ -605,6 +615,7 @@ class PlayerScreenState extends State<PlayerScreen>
       if (!mounted) return;
 
       _singleVideoForResolution = entries.length == 1;
+      if (entries.length <= 1) unawaited(_loadIntroMarkers());
       var entryKey = widget.initialEntryKey;
       if (entryKey == null && entries.length > 1) {
         // Çok parçalı (sezon paketi gibi) NZB'lerde oynatılacak dosyayı
@@ -653,12 +664,41 @@ class PlayerScreenState extends State<PlayerScreen>
     _startupActive = false;
     _startupFailed = true;
     if (!mounted) return;
-    setState(
-      () => _error = describeStreamStartupError(
-        error,
-        AppLocalizations.of(context),
-      ),
-    );
+    setState(() {
+      _error = describeStreamStartupError(error, AppLocalizations.of(context));
+      _repairAllowed = canRepairStreamStartupError(error);
+      _retryAllowed = true;
+    });
+  }
+
+  Future<void> _retryStartup() async {
+    if (!_retryAllowed || _repairActive || !mounted) return;
+    final entryKey = _resolvedEntryKey;
+    setState(() {
+      _retryAllowed = false;
+      _repairAllowed = false;
+      _error = null;
+      _startupFailed = false;
+      _status = AppLocalizations.of(context).statusPreparing;
+    });
+    try {
+      await _player.stop();
+      if (!mounted) return;
+      if (entryKey == null) {
+        await _start();
+      } else {
+        final settings = await (widget.store ?? ProviderSettingsStore()).load();
+        if (!mounted) return;
+        if (!settings.isComplete) {
+          setState(() => _error =
+              AppLocalizations.of(context).errorProviderSettingsMissing);
+          return;
+        }
+        await _openEntry(settings, entryKey);
+      }
+    } catch (error) {
+      await _handleStreamStartupError(error);
+    }
   }
 
   /// Seçilen adayı oynatmaya başlar: akış oturumu kurar, yeni medyayı açar.
@@ -667,6 +707,9 @@ class PlayerScreenState extends State<PlayerScreen>
   /// (konum, izler, önbellek, devam kaydı) burada sıfırlanır; sahne-bazlı
   /// tercihler (zoom, altyazı, renk) korunur ve yeniden uygulanır.
   Future<void> _openEntry(ProviderSettings settings, String? entryKey) async {
+    _bufferGeneration++;
+    _rebufferPolicy.reset();
+    _lastUserSeek = null;
     // Bölüm geçişinde yalnız bu ekranın eski oturumu kapanır; diğer
     // sekmelerin session'ları bağımsız kalır. Önceki medyanın DV işi de
     // yeni generation dışında kalır.
@@ -680,7 +723,10 @@ class PlayerScreenState extends State<PlayerScreen>
     setState(() {
       _startupActive = true;
       _startupFailed = false;
+      _repairAllowed = false;
+      _retryAllowed = false;
       _error = null;
+      _info = null;
       _playbackReady = false;
       _position = Duration.zero;
       _duration = Duration.zero;
@@ -735,6 +781,15 @@ class PlayerScreenState extends State<PlayerScreen>
       return;
     }
     await _playback.resetForNewMedia();
+    try {
+      if (!_playback.androidCompatibilityMode) {
+        final hardware = await _preferenceStore.loadHardwareDecoding(widget.nzbPath, entryKey);
+        await _playback.setHardwareDecoding(hardware);
+      }
+      _hardwareDecoding = _playback.hardwareDecoding;
+    } catch (_) {
+      // A preference failure must not prevent playback.
+    }
     await _applyPreferencesToPlayer();
     if (!mounted || _startupFailed) return;
     final l10n = AppLocalizations.of(context);
@@ -1395,6 +1450,19 @@ class PlayerScreenState extends State<PlayerScreen>
 
   void _onBuffering(bool buffering) {
     _buffering = buffering;
+    final now = DateTime.now();
+    final lastSeek = _lastUserSeek;
+    if (_rebufferPolicy.observe(buffering: buffering, now: now,
+        eligible: mounted && !_disposing && _playbackReady && _playing &&
+            !_lowMemoryMode && !_scrubbing && _castSession == null &&
+            _position > const Duration(seconds: 10) &&
+            (lastSeek == null || now.difference(lastSeek) > const Duration(seconds: 5)))) {
+      final generation = _bufferGeneration;
+      unawaited(_runControl(() async {
+        if (_disposing || !_playing || _lowMemoryMode || generation != _bufferGeneration) return;
+        try { await _playback.setForwardBuffering(); } catch (_) {}
+      }));
+    }
     if (!mounted || _startupFailed || _info == null) return;
     final l10n = AppLocalizations.of(context);
     setState(() {
@@ -1450,6 +1518,8 @@ class PlayerScreenState extends State<PlayerScreen>
     setState(() {
       _status = message;
       _error = message;
+      _repairAllowed = false;
+      _retryAllowed = false;
     });
     unawaited(_player.stop());
     unawaited(_releaseNativeStream());
@@ -2023,6 +2093,8 @@ class PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _seekRelative(Duration offset, {bool exact = true}) async {
     if (!_playbackReady) return;
+    _lastUserSeek = DateTime.now();
+    _rebufferPolicy.interrupt();
     _revealControls();
     final castSession = _castSession;
     if (castSession != null) {
@@ -2765,6 +2837,8 @@ class PlayerScreenState extends State<PlayerScreen>
 
   void _onScrubEnd(Duration target) {
     if (!_scrubbing) return;
+    _lastUserSeek = DateTime.now();
+    _rebufferPolicy.interrupt();
     _scrubbing = false;
     final castSession = _castSession;
     if (castSession != null) {
@@ -3085,7 +3159,7 @@ class PlayerScreenState extends State<PlayerScreen>
   /// Hata ekranındaki "PAR2 ile onar" akışı: oturum başlatılır, ilerleme
   /// yoklanır, başarıda katman kurulmuş olarak oynatma yeniden denenir.
   Future<void> _startRepair() async {
-    if (_repairActive) return;
+    if (_repairActive || !_repairAllowed) return;
     final store = widget.store ?? ProviderSettingsStore();
     final settings = await store.load();
     if (!settings.isComplete || !mounted) return;
@@ -3728,6 +3802,12 @@ class PlayerScreenState extends State<PlayerScreen>
                           ],
                         ),
                       ),
+                      Text(
+                        Localizations.localeOf(context).languageCode == 'es'
+                            ? 'Si ves colores incorrectos, prueba software. Se recordará para este archivo.'
+                            : 'If colors look wrong, try software. The choice is remembered for this file.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.white54),
+                      ),
                       _TuningRow(
                         label: l10n.dynamicRangeLabel,
                         child: FutureBuilder<HdrCapabilities>(
@@ -3873,10 +3953,32 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _setHardwareDecoding(bool enabled) async {
-    await _runControl(
-      () => _playback.setHardwareDecoding(enabled),
-      onSuccess: () => _hardwareDecoding = enabled,
+    final entry = _resolvedEntryKey;
+    final applied = await _runControl(
+      () async {
+        await _playback.setHardwareDecoding(enabled);
+        if (_playback.hardwareDecoding == enabled) {
+          try {
+            await _preferenceStore.saveHardwareDecoding(widget.nzbPath, entry, enabled);
+          } catch (_) {}
+        }
+      },
+      onSuccess: () => _hardwareDecoding = _playback.hardwareDecoding,
     );
+    if (applied && mounted) {
+      final es = Localizations.localeOf(context).languageCode == 'es';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        es ? 'Decodificador seleccionado para este archivo' : 'Decoder selected for this file')));
+    }
+  }
+
+  Future<void> _loadIntroMarkers() async {
+    try {
+      final item = await LocalLibraryStore.shared.itemAtPath(widget.nzbPath);
+      if (!mounted || _disposing) return;
+      await _intro.load(item);
+      if (mounted && !_disposing) setState(() {});
+    } catch (_) {}
   }
 
   Future<void> _setVideoPreset(VideoPreset preset) async {
@@ -4007,7 +4109,12 @@ class PlayerScreenState extends State<PlayerScreen>
               repairActive: _repairActive,
               repairProgress: _repairProgress,
               repairError: _repairError,
-              onRepair: _repairActive ? null : () => unawaited(_startRepair()),
+              onRepair: _repairActive || !_repairAllowed
+                  ? null
+                  : () => unawaited(_startRepair()),
+              onRetry: _repairActive || !_retryAllowed
+                  ? null
+                  : () => unawaited(_retryStartup()),
               onCancelRepair: _cancelRepair,
             )
           : _buildVideoSurface(),
@@ -4113,6 +4220,14 @@ class PlayerScreenState extends State<PlayerScreen>
                         ? () => unawaited(_showTuningDialog())
                         : null,
                   ),
+                  if (_playbackReady && !_canvasEditing && !_subtitleControlsVisible &&
+                      _castSession == null && _upNext == null && !_scrubbing)
+                    Positioned(top: 80, right: 24, child: IntroActions(
+                      controller: _intro, position: _position, duration: _duration,
+                      showSettings: _controlsVisible,
+                      onChanged: () { if (mounted) setState(() {}); },
+                      onSkip: (target) => unawaited(_seekRelative(target - _position)),
+                    )),
                   // "Sıradaki bölüm" kartı kontrollerden bağımsızdır: bölüm
                   // sonunda kalan son kare üzerinde kendi odak zincirini
                   // kurar (D-pad gezintisi + Geri ile iptal).
@@ -4289,6 +4404,7 @@ class _ErrorView extends StatelessWidget {
     this.repairProgress,
     this.repairError,
     this.onRepair,
+    this.onRetry,
     this.onCancelRepair,
   });
 
@@ -4300,6 +4416,7 @@ class _ErrorView extends StatelessWidget {
   final RepairProgressDto? repairProgress;
   final String? repairError;
   final VoidCallback? onRepair;
+  final VoidCallback? onRetry;
   final VoidCallback? onCancelRepair;
 
   @override
@@ -4322,16 +4439,23 @@ class _ErrorView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-            Row(
-              mainAxisSize: MainAxisSize.min,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 10,
               children: [
+                if (onRetry != null && !repairActive)
+                  FilledButton.icon(
+                    onPressed: onRetry,
+                    icon: const Icon(Icons.refresh),
+                    label: Text(l10n.retry),
+                  ),
                 FilledButton.tonalIcon(
                   onPressed: onClose,
                   icon: const Icon(Icons.close_rounded),
                   label: Text(l10n.closePlayer),
                 ),
                 if (onRepair != null && !repairActive) ...[
-                  const SizedBox(width: 10),
                   FilledButton.icon(
                     onPressed: onRepair,
                     icon: const Icon(Icons.healing_rounded, size: 18),

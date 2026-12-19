@@ -219,6 +219,14 @@ class AdvancedPlaybackController {
     );
   }
 
+  /// Move part of the existing 64 MiB total cache from back-seek to
+  /// forward read-ahead after repeated stalls. Never enlarge the low-memory
+  /// profile or change NNTP prefetch/connection limits.
+  Future<void> setForwardBuffering() => _applyPropertiesWithReadback({
+    'demuxer-max-bytes': '${48 * 1024 * 1024}',
+    'demuxer-max-back-bytes': '${16 * 1024 * 1024}',
+  });
+
   /// Dolby Vision Profile 5 (HDR10 baz katmansız, yalnız RPU üstverili)
   /// içerikte renk düzeltmesi yapan libavfilter grafı. Paketli mpv'nin
   /// render yolu (legacy libmpv render API) DV reshape yapmadığından
@@ -513,9 +521,9 @@ class AdvancedPlaybackController {
       await _trySetProperty('vf', '');
       if (defaultTargetPlatform == TargetPlatform.android) {
         // Mediacodec yüzey karelerine geri dön (sıfır-kopya render yolu).
-        await _trySetProperty('hwdec', 'mediacodec');
+        await _trySetProperty('hwdec', hardwareDecoding ? 'mediacodec' : 'no');
       } else if (softwareWasForced) {
-        await _trySetProperty('hwdec', hwdecEnabledValue);
+        await _trySetProperty('hwdec', hardwareDecoding ? hwdecEnabledValue : 'no');
       }
       return;
     }
@@ -733,7 +741,7 @@ class AdvancedPlaybackController {
       );
     } else if (_dvSoftwareRetried) {
       // Yazılım denemesi de başarısız oldu; donanım kipi özgün değerine döner.
-      await _trySetProperty('hwdec', hwdecEnabledValue);
+      await _trySetProperty('hwdec', hardwareDecoding ? hwdecEnabledValue : 'no');
     }
     _setDvReshapeStatus(DvReshapeStatus.failed);
   }

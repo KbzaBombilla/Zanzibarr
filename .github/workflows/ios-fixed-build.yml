@@ -38,7 +38,7 @@ jobs:
         run: flutter gen-l10n
 
       - name: Regression tests (accounts, HTTP and web settings)
-        run: flutter test test/metadata_service_test.dart test/local_library_test.dart test/device_setup_crypto_test.dart test/remote_tv_test.dart test/tv_player_test.dart test/tv_navigation_test.dart test/cloud_library_test.dart test/cloud_local_cleanup_test.dart test/castilian_trailer_test.dart test/version_info_test.dart test/resolution_observations_test.dart test/bonjour_discovery_decode_test.dart test/provider_settings_test.dart test/indexer_settings_test.dart test/http_user_agent_test.dart test/http_user_agent_requests_test.dart test/web_settings_server_test.dart test/settings_screen_test.dart
+        run: flutter test test/marea_player_improvements_test.dart test/media_preferences_test.dart test/advanced_playback_controller_test.dart test/metadata_service_test.dart test/local_library_test.dart test/device_setup_crypto_test.dart test/remote_tv_test.dart test/tv_player_test.dart test/tv_navigation_test.dart test/cloud_library_test.dart test/cloud_local_cleanup_test.dart test/castilian_trailer_test.dart test/version_info_test.dart test/resolution_observations_test.dart test/bonjour_discovery_decode_test.dart test/provider_settings_test.dart test/indexer_settings_test.dart test/http_user_agent_test.dart test/http_user_agent_requests_test.dart test/web_settings_server_test.dart test/settings_screen_test.dart
 
       - uses: actions/setup-node@v4
         with:

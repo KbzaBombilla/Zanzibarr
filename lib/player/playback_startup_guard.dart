@@ -197,6 +197,21 @@ String describeStreamStartupError(Object raw, AppLocalizations l10n) {
   return '$explanation ${l10n.technicalDetail(detail)}';
 }
 
+/// Only offer PAR2 for evidence of missing media data, never for a
+/// failed connection or authentication attempt.
+bool canRepairStreamStartupError(Object raw) {
+  final lower = _sanitizeStreamError(raw).toLowerCase();
+  if (_isProviderConnectionLimit(lower) ||
+      _containsAny(lower, const [
+        'authentication', 'authinfo', 'authfailed', 'credentials',
+        'timed out', 'timeout', 'connection', 'network', 'socket', 'tls',
+        'zaman aşımı', 'kimlik doğrulama',
+      ])) {
+    return false;
+  }
+  return _isMissingSegment(lower) || _isMissingSplitArchive(lower);
+}
+
 bool _isMissingSplitArchive(String lower) {
   final archiveContext = _containsAny(lower, const <String>[
     'split 7z',

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'subtitle_fonts.dart';
+import '../storage/container_paths.dart';
 
 /// Minimal persistence surface used by [MediaPreferencesStore].
 ///
@@ -725,6 +726,24 @@ class MediaPreferencesStore {
     final digest = hash.toRadixString(16).padLeft(16, '0');
     return '$storageKeyPrefix$digest';
   }
+
+  // Keep the explicit decoder choice separate from the existing settings
+  // schema so older preference writers cannot overwrite it.
+  static String decoderKeyFor(String path, String? entryKey) => storageKeyFor(
+      'decoder:v1:${ContainerPaths.current.stableKey(path)}:${entryKey ?? ""}');
+
+  Future<bool> loadHardwareDecoding(String path, String? entryKey) async =>
+      await _storage.read(decoderKeyFor(path, entryKey)) != 'software';
+
+  Future<void> saveHardwareDecoding(String path, String? entryKey, bool hardware) =>
+      _storage.write(decoderKeyFor(path, entryKey), hardware ? 'hardware' : 'software');
+
+  Future<String?> loadIntroRange(String scope) =>
+      _storage.read(storageKeyFor('intro:v1:$scope'));
+
+  Future<void> saveIntroRange(String scope, String? encoded) => encoded == null
+      ? _storage.delete(storageKeyFor('intro:v1:$scope'))
+      : _storage.write(storageKeyFor('intro:v1:$scope'), encoded);
 
   Future<bool> has(String nzbPath) async =>
       await _storage.read(storageKeyFor(nzbPath)) != null;

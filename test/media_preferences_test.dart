@@ -24,6 +24,20 @@ class _MemoryPreferenceStorage implements PlayerPreferenceStorage {
 }
 
 void main() {
+  test('decoder overrides persist independently for each NZB and entry', () async {
+    final storage = _MemoryPreferenceStorage();
+    final store = MediaPreferencesStore(storage: storage);
+    const path = '/private/test.nzb';
+    expect(await store.loadHardwareDecoding(path, null), isTrue);
+    await store.saveHardwareDecoding(path, 'episode1', false);
+    await store.save(path, MediaPreferences.defaults());
+    expect(await store.loadHardwareDecoding(path, 'episode1'), isFalse);
+    expect(await store.loadHardwareDecoding(path, 'episode2'), isTrue);
+    expect(await store.loadHardwareDecoding('/other.nzb', 'episode1'), isTrue);
+    await store.saveHardwareDecoding(path, 'episode1', true);
+    expect(await store.loadHardwareDecoding(path, 'episode1'), isTrue);
+  });
+
   group('MediaPreferencesStore namespace', () {
     test('uses deterministic FNV-1a 64-bit keys', () {
       const path = '/private/media/Example.Release.nzb';

@@ -25,6 +25,8 @@ import '../playback_startup_guard.dart';
 import '../player_keyboard_controls.dart';
 import '../subtitle_search_dialog.dart';
 import '../up_next_overlay.dart';
+import '../library_episode_run.dart';
+import '../../library/local_library.dart';
 import 'tv_audio_tracks.dart';
 import 'tv_platform.dart';
 import '../display_title.dart';
@@ -373,21 +375,29 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     _completionHandled = true;
     unawaited(_saveHistory());
     final key = _resolvedEntryKey;
-    final info = _info;
-    if (key != null && info != null) {
-      unawaited(
-        _watchedStore.add(
-          WatchedEpisodeEntry(
-            nzbPath: widget.nzbPath,
-            entryKey: key,
-            title: info.filename,
-            watchedAtMs: DateTime.now().millisecondsSinceEpoch,
-          ),
-        ),
-      );
-    }
+    final path = widget.nzbPath;
+    final title = _info?.filename ?? '';
+    final isLibraryRun = LibraryEpisodeRun.contains(path);
+    unawaited(() async {
+      try {
+        final watchedKey = key ?? ((isLibraryRun ||
+            (await LocalLibraryStore.shared.itemAtPath(path))?.isEpisode == true)
+            ? 'marea:single' : null);
+        if (watchedKey == null) return;
+        await _watchedStore.add(WatchedEpisodeEntry(
+          nzbPath: path, entryKey: watchedKey, title: title,
+          watchedAtMs: DateTime.now().millisecondsSinceEpoch,
+        ));
+      } catch (_) {}
+    }());
     if (_queue.isNotEmpty && mounted) {
       setState(() => _upNext = _queue.first);
+    } else if (mounted) {
+      unawaited(() async {
+        if (await LibraryEpisodeRun.offer(context, widget.nzbPath) && mounted) {
+          await _close();
+        }
+      }());
     }
   }
 

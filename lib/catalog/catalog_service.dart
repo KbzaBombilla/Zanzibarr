@@ -361,6 +361,7 @@ class CatalogEpisode {
     this.overview,
     this.airDate,
     this.stillPath,
+    this.runtimeMinutes,
   });
 
   final int seasonNumber;
@@ -369,6 +370,7 @@ class CatalogEpisode {
   final String? overview;
   final String? airDate;
   final String? stillPath;
+  final int? runtimeMinutes;
 
   String get code => episodeCode(seasonNumber, episodeNumber);
 
@@ -384,6 +386,7 @@ class CatalogEpisode {
       overview: value['overview'] is String ? value['overview'] as String : null,
       airDate: value['air_date'] is String ? value['air_date'] as String : null,
       stillPath: value['still_path'] is String ? value['still_path'] as String : null,
+      runtimeMinutes: (value['runtime'] as num?)?.toInt(),
     );
   }
 }

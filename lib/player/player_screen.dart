@@ -48,6 +48,8 @@ import 'subtitle_fonts.dart';
 import 'subtitle_search_dialog.dart';
 import 'display_title.dart';
 import 'up_next_overlay.dart';
+import 'library_episode_run.dart';
+import '../library/local_library.dart';
 
 /// Seçilen NZB'yi Rust localhost server üzerinden media_kit ile oynatır.
 ///
@@ -978,24 +980,29 @@ class PlayerScreenState extends State<PlayerScreen>
     // Geçmişe son konum yazılır: tamamlanan bölümlerin kartı düşer.
     unawaited(_saveHistoryPosition());
     final entryKey = _resolvedEntryKey;
-    if (entryKey != null) {
-      final title = _info?.filename ?? '';
+    final path = widget.nzbPath;
+    final title = _info?.filename ?? '';
+    final isLibraryRun = LibraryEpisodeRun.contains(path);
+    unawaited(() async {
+      try {
+        final watchedKey = entryKey ?? ((isLibraryRun ||
+            (await LocalLibraryStore.shared.itemAtPath(path))?.isEpisode == true)
+            ? 'marea:single' : null);
+        if (watchedKey == null) return;
+        await _watchedStore.add(WatchedEpisodeEntry(
+          nzbPath: path, entryKey: watchedKey, title: title,
+          watchedAtMs: DateTime.now().millisecondsSinceEpoch,
+        ));
+      } catch (_) {}
+    }());
+    if (_queue.isEmpty) {
       unawaited(() async {
-        try {
-          await _watchedStore.add(
-            WatchedEpisodeEntry(
-              nzbPath: widget.nzbPath,
-              entryKey: entryKey,
-              title: title,
-              watchedAtMs: DateTime.now().millisecondsSinceEpoch,
-            ),
-          );
-        } catch (_) {
-          // Kayıt yazılamazsa oynatma akışı kesilmez.
+        if (await LibraryEpisodeRun.offer(context, widget.nzbPath) && mounted) {
+          await _closePlayer();
         }
       }());
+      return;
     }
-    if (_queue.isEmpty) return;
     _controlsTimer?.cancel();
     setState(() => _upNext = _queue.first);
   }

@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-19)
 
+**2026-12-19 — Marea 2.5 build 29 (first local feature batch):** episode metadata (TMDB season requests), official season counts/air dates, local watched/resume indicators, cross-NZB next-episode countdown on phone and native TV, newly observed catalog items. No Cloud gateway permissions changed. Cloud state sync is a separate opt-in deployment, not delivered in this batch. CI and devices pending.
+
 **2026-12-19 — Marea Build 28 series grouping:** User confirmed two cards for the same show both contain episode 5. Merge raw groups only by matching resolved TV TMDB IDs, keep NZB paths and original favorites keys, display unique season/episode counts. CI and real-device validation pending.
 
 **2026-12-18 — Marea Build 27:** Build 26 physically recognizes the two SWAT Exiles episodes. The title lookup failed to display metadata: fix matching both translated/original names and dotted initials; add bounded TV query fallback, reject shorter parent shows and version TV name-cache keys. Actual TMDB connection and physical display remain pending.
@@ -249,6 +251,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Build 29: verify EOF → next NZB on iOS and LG, countdown cancellation, season metadata fallback and arrivals baseline. Existing desktop player tabs retain their own lifecycle. Cross-device state synchronization still pending safe scoped Worker configuration.
+
 - Verify merged series on iOS/LG after TMDB metadata loads; unresolved or conflicting IDs remain separate. No Cloud files removed.
 
 - Build 27: verify Spanish TMDB lookup, localized poster and synopsis on iOS/LG. Metadata configuration and actual API result not verified in the development environment.
@@ -291,6 +295,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Marea 2.5: scoped Cloud user-state synchronization with independent credentials, conflict-aware progress/favorites and deletion handling; do not broaden the catalog read token.
 
 - Validate series grouping on the owner's library with two aliases and alternate episode versions.
 
@@ -464,6 +470,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-18 — Build 27:** normalize initialisms and score both localized/original TMDB aliases. Retry TV names with dotted initials and English search only when needed; details use requested locale. New TV name-cache key avoids old negative results. Added synthetic regression tests to iOS gate; no content or credentials modified. Full gate unavailable locally.
 
 - **2026-12-19 — Series grouping:** derived catalog view merges resolved TV groups, preserves alternate episode files and favorite aliases, counts unique episodes; synthetic regression coverage added. Full local gate unavailable (Flutter SDK absent).
+
+- **2026-12-19 — Marea 2.5 build 29:** local series progress, season/episode metadata, calendar, scoped inter-file autoplay and catalog arrivals. Tests added for next-episode selection (including gaps) and first-observed catalog arrivals. No Flutter SDK available locally; CI/device verification pending.
 
 ### Key technical decisions (the *why* — don't relitigate without cause)
 

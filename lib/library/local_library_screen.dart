@@ -6,6 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../catalog/catalog_widgets.dart';
+import '../catalog/catalog_service.dart';
+import '../player/library_episode_run.dart';
+import '../player/playback_tabs.dart';
 import '../l10n/app_localizations.dart';
 import '../metadata/metadata_service.dart';
 import '../player/player_launcher.dart';
@@ -85,6 +88,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   int _catalogTab = 0;
   int _catalogTabRequest = 0;
   Set<String> _favorites = <String>{};
+  Map<String, int> _arrivals = const {};
   // Quick filters (catalog and My list). Resolution uses _qualityRank:
   // 4 = 4K, 3 = 1080p. Quality applies to movies only (it varies per episode).
   int? _resolutionFilter;
@@ -489,6 +493,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       items = [..._movies, for (final series in _series) ...series.episodes];
       if (_store.cloudOnly) items = items.where((i) => CloudLibrary.isCloudPath(i.nzbPath)).toList();
     }
+    var arrivals = _arrivals;
+    if (!widget.managementOnly) {
+      try { arrivals = await _store.recordCatalogArrivals(items); } catch (_) {}
+    }
     var postersAvailable = false;
     try {
       await _metadata.ensureReady();
@@ -507,6 +515,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     setState(() {
       _syncSignature = signature;
       _favorites = favorites;
+      _arrivals = arrivals;
       _resolvedVersion++;
       final previous = {for (final item in _movies) item.nzbPath: item.releaseName};
       final valid = <String>{
@@ -968,6 +977,42 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     );
   }
 
+  Future<void> _openNewArrivals() async {
+    final movies = _movieGroups().values.where((versions) =>
+        versions.any((e) => (_arrivals[e.nzbPath] ?? 0) > 0)).toList()
+      ..sort((a, b) => _lastArrival(b).compareTo(_lastArrival(a)));
+    final series = _seriesGroups().where((series) =>
+        series.episodes.any((e) => (_arrivals[e.nzbPath] ?? 0) > 0)).toList()
+      ..sort((a, b) => _lastArrival(b.episodes).compareTo(_lastArrival(a.episodes)));
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (ctx) => Scaffold(
+      appBar: AppBar(title: Text(_label('Novedades', 'New arrivals'))),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        if (movies.isEmpty && series.isEmpty)
+          Text(_label('Los nuevos archivos aparecerán aquí tras sincronizar la biblioteca. El seguimiento comienza con esta actualización.',
+              'New files will appear here after library synchronization. Tracking starts with this update.')),
+        if (movies.isNotEmpty) Text(_label('Películas añadidas', 'New movies'), style: Theme.of(ctx).textTheme.titleLarge),
+        for (final versions in movies)
+          ListTile(leading: const Icon(Icons.movie_outlined),
+            title: Text(_resolved[_movieKey(versions.first)]?.title ?? versions.first.title),
+            subtitle: Text(_arrivalDate(_lastArrival(versions))),
+            onTap: () => _openMovie(versions.first, versions)),
+        if (series.isNotEmpty) Text(_label('Nuevos capítulos', 'New episodes'), style: Theme.of(ctx).textTheme.titleLarge),
+        for (final item in series)
+          ListTile(leading: const Icon(Icons.tv_rounded),
+            title: Text(_resolved[_seriesKey(item)]?.title ?? _seriesTitle(item)),
+            subtitle: Text('${item.episodes.where((e) => (_arrivals[e.nzbPath] ?? 0) > 0).map((e) => (e.season, e.episode)).toSet().length} '
+                '${_label("capítulos", "episodes")} · ${_arrivalDate(_lastArrival(item.episodes))}'),
+            onTap: () => _openSeries(item)),
+      ]),
+    )));
+  }
+
+  int _lastArrival(List<LocalLibraryItem> items) =>
+      items.fold<int>(0, (a, e) => a > (_arrivals[e.nzbPath] ?? 0) ? a : (_arrivals[e.nzbPath] ?? 0));
+
+  String _arrivalDate(int timestamp) =>
+      MaterialLocalizations.of(context).formatCompactDate(DateTime.fromMillisecondsSinceEpoch(timestamp));
+
   void _showMessage(String text) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
@@ -1070,6 +1115,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                     }
                   : _store.isNativeTv ? _label('Biblioteca Cloud', 'Cloud library') : l10n.libraryCardTitle),
           actions: [
+            if (hasItems && _destination != 1)
+              IconButton(tooltip: _label('Novedades', 'New arrivals'), icon: const Icon(Icons.new_releases_outlined), onPressed: _openNewArrivals),
             if (!widget.catalogHome) ...[
             if (_store.isNativeTv) IconButton(
               tooltip: _label('Biblioteca Cloud', 'Cloud library'),
@@ -1445,6 +1492,18 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               child: MareaWaveDivider(),
             ),
           ],
+          if (_arrivals.values.any((t) => t > 0))
+            _HomeRail(
+              title: _label('Novedades', 'New arrivals'),
+              seeAll: _label('Ver todo', 'See all'),
+              onSeeAll: _openNewArrivals,
+              children: [
+                for (final m in (movies.where((m) => _lastArrival(groups[_movieGroupKey(m)] ?? [m]) > 0).toList()
+                  ..sort((a, b) => _lastArrival(groups[_movieGroupKey(b)] ?? [b]).compareTo(_lastArrival(groups[_movieGroupKey(a)] ?? [a])))).take(10)) movieTile(m),
+                for (final item in (series.where((s) => _lastArrival(s.episodes) > 0).toList()
+                  ..sort((a, b) => _lastArrival(b.episodes).compareTo(_lastArrival(a.episodes)))).take(10)) seriesTile(item),
+              ],
+            ),
           if (movies.isNotEmpty)
             _HomeRail(
               title: '${l10n.libraryMovies} (${movies.length})',
@@ -2301,12 +2360,148 @@ class _SeriesScreen extends StatefulWidget {
 class _SeriesScreenState extends State<_SeriesScreen> {
   late List<LocalLibraryItem> _episodes = [...widget.series.episodes];
   int? _selectedSeason;
+  final _catalog = CatalogService();
+  final Map<(int, int), CatalogEpisode> _episodeInfo = {};
+  List<CatalogSeason> _officialSeasons = const [];
+  final Set<String> _watchedPaths = {};
+  final Map<String, double> _progressByPath = {};
+  bool _requestedMetadata = false;
+  bool _playing = false;
+  bool _metadataLoading = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_requestedMetadata) return;
+    _requestedMetadata = true;
+    final language = Localizations.localeOf(context).toLanguageTag();
+    unawaited(_loadEpisodeMetadata(language));
+    unawaited(_loadProgress());
+  }
+
+  Future<void> _loadProgress() async {
+    try {
+      final watched = await WatchedEpisodeStore().load();
+      final history = await PlaybackHistoryStore().load();
+      if (!mounted) return;
+      setState(() {
+        _watchedPaths
+          ..clear()
+          ..addAll(watched.map((e) => e.nzbPath));
+        _progressByPath
+          ..clear()
+          ..addEntries(history.map((e) => MapEntry(e.nzbPath, e.progress)));
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _loadEpisodeMetadata(String language) async {
+    try {
+      final data = await widget.metadata;
+      final id = widget.series.tmdbId ?? int.tryParse(data?.tmdbId ?? '');
+      if (id == null || !mounted) return;
+      final details = await _catalog.tvDetails(id, language: language);
+      if (!mounted) return;
+      setState(() => _officialSeasons = details?.seasons ?? const []);
+      // Fetch one request per season, never per file or alternative version.
+      final seasons = <int>{
+        ..._episodes.map((e) => e.season).whereType<int>(),
+        if (_officialSeasons.isNotEmpty) _officialSeasons.last.seasonNumber,
+      }.toList()..sort((a, b) => b.compareTo(a));
+      for (final season in seasons.take(30)) {
+        if (!mounted) return;
+        final episodes = await _catalog.seasonEpisodes(id, season, language: language);
+        if (!mounted) return;
+        setState(() {
+          for (final episode in episodes) {
+            _episodeInfo[(episode.seasonNumber, episode.episodeNumber)] = episode;
+          }
+        });
+      }
+    } catch (_) {
+      // Metadata is optional; the local episode list always remains playable.
+    } finally {
+      if (mounted) setState(() => _metadataLoading = false);
+    }
+  }
+
+  bool _watched(List<LocalLibraryItem> versions) =>
+      versions.any((e) => _watchedPaths.contains(e.nzbPath));
+
+  Future<void> _playSeries(LocalLibraryItem first) async {
+    if (_playing) return;
+    _playing = true;
+    try {
+      var item = first;
+      while (mounted) {
+        final seasonDetails = _officialSeasons.where((s) => s.seasonNumber == item.season).firstOrNull;
+        final nextVersions = nextLibraryEpisode(_episodes, item,
+            expectedSeasonEpisodes: seasonDetails?.episodeCount);
+        final next = nextVersions.isEmpty ? null : _bestVersion(nextVersions);
+        // Desktop tabs have their own route lifecycle; don't hijack a tab.
+        if (PlaybackTabsCoordinator.isEnabled) {
+          await widget.onPlay(item);
+          break;
+        }
+        final run = LibraryEpisodeRun(item.nzbPath,
+            next == null ? null : '${next.season}x${next.episode.toString().padLeft(2, '0')}');
+        LibraryEpisodeRun.active = run;
+        try {
+          await widget.onPlay(item);
+        } finally {
+          if (identical(LibraryEpisodeRun.active, run)) LibraryEpisodeRun.active = null;
+        }
+        if (!mounted) break;
+        await _loadProgress();
+        if (!run.advance || next == null) break;
+        item = next;
+      }
+    } finally {
+      _playing = false;
+    }
+  }
+
+  void _showCalendar() {
+    final owned = _episodes.map((e) => (e.season, e.episode)).toSet();
+    final dates = _episodeInfo.values.where((e) =>
+        !owned.contains((e.seasonNumber, e.episodeNumber)) && e.airDate != null).toList()
+      ..sort((a, b) => a.airDate!.compareTo(b.airDate!));
+    final today = DateTime.now();
+    final dateOnly = DateTime(today.year, today.month, today.day);
+    showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(_detailLabel(ctx, 'Calendario de episodios', 'Episode calendar')),
+      content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_metadataLoading) const LinearProgressIndicator(),
+          if (_officialSeasons.isEmpty)
+            Text(_detailLabel(ctx, 'No hay datos de temporadas disponibles.', 'No season data available.')),
+          for (final season in _officialSeasons)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(
+              '${_detailLabel(ctx, "Temporada", "Season")} ${season.seasonNumber}: '
+              '${owned.where((e) => e.$1 == season.seasonNumber).length}/${season.episodeCount} '
+              '${_detailLabel(ctx, "en biblioteca", "in library")}')),
+          if (dates.isNotEmpty) const Divider(),
+          for (final e in dates)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('${e.code} · ${e.name}'),
+              subtitle: Text('${e.airDate} · ${(DateTime.tryParse(e.airDate!)?.isAfter(dateOnly) ?? false)
+                  ? _detailLabel(ctx, "Próximo", "Upcoming")
+                  : _detailLabel(ctx, "No disponible en biblioteca", "Not in library")}'),
+            ),
+        ],
+      ))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+    ));
+  }
   // TV: the remote starts on the first episode shown.
   final _tvFirstEpisode = FocusNode(debugLabel: 'tv first episode');
   bool _tvFocusPlaced = false;
 
   @override
   void dispose() {
+    _catalog.dispose();
     _tvFirstEpisode.dispose();
     super.dispose();
   }
@@ -2371,14 +2566,31 @@ class _SeriesScreenState extends State<_SeriesScreen> {
       }
       final code = '${item.season}x${item.episode.toString().padLeft(2, '0')}';
       final firstEpisode = shownEpisodes++ == 0;
+      final info = _episodeInfo[(item.season, item.episode)];
+      final watched = _watched(versions);
+      final progress = versions.map((e) => _progressByPath[e.nzbPath] ?? 0.0).fold<double>(0, (a, b) => a > b ? a : b);
       rows.add(
         _tvEpisode(ListTile(
           focusNode: MareaTv.enabled && firstEpisode ? _tvFirstEpisode : null,
-          leading: CircleAvatar(child: Text('${item.episode}')),
+          leading: info?.stillPath != null
+              ? ClipRRect(borderRadius: BorderRadius.circular(6), child: Image.network(
+                  'https://image.tmdb.org/t/p/w185${info!.stillPath}',
+                  width: 84, height: 48, fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => CircleAvatar(child: Text('${item.episode}'))))
+              : CircleAvatar(child: Text('${item.episode}')),
           // Without an episode name the title says "Capítulo 3" and the code
           // stays in the subtitle, instead of "1x03" twice.
-          title: Text(item.episodeTitle ?? _detailLabel(context, 'Capítulo ${item.episode}', 'Episode ${item.episode}')),
-          subtitle: Text(versions.length == 1 ? code : '$code · ${_qualityCount(context, versions)}'),
+          title: Text(info != null && info.name.isNotEmpty ? info.name :
+              item.episodeTitle ?? _detailLabel(context, 'Capítulo ${item.episode}', 'Episode ${item.episode}')),
+          subtitle: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text([code, if (versions.length > 1) _qualityCount(context, versions),
+              if (info?.runtimeMinutes != null) '${info!.runtimeMinutes} min',
+              if (info?.airDate != null) info!.airDate!,
+              if (watched) _detailLabel(context, 'Visto', 'Watched')].join(' · ')),
+            if (info?.overview?.isNotEmpty ?? false)
+              Text(info!.overview!, maxLines: 2, overflow: TextOverflow.ellipsis),
+            if (!watched && progress > 0) LinearProgressIndicator(value: progress),
+          ]),
           trailing: SendToTv.enabled && !CloudLibrary.isCloudPath(_bestVersion(versions).nzbPath)
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(
@@ -2393,7 +2605,7 @@ class _SeriesScreenState extends State<_SeriesScreen> {
               : const Icon(Icons.play_arrow_rounded),
           onTap: () async {
             if (versions.length == 1) {
-              await widget.onPlay(item);
+              await _playSeries(item);
               return;
             }
             final selected = await showVersionPicker(context,
@@ -2404,17 +2616,36 @@ class _SeriesScreenState extends State<_SeriesScreen> {
                   title: Text(_detailLabel(context, 'Información técnica', 'Technical details')),
                   content: SingleChildScrollView(child: SelectableText('${copy.releaseName}\n\n${copy.nzbPath}')),
                   actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))])));
-            if (mounted && selected != null) await widget.onPlay(selected);
+            if (mounted && selected != null) await _playSeries(selected);
           },
           onLongPress: versions.length == 1 ? () => _actions(item) : null,
         )),
       );
     }
+    final unwatched = episodeGroups.values.where((versions) => !_watched(versions)).toList();
+    // Resume an in-progress episode before starting a new one.
+    final inProgress = unwatched.where((versions) =>
+        versions.any((e) => (_progressByPath[e.nzbPath] ?? 0) > 0)).toList();
+    final resume = inProgress.isNotEmpty ? inProgress.first : (unwatched.isNotEmpty ? unwatched.first : null);
+    final resumeItem = resume == null ? null : resume.firstWhere(
+      (e) => (_progressByPath[e.nzbPath] ?? 0) > 0, orElse: () => _bestVersion(resume));
     final episodesHeader = Padding(
       padding: EdgeInsets.symmetric(horizontal: MareaTv.enabled ? 16 : 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(l10n.libraryEpisodes('${episodeGroups.length}'),
             style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Text('${episodeGroups.length - unwatched.length}/${episodeGroups.length} '
+            '${_detailLabel(context, "vistos", "watched")}'),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          if (resumeItem != null)
+            FilledButton.icon(onPressed: () => _playSeries(resumeItem),
+              icon: const Icon(Icons.play_arrow),
+              label: Text(_detailLabel(context, 'Continuar serie', 'Continue series'))),
+          OutlinedButton.icon(onPressed: _showCalendar,
+            icon: const Icon(Icons.calendar_month),
+            label: Text(_detailLabel(context, 'Calendario', 'Calendar'))),
+        ]),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [
           ChoiceChip(label: Text(_detailLabel(context, 'Todas', 'All')),

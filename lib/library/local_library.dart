@@ -164,6 +164,22 @@ List<LocalSeries> mergeResolvedSeries(
   return result;
 }
 
+/// Next chronological episode only; don't silently jump over a missing
+/// chapter within the same season. Alternative copies stay grouped.
+List<LocalLibraryItem> nextLibraryEpisode(
+  Iterable<LocalLibraryItem> items, LocalLibraryItem current, {
+  int? expectedSeasonEpisodes,
+}) {
+  final next = items.where((e) =>
+      e.season == current.season && e.episode == current.episode! + 1).toList();
+  if (next.isNotEmpty) return next;
+  if (expectedSeasonEpisodes != null && current.episode! < expectedSeasonEpisodes) return const [];
+  if (items.any((e) => e.season == current.season && e.episode! > current.episode!)) {
+    return const [];
+  }
+  return items.where((e) => e.season == current.season! + 1 && e.episode == 1).toList();
+}
+
 final _tmdbIdPattern = RegExp(r'tmdb(?:id)?[=:-](\d+)', caseSensitive: false);
 
 /// "S01E04" ya da "01x04"; önünde harf/rakam olmamalı ("1920x1080" değil).
@@ -671,6 +687,40 @@ class LocalLibraryStore {
     }
     signatures.sort();
     return jsonEncode(signatures);
+  }
+
+  /// Remember when this installation first observed a catalog item.
+  /// The first scan establishes a baseline, not a fictional release date.
+  Future<Map<String, int>> recordCatalogArrivals(List<LocalLibraryItem> items) async {
+    if (items.isEmpty) return {};
+    final dir = await libraryDirectory();
+    final file = File('${dir.path}${Platform.pathSeparator}catalog_arrivals_v1.json');
+    final exists = await file.exists();
+    final seen = <String, int>{};
+    if (exists) {
+      final value = jsonDecode(await file.readAsString());
+      if (value is! Map) throw const FormatException('Invalid arrivals');
+      for (final entry in value.entries) {
+        if (entry.key is String && entry.value is int) seen[entry.key as String] = entry.value as int;
+      }
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final result = <String, int>{};
+    var changed = !exists;
+    for (final item in items) {
+      final key = ContainerPaths.current.stableKey(item.nzbPath);
+      if (!seen.containsKey(key)) {
+        seen[key] = exists ? now : 0;
+        changed = true;
+      }
+      result[item.nzbPath] = seen[key]!;
+    }
+    if (changed) {
+      final temp = File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+      await temp.writeAsString(jsonEncode(seen), flush: true);
+      await temp.rename(file.path);
+    }
+    return result;
   }
 
   Future<Set<String>> loadFavorites() async {

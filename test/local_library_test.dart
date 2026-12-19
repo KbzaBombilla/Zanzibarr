@@ -169,6 +169,21 @@ void main() {
       expect(series.aliases, contains('title:alias'));
     });
 
+    test('next episode preserves versions and does not skip missing chapters', () {
+      final current = ep('a', 1, 1, 1);
+      final next = ep('b', 1, 1, 2);
+      final copy = ep('b2', 1, 1, 2);
+      final later = ep('c', 1, 1, 3);
+      final season2 = ep('d', 1, 2, 1);
+      expect(nextLibraryEpisode([current, next, copy, later], current),
+          [next, copy]);
+      expect(nextLibraryEpisode([current, later, season2], current), isEmpty);
+      expect(nextLibraryEpisode([current, season2], current,
+          expectedSeasonEpisodes: 3), isEmpty);
+      expect(nextLibraryEpisode([current, season2], current,
+          expectedSeasonEpisodes: 1), [season2]);
+    });
+
     test('groups by tmdbid, sorts episodes, ignores movies', () {
       final movie = LocalLibraryItem(
         nzbPath: 'm',
@@ -203,6 +218,20 @@ void main() {
 
     tearDown(() async {
       if (await root.exists()) await root.delete(recursive: true);
+    });
+
+    test('catalog arrivals establish baseline and remember new files', () async {
+      final store = LocalLibraryStore(directory: root);
+      LocalLibraryItem item(String name) => LocalLibraryItem(
+          nzbPath: '${root.path}/$name.nzb', releaseName: name,
+          title: name, year: null, imported: true);
+      final a = item('first');
+      final b = item('second');
+      expect((await store.recordCatalogArrivals([a]))[a.nzbPath], 0);
+      final second = await store.recordCatalogArrivals([a, b]);
+      expect(second[a.nzbPath], 0);
+      expect(second[b.nzbPath], greaterThan(0));
+      expect(await LocalLibraryStore(directory: root).recordCatalogArrivals([a, b]), second);
     });
 
     test('scans imported NZBs with sidecars and added folders', () async {

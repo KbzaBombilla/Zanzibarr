@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../catalog/catalog_widgets.dart';
+import '../accounts/account_screen.dart';
 import '../catalog/catalog_service.dart';
 import '../player/library_episode_run.dart';
 import '../player/playback_tabs.dart';
@@ -780,6 +781,12 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     }
   }
 
+  Future<void> _openAccountSettings() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => const AccountScreen(),
+    ));
+  }
+
   Future<void> _openCloudSettings() async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => const CloudLibrarySettings(),
@@ -1042,6 +1049,11 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           ),
 
           ListTile(
+            leading: const Icon(Icons.account_circle_outlined),
+            title: Text(_label('Cuenta Marea', 'Marea account')),
+            onTap: _busy || _loading ? null : _openAccountSettings,
+          ),
+          ListTile(
             leading: const Icon(Icons.cloud_outlined),
             title: Text(_label('Biblioteca Cloud', 'Cloud library')),
             subtitle: Text(_label('Conectar almacenamiento privado R2', 'Connect private R2 storage')),
@@ -1118,6 +1130,11 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             if (hasItems && _destination != 1)
               IconButton(tooltip: _label('Novedades', 'New arrivals'), icon: const Icon(Icons.new_releases_outlined), onPressed: _openNewArrivals),
             if (!widget.catalogHome) ...[
+            if (_store.isNativeTv) IconButton(
+              tooltip: _label('Cuenta Marea', 'Marea account'),
+              icon: const Icon(Icons.account_circle_outlined),
+              onPressed: _busy || _loading ? null : _openAccountSettings,
+            ),
             if (_store.isNativeTv) IconButton(
               tooltip: _label('Biblioteca Cloud', 'Cloud library'),
               icon: const Icon(Icons.cloud_outlined),

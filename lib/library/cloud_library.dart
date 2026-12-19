@@ -162,6 +162,9 @@ class CloudLibrary {
       ..setTrustedCertificatesBytes(bundle.buffer.asUint8List(bundle.offsetInBytes, bundle.lengthInBytes));
   }
 
+  /// Reuse native webOS CA handling for the separate HTTPS account service.
+  static Future<HttpClient> createTrustedHttpClient() => _httpClient();
+
   static Future<HttpClient> _httpClient() async {
     if (!_webos) return HttpClient();
     try {

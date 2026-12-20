@@ -50,14 +50,14 @@ def main():
         return value
 
     while True:
-        action = input("\n1. List accounts  2. Create account  3. New device invitation  4. Disable account  5. Approve registration  0. Exit\n> ").strip()
+        action = input("\n1. List accounts  2. Create account  3. New device invitation  4. Disable account  5. Approve registration  6. Set initial owner  0. Exit\n> ").strip()
         if action == "0":
             return
         if action == "1":
             result = request("/v1/admin/accounts")
             if result:
                 for a in result["accounts"]:
-                    print(a["id"], a["email"], "disabled" if a["disabled_at"] else "pending" if a.get("pending_at") else "active")
+                    print(a["id"], a["email"], "OWNER" if a.get("is_owner") else "", "disabled" if a["disabled_at"] else "pending" if a.get("pending_at") else "active")
         elif action == "2":
             email = input("Account email (identifier, not verified): ").strip()
             profile = input("First profile name: ").strip()
@@ -76,6 +76,11 @@ def main():
             if identifier and input("Approve this user after confirming their identity? Type APPROVE: ") == "APPROVE":
                 if request(f"/v1/admin/accounts/{identifier}/approve", "POST", {}):
                     print("Account approved")
+        elif action == "6":
+            identifier = account_id()
+            if identifier and input("Verify this is YOUR password-registered account. Type OWNER: ") == "OWNER":
+                if request(f"/v1/admin/accounts/{identifier}/owner", "POST", {}):
+                    print("Owner approved. Sign in with email/password in Marea to manage accounts.")
         elif action == "4":
             identifier = account_id()
             if identifier and input("Type DISABLE to revoke all account access: ") == "DISABLE":

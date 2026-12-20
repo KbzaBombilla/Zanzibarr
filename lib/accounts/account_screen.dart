@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'account_service.dart';
 import 'profile_sync.dart';
+import 'account_admin_screen.dart';
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key});
@@ -258,6 +259,18 @@ class _AccountScreenState extends State<AccountScreen> {
             Text(_me!['email'] as String, style: Theme.of(context).textTheme.titleLarge),
           OutlinedButton(onPressed: _busy ? null : () => _perform(() => _refresh(session)),
             child: Text(_t('Actualizar cuenta', 'Refresh account'))),
+          if (!_tv && _me?['canManageAccounts'] == true) ...[
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.admin_panel_settings_outlined),
+              title: Text(_t('Administrar cuentas', 'Manage accounts')),
+              subtitle: Text(_t('Solicitudes, aprobaciones y bloqueos', 'Requests, approvals and suspensions')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _busy ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => AccountAdminScreen(service: _service, session: session),
+              )),
+            ),
+          ],
           const Divider(),
           Text(_t('Perfiles', 'Profiles'), style: Theme.of(context).textTheme.titleLarge),
           if (profiles is List)

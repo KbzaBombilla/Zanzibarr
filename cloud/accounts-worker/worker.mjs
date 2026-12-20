@@ -52,7 +52,7 @@ async function adminAuthorized(request, secret) {
 async function session(request,db,now) {
   const raw = bearer(request);
   if(!raw) return null;
-  return sql(db,`SELECT s.id,s.account_id,a.email FROM sessions s JOIN accounts a ON a.id=s.account_id
+  return sql(db,`SELECT s.id,s.account_id,a.email,a.is_owner,s.password_login FROM sessions s JOIN accounts a ON a.id=s.account_id
     WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.disabled_at IS NULL AND a.pending_at IS NULL`,
     await hash(raw),now).first();
 }
@@ -66,7 +66,7 @@ async function invite(db, accountId, now) {
 async function admin(request,db,parts,now) {
   if(parts.length===3 && parts[2]==='accounts') {
     if(request.method==='GET') {
-      const result=await sql(db,'SELECT id,email,created_at,disabled_at,pending_at FROM accounts ORDER BY created_at DESC LIMIT 500').all();
+      const result=await sql(db,'SELECT id,email,created_at,disabled_at,pending_at,is_owner FROM accounts ORDER BY created_at DESC LIMIT 500').all();
       return response(200,{accounts:result.results});
     }
     if(request.method==='POST') {
@@ -85,6 +85,14 @@ async function admin(request,db,parts,now) {
   }
   if(parts.length===5 && parts[2]==='accounts' && ID.test(parts[3]) && request.method==='POST') {
     const id=parts[3];
+    if(parts[4]==='owner') {
+      // Only the root admin token may bootstrap one owner, never an app session.
+      // The selected account must already have a password; approve it atomically.
+      const result=await sql(db,`UPDATE accounts SET is_owner=1,pending_at=NULL
+        WHERE id=? AND disabled_at IS NULL AND password_hash IS NOT NULL AND is_owner=0
+        AND NOT EXISTS(SELECT 1 FROM accounts WHERE is_owner=1)`,id).run();
+      return changes(result)===1 ? response(200,{owner:true}):fail(409,'owner_already_set_or_invalid_account');
+    }
     if(parts[4]==='invites') {
       const result=await invite(db,id,now);
       return result ? response(201,result):fail(404,'not_found');
@@ -103,6 +111,33 @@ async function admin(request,db,parts,now) {
   }
   return fail(404,'not_found');
 }
+async function ownerAccounts(request,db,parts,auth,now) {
+  // Password-authenticated sessions only. Invitation and paired-TV tokens are
+  // intentionally not administrative, even if they belong to the owner.
+  if(auth.is_owner!==1 || auth.password_login!==1) return fail(403,'forbidden');
+  if(!await rate(db,'owner:'+auth.account_id,100,now)) return fail(429,'rate_limited');
+  if(parts.length===3 && parts[2]==='accounts' && request.method==='GET') {
+    const rows=await sql(db,`SELECT id,email,created_at,disabled_at,pending_at,is_owner
+      FROM accounts ORDER BY (pending_at IS NOT NULL AND disabled_at IS NULL) DESC,created_at DESC LIMIT 500`).all();
+    return response(200,{accounts:rows.results});
+  }
+  if(parts.length!==5 || parts[2]!=='accounts' || !ID.test(parts[3]) || request.method!=='POST') return fail(404,'not_found');
+  const id=parts[3];
+  if(id===auth.account_id) return fail(403,'forbidden');
+  if(parts[4]==='approve') {
+    const result=await sql(db,'UPDATE accounts SET pending_at=NULL WHERE id=? AND is_owner=0 AND disabled_at IS NULL AND pending_at IS NOT NULL',id).run();
+    return changes(result)===1 ? response(200,{approved:true}):fail(404,'not_found');
+  }
+  if(parts[4]==='disable') {
+    const result=await db.batch([
+      sql(db,'UPDATE accounts SET disabled_at=? WHERE id=? AND is_owner=0 AND disabled_at IS NULL',now,id),
+      sql(db,'UPDATE sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND is_owner=0 AND disabled_at IS NOT NULL)',now,id,id),
+    ]);
+    return changes(result[0])===1 ? response(200,{disabled:true}):fail(404,'not_found');
+  }
+  return fail(404,'not_found');
+}
+
 async function activate(request,db,now) {
   const data=await parsed(request);
   if(!data || typeof data.code!=='string' || !TOKEN.test(data.code) || !validName(data.device)) return fail(400,'invalid_invitation');
@@ -167,8 +202,8 @@ async function rate(db,key,limit,now,window=600000) {
 const ip = request => request.headers.get('CF-Connecting-IP') || 'unknown';
 async function createSession(db,accountId,device,now) {
   const raw=token(), id=crypto.randomUUID();
-  const result=await sql(db,`INSERT INTO sessions(id,token_hash,account_id,device,created_at,expires_at)
-    SELECT ?,?,id,?,?,? FROM accounts WHERE id=? AND disabled_at IS NULL AND pending_at IS NULL`,
+  const result=await sql(db,`INSERT INTO sessions(id,token_hash,account_id,device,created_at,expires_at,password_login)
+    SELECT ?,?,id,?,?,?,1 FROM accounts WHERE id=? AND disabled_at IS NULL AND pending_at IS NULL`,
     id,await hash(raw),device.trim(),now,now+90*DAY,accountId).run();
   return changes(result)===1 ? response(201,{token:raw,sessionId:id,expiresAt:now+90*DAY}):fail(401,'invalid_credentials');
 }
@@ -313,11 +348,12 @@ export default {
       }
       const auth=await session(request,db,now);
       if(!auth) return fail(401,'unauthorized');
+      if(parts[1]==='owner') return await ownerAccounts(request,db,parts,auth,now);
       if(url.pathname==='/v1/pair/approve' && request.method==='POST') return await approvePair(request,db,env,auth,now);
       if(url.pathname==='/v1/password' && request.method==='POST') return await setPassword(request,db,auth,now);
       if(url.pathname==='/v1/me' && request.method==='GET') {
         const profiles=await sql(db,'SELECT id,name FROM profiles WHERE account_id=? ORDER BY created_at',auth.account_id).all();
-        return response(200,{accountId:auth.account_id,email:auth.email,sessionId:auth.id,profiles:profiles.results});
+        return response(200,{accountId:auth.account_id,email:auth.email,sessionId:auth.id,canManageAccounts:auth.is_owner===1&&auth.password_login===1,profiles:profiles.results});
       }
       if(url.pathname==='/v1/profiles' && request.method==='POST') {
         const data=await parsed(request);

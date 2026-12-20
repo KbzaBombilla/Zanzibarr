@@ -556,6 +556,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 
 - **2026-12-20 — Marea build 38:** optional manually approved email/password accounts, expiring ON-TV codes, per-profile portable viewing state. Deploy accounts Worker separately and configure public URL; never bundle secrets or give new accounts R2 access. Guest state remains local. Account tests run locally; native compilation/runtime pending.
 
+- **2026-12-20 — Marea build 39:** preconfigured public accounts origin; iOS owner-only account management with one-time root-token bootstrap, password-authenticated owner sessions only, no management permissions on paired televisions. Migration 0003 must be applied before deploying the Worker. Six account service tests passed locally.
+
 ## 10. Onboarding order for a fresh agent
 
 1. This file.

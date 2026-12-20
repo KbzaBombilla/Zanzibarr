@@ -37,7 +37,9 @@ class AccountService {
   static const _key = 'marea.accounts.session.v1';
   static const _profileKey = 'marea.accounts.profile.v1';
   static const _originKey = 'marea.accounts.origin.v1';
-  static const builtInEndpoint = String.fromEnvironment('MAREA_ACCOUNTS_URL');
+  static const _configuredEndpoint = String.fromEnvironment('MAREA_ACCOUNTS_URL');
+  static const builtInEndpoint = _configuredEndpoint == ''
+      ? 'https://marea-accounts.kilada.workers.dev' : _configuredEndpoint;
   static final changes = ValueNotifier<int>(0);
   static final _tokenPattern = RegExp(r'^[a-f0-9]{64}$');
   static final _idPattern = RegExp(r'^[0-9a-f-]{36}$');
@@ -199,6 +201,17 @@ class AccountService {
 
   Future<Map<String, dynamic>> me(AccountSession session) =>
       _request(session.endpoint, '/v1/me', token: session.token);
+
+  Future<Map<String, dynamic>> ownerAccounts(AccountSession session) =>
+      _request(session.endpoint, '/v1/owner/accounts', token: session.token);
+
+  Future<void> ownerAccountAction(AccountSession session, String id, String action) async {
+    if (!_idPattern.hasMatch(id) || !['approve','disable'].contains(action)) {
+      throw const FormatException('Invalid account action');
+    }
+    await _request(session.endpoint, '/v1/owner/accounts/$id/$action',
+        method: 'POST', token: session.token, data: {});
+  }
 
   Future<Map<String, dynamic>> devices(AccountSession session) =>
       _request(session.endpoint, '/v1/devices', token: session.token);

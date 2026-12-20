@@ -9,6 +9,7 @@ function fixture(){
   sqlite.exec('PRAGMA foreign_keys=ON');
   sqlite.exec(readFileSync(new URL('./migrations/0001_accounts.sql',import.meta.url),'utf8'));
   sqlite.exec(readFileSync(new URL('./migrations/0002_registration_sync.sql',import.meta.url),'utf8'));
+  sqlite.exec(readFileSync(new URL('./migrations/0003_owner.sql',import.meta.url),'utf8'));
   const wrap=(query,args=[])=>({
     bind:(...values)=>wrap(query,values),
     first:async()=>sqlite.prepare(query).get(...args)??null,
@@ -117,4 +118,42 @@ test('portable state isolates profiles and uses CAS tombstones',async()=>{
   assert.equal((await f.req(base+'/'+key,'PUT',{expectedVersion:1,value:{...value,data:null}},ta)).status,200);
   const result=await f.req(base,'GET',undefined,ta);
   assert.equal(result.data.items[0].value.data,null);
+});
+
+test('only root token can grant the first owner; password session manages accounts, TV cannot',async()=>{
+  const f=fixture(), password='a unique synthetic password';
+  const reg=await f.req('/v1/register','POST',{email:'owner@example.com',profileName:'Owner',password,is_owner:1});
+  assert.equal(reg.status,202);
+  const a=f.sqlite.prepare('SELECT id,is_owner FROM accounts WHERE email=?').get('owner@example.com');
+  assert.equal(a.is_owner,0);
+  assert.equal((await f.req('/v1/login','POST',{email:'owner@example.com',password,device:'iPhone'})).status,403);
+  const b=await f.account('other@example.com');
+  const normal=(await f.activate(b.code)).data.token;
+  assert.equal((await f.req('/v1/admin/accounts/'+a.id+'/owner','POST',{},normal)).status,401);
+  assert.equal((await f.req('/v1/owner/accounts','GET',undefined,normal)).status,403);
+  assert.equal((await f.req('/v1/admin/accounts/'+a.id+'/owner','POST',{},f.admin)).status,200);
+  const login=await f.req('/v1/login','POST',{email:'owner@example.com',password,device:'iPhone'});
+  assert.equal(login.status,201);
+  const owner=login.data.token;
+  assert.equal((await f.req('/v1/me','GET',undefined,owner)).data.canManageAccounts,true);
+  assert.equal((await f.req('/v1/owner/accounts','GET',undefined,owner)).status,200);
+  assert.equal((await f.req('/v1/owner/accounts/'+a.id+'/disable','POST',{},owner)).status,403);
+  assert.equal((await f.req('/v1/owner/accounts/'+b.accountId+'/owner','POST',{},owner)).status,404);
+  assert.equal((await f.req('/v1/register','POST',{email:'pending@example.com',profileName:'Pending',password})).status,202);
+  const pending=f.sqlite.prepare('SELECT id FROM accounts WHERE email=?').get('pending@example.com').id;
+  assert.equal((await f.req('/v1/admin/accounts/'+pending+'/owner','POST',{},f.admin)).status,409);
+  assert.equal((await f.req('/v1/owner/accounts/'+pending+'/approve','POST',{},owner)).status,200);
+  assert.equal((await f.req('/v1/login','POST',{email:'pending@example.com',password,device:'Phone'})).status,201);
+  const pair=await f.req('/v1/pair/start','POST',{device:'TV'});
+  assert.equal(pair.status,201);
+  assert.equal((await f.req('/v1/pair/approve','POST',{code:pair.data.code},owner)).status,200);
+  const tv=(await f.req('/v1/pair/poll','POST',{deviceToken:pair.data.deviceToken})).data.token;
+  assert.ok(tv);
+  assert.equal((await f.req('/v1/me','GET',undefined,tv)).data.canManageAccounts,false);
+  assert.equal((await f.req('/v1/owner/accounts','GET',undefined,tv)).status,403);
+  const invite=await f.req('/v1/admin/accounts/'+a.id+'/invites','POST',{},f.admin);
+  const invited=(await f.activate(invite.data.code)).data.token;
+  assert.equal((await f.req('/v1/owner/accounts','GET',undefined,invited)).status,403);
+  assert.equal((await f.req('/v1/owner/accounts/'+b.accountId+'/disable','POST',{},owner)).status,200);
+  assert.equal((await f.req('/v1/me','GET',undefined,normal)).status,401);
 });

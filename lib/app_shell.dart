@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'catalog/catalog_screen.dart';
+import 'accounts/account_service.dart';
+import 'accounts/profile_sync.dart';
 import 'l10n/app_localizations.dart';
 import 'library/local_library_screen.dart';
 import 'library/local_library.dart';
@@ -350,10 +352,23 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadHistory();
+    AccountService.changes.addListener(_onProfileChanged);
+    ProfileSync.shared.changes.addListener(_onProfileChanged);
+    _profileTimer = Timer.periodic(const Duration(seconds: 45), (_) => unawaited(ProfileSync.shared.syncAll()));
     // Native TV packages are installed through their platform-specific test /
     // store flow. Avoid a startup PackageInfo + HTTP + secure-storage chain for
     // desktop/mobile update assets that these TV builds cannot install.
     if (_nativeTvOs.isEmpty) unawaited(_checkForUpdate());
+  }
+
+  Timer? _profileTimer;
+  void _onProfileChanged() => unawaited(_loadHistory());
+  @override
+  void dispose() {
+    _profileTimer?.cancel();
+    AccountService.changes.removeListener(_onProfileChanged);
+    ProfileSync.shared.changes.removeListener(_onProfileChanged);
+    super.dispose();
   }
 
   Future<void> _checkForUpdate() async {

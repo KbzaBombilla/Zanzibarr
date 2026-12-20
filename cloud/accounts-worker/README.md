@@ -1,13 +1,6 @@
 # Marea private accounts — initial opt-in service
 
-This service is independent of the existing R2 library Worker. It has **no R2
-binding, no catalog read/write credentials, and no NZB access**. Until deployed,
-the existing mobile/TV catalog and playback work as before. Account login is
-optional. Profile selection/history/favorites isolation and cloud synchronization
-in the actual players still need client integration. The per-profile state API
-is prepared and tested, but not connected to the player. There is no public
-registration or password/email recovery in this version. Email is only an
-administrator-supplied identifier; one-time invitations authenticate devices.
+This service is independent of the existing R2 library Worker. It has no R2 binding, catalog credentials or NZB access. Registration uses email (an unverified identifier) and a password, with manual administrator approval. Sessions and profiles remain optional; the guest library is preserved separately. Existing invitations remain supported. Profile sync sends Cloud item identities, favorite state and viewing progress; credentials and local-only paths are never uploaded.
 
 ## Deploy (administrator only)
 
@@ -21,15 +14,11 @@ From this folder with Wrangler authenticated to your own Cloudflare account:
    securely, never commit it, and do not reuse any R2 or Usenet token.
 4. Run `npx wrangler secret put ACCOUNTS_ADMIN_TOKEN` and paste it at the
    secret prompt. Run `npx wrangler deploy`. Keep the HTTPS accounts Worker URL.
-5. On the Windows PC, run `python admin.py` from this folder. Enter that URL
-   and the admin token at the hidden prompt. Create the first account and
-   profile. Copy the invitation to the intended user privately; it expires
-   in 24 hours and can be redeemed only once.
-6. In Marea, enter **Gestionar biblioteca → Cuenta Marea** (native TV: account
-   button in the library toolbar). Paste the *accounts* Worker URL, invitation
-   and device name. Create another one-time invite for each additional device.
-   A short TV pairing flow is not yet implemented. Never put the admin token
-   or R2 credentials inside the app.
+5. Test registration/login and pairing with synthetic accounts first. Scrypt requires adequate Workers CPU/memory limits; verify on the target plan before opening registration. Set ACCOUNTS_OPEN_REGISTRATION to "true" in wrangler.toml and deploy again when ready. Keep disabled otherwise.
+6. In GitHub Settings → Secrets and variables → Actions → Variables, create MAREA_ACCOUNTS_URL with the public HTTPS origin of this accounts Worker. Do not put an admin token there. Rebuild iOS and TV packages so the URL is preconfigured.
+7. Users request accounts in Marea → Cuenta Marea. On the Windows PC, run python admin.py from this folder, use option 1 to list pending accounts and option 5 to approve an ID only after independently confirming the intended user. No email verification or password reset is implemented yet. Do not expose registration to untrusted users.
+8. On TV, use Cuenta Marea → Generar código (six digits, five minutes). On the signed-in phone, use Cuenta Marea → Vincular TV → Autorizar. The TV polls and receives its own revocable session. Existing accounts created by invitation can set a password once.
+9. Select a profile; cloud progress, watched episodes and favorites sync on reads, writes, periodically and via the manual sync button. Guest history remains local; it is not automatically copied into a new account. Existing R2 and Usenet device configuration is unchanged; accounts do not confer library access.
 
 Sessions expire after 90 days; a device can be revoked remotely through the
 account screen. The PC administration console can issue new invitations or
@@ -45,7 +34,5 @@ with synthetic identities before using personal data. Do not deploy from CI
 or change the existing R2 Worker.
 
 All auth tokens are random and stored as SHA-256 digests, not plaintext. The
-session-scoped API checks ownership of profiles and device IDs. The state API
-uses versioned records and explicit tombstones; no absolute local paths, video
-names, provider credentials or arbitrary payloads are accepted. Before public
+session-scoped API checks ownership of profiles and device IDs. The state API uses versioned records and explicit tombstones. Only the typed portable API accepts viewing titles, stable cloud identifiers and viewing state; no provider credentials or absolute local paths are accepted. Concurrent changes use server-version conflict resolution. Before public
 exposure, add operational request/rate limits and review D1 usage and alerts.

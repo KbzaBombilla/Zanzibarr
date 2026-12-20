@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/foundation.dart';
 
 import '../library/cloud_library.dart';
 
@@ -13,9 +14,16 @@ class AccountSession {
   final String sessionId;
 }
 
+class AccountProfile {
+  const AccountProfile(this.session, this.id);
+  final AccountSession session;
+  final String id;
+}
+
 class AccountRequestException implements Exception {
-  const AccountRequestException(this.status);
+  const AccountRequestException(this.status, [this.reason]);
   final int status;
+  final String? reason;
   @override
   String toString() => 'Accounts request failed ($status)';
 }
@@ -27,6 +35,10 @@ class AccountService {
       : _storage = storage ?? const FlutterSecureStorage();
   final FlutterSecureStorage _storage;
   static const _key = 'marea.accounts.session.v1';
+  static const _profileKey = 'marea.accounts.profile.v1';
+  static const _originKey = 'marea.accounts.origin.v1';
+  static const builtInEndpoint = String.fromEnvironment('MAREA_ACCOUNTS_URL');
+  static final changes = ValueNotifier<int>(0);
   static final _tokenPattern = RegExp(r'^[a-f0-9]{64}$');
   static final _idPattern = RegExp(r'^[0-9a-f-]{36}$');
 
@@ -68,9 +80,6 @@ class AccountService {
         request.write(jsonEncode(data));
       }
       final response = await request.close().timeout(const Duration(seconds: 15));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw AccountRequestException(response.statusCode);
-      }
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(const Duration(seconds: 15))) {
         if (bytes.length + chunk.length > 1024 * 1024) {
@@ -81,6 +90,9 @@ class AccountService {
       final result = jsonDecode(utf8.decode(bytes.takeBytes()));
       if (result is! Map<String, dynamic>) {
         throw const FormatException('Invalid accounts response');
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw AccountRequestException(response.statusCode, result['error'] as String?);
       }
       return result;
     } finally {
@@ -95,6 +107,15 @@ class AccountService {
         device.trim().length > 64) throw const FormatException('Invalid invitation');
     final response = await _request(origin, '/v1/activate', method: 'POST',
         data: {'code': raw, 'device': device.trim()});
+    return _accept(origin, response);
+  }
+
+  Future<String> configuredEndpoint() async {
+    if (builtInEndpoint.isNotEmpty) return _endpoint(builtInEndpoint).origin;
+    return (await session())?.endpoint.origin ?? await _storage.read(key: _originKey) ?? '';
+  }
+
+  Future<AccountSession> _accept(Uri origin, Map<String, dynamic> response) async {
     final token = response['token'];
     final id = response['sessionId'];
     if (token is! String || !_tokenPattern.hasMatch(token) ||
@@ -102,13 +123,79 @@ class AccountService {
       throw const FormatException('Invalid session');
     }
     final session = AccountSession(origin, token, id);
-    await me(session);
+    final info = await me(session);
+    final profiles = info['profiles'];
+    final first = profiles is List && profiles.isNotEmpty ? profiles.first : null;
+    await _storage.delete(key: _profileKey);
     await _storage.write(key: _key, value: jsonEncode({
       'endpoint': session.endpoint.origin, 'token': session.token,
       'sessionId': session.sessionId,
     }));
+    await _storage.write(key: _originKey, value: origin.origin);
+    if (first is Map && first['id'] is String && _idPattern.hasMatch(first['id'] as String)) {
+      await _storage.write(key: _profileKey, value: first['id'] as String);
+    }
+    changes.value++;
     return session;
   }
+
+  Future<void> register(String endpoint, String email, String password, String profile) async {
+    final origin = _endpoint(endpoint);
+    await _request(origin, '/v1/register', method: 'POST',
+      data: {'email':email.trim(), 'password':password, 'profileName':profile.trim()});
+    await _storage.write(key: _originKey, value: origin.origin);
+  }
+
+  Future<AccountSession> login(String endpoint, String email, String password, String device) async {
+    final origin = _endpoint(endpoint);
+    return _accept(origin, await _request(origin, '/v1/login', method: 'POST',
+      data: {'email':email.trim(), 'password':password, 'device':device}));
+  }
+
+  Future<void> setPassword(AccountSession session, String password) async {
+    await _request(session.endpoint, '/v1/password', method: 'POST', token: session.token,
+      data: {'password':password});
+  }
+
+  Future<Map<String,dynamic>> startPair(String endpoint, String device) =>
+      _request(_endpoint(endpoint), '/v1/pair/start', method:'POST', data:{'device':device});
+
+  Future<AccountSession?> pollPair(String endpoint, String deviceToken) async {
+    final origin = _endpoint(endpoint);
+    final result = await _request(origin, '/v1/pair/poll', method:'POST', data:{'deviceToken':deviceToken});
+    if (result['pending']==true) return null;
+    return _accept(origin,result);
+  }
+
+  Future<void> approvePair(AccountSession session, String code) async {
+    await _request(session.endpoint, '/v1/pair/approve', method:'POST',token:session.token,
+      data:{'code':code.trim()});
+  }
+
+  Future<AccountProfile?> activeProfile() async {
+    final current=await session();
+    if(current==null) return null;
+    final id=await _storage.read(key:_profileKey);
+    if(id==null || !_idPattern.hasMatch(id)) return null;
+    return AccountProfile(current,id);
+  }
+
+  Future<void> selectProfile(AccountSession current,String id) async {
+    final info=await me(current);
+    final profiles=info['profiles'];
+    if(profiles is! List || !profiles.any((p)=>p is Map && p['id']==id)) {
+      throw const FormatException('Unknown profile');
+    }
+    await _storage.write(key:_profileKey,value:id);
+    changes.value++;
+  }
+
+  Future<Map<String,dynamic>> syncPage(AccountProfile profile,String kind,[String? cursor]) =>
+    _request(profile.session.endpoint,'/v1/profiles/${profile.id}/sync/$kind${cursor==null?'':'/$cursor'}',token:profile.session.token);
+
+  Future<Map<String,dynamic>> syncWrite(AccountProfile profile,String kind,String key,int version,Map<String,dynamic> value) =>
+    _request(profile.session.endpoint,'/v1/profiles/${profile.id}/sync/$kind/$key',method:'PUT',token:profile.session.token,
+      data:{'expectedVersion':version,'value':value});
 
   Future<Map<String, dynamic>> me(AccountSession session) =>
       _request(session.endpoint, '/v1/me', token: session.token);
@@ -133,6 +220,10 @@ class AccountService {
       // A revoked/expired current session can safely be forgotten locally.
       if (id != session.sessionId || error.status != 401) rethrow;
     }
-    if (id == session.sessionId) await _storage.delete(key: _key);
+    if (id == session.sessionId) {
+      await _storage.delete(key: _key);
+      await _storage.delete(key: _profileKey);
+      changes.value++;
+    }
   }
 }

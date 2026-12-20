@@ -35,6 +35,7 @@ jobs:
       matrix:
         api: ['6.0', '10.0']
     env:
+      MAREA_ACCOUNTS_URL: ${{ vars.MAREA_ACCOUNTS_URL }}
       TIZEN_SDK: /home/runner/tizen-studio
       FLUTTER_TIZEN_HOME: /home/runner/work/flutter-tizen
       ZANZIBARR_TIZEN_UI_THREAD_POLICY: ${{ inputs.tizen_ui_thread || 'separate' }}
@@ -123,6 +124,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
+      MAREA_ACCOUNTS_URL: ${{ vars.MAREA_ACCOUNTS_URL }}
       FLUTTER_WEBOS_HOME: /home/runner/work/flutter-webos
       WEBOS_FLUTTER_NDK_ENV: /usr/local/starfish-sdk-x86_64/environment-setup-ca9v1-webosmllib32-linux-gnueabi
       WEBOS_NDK_ACCEPT_EULA: '1'

@@ -554,6 +554,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 
 - **2026-12-19 — Marea build 37:** separate webOS native video viewport from Flutter accessibility scale, add full-panel geometry regression, skip redundant iOS IPA on marked TV-only pushes. CI and device validation pending.
 
+- **2026-12-20 — Marea build 38:** optional manually approved email/password accounts, expiring ON-TV codes, per-profile portable viewing state. Deploy accounts Worker separately and configure public URL; never bundle secrets or give new accounts R2 access. Guest state remains local. Account tests run locally; native compilation/runtime pending.
+
 ## 10. Onboarding order for a fresh agent
 
 1. This file.

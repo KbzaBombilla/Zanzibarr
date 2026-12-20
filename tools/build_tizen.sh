@@ -131,6 +131,7 @@ flutter-tizen build tpk \
   --target-arch arm \
   --device-profile tv \
   --dart-define=ZANZIBARR_TV_OS=tizen \
+  --dart-define="MAREA_ACCOUNTS_URL=${MAREA_ACCOUNTS_URL:-}" \
   --dart-define=ZANZIBARR_BUILD_LABEL="$BUILD_LABEL"
 
 TPK="$(find "$WORK/build/tizen/tpk" -name '*.tpk' -print -quit)"

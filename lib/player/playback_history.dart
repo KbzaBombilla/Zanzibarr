@@ -10,6 +10,7 @@ import 'package:image/image.dart' as img;
 import '../storage/container_paths.dart';
 import '../storage/off_thread.dart';
 import 'media_preferences.dart';
+import '../accounts/profile_sync.dart';
 
 // The real secure store is shared across tabs. Injected stores can be
 // independent (e.g. test fixtures or separate storage backends), and a
@@ -21,6 +22,13 @@ Future<void> _serializedHistoryMutation(
   PlayerPreferenceStorage storage,
   Future<void> Function() operation,
 ) {
+  if (storage is ProfilePlaybackStorage) {
+    return storage.withScope(() => _serializedHistoryMutationInner(storage, operation));
+  }
+  return _serializedHistoryMutationInner(storage, operation);
+}
+
+Future<void> _serializedHistoryMutationInner(PlayerPreferenceStorage storage, Future<void> Function() operation) {
   final scope = storage is FlutterSecurePlayerPreferenceStorage
       ? _secureHistoryScope
       : storage;
@@ -214,7 +222,7 @@ class WatchedEpisodeEntry {
 /// Durable watched episodes, ordered newest first, independent of resume history.
 class WatchedEpisodeStore {
   WatchedEpisodeStore({PlayerPreferenceStorage? storage})
-    : _storage = storage ?? FlutterSecurePlayerPreferenceStorage();
+    : _storage = storage ?? ProfilePlaybackStorage.shared;
 
   final PlayerPreferenceStorage _storage;
 
@@ -318,7 +326,7 @@ class WatchedEpisodeStore {
 /// olacak şekilde sıralıdır ve liste [_maxEntries] ile sınırlanır.
 class PlaybackHistoryStore {
   PlaybackHistoryStore({PlayerPreferenceStorage? storage})
-    : _storage = storage ?? FlutterSecurePlayerPreferenceStorage();
+    : _storage = storage ?? ProfilePlaybackStorage.shared;
 
   final PlayerPreferenceStorage _storage;
 

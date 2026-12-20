@@ -55,7 +55,9 @@ jobs:
       # TV-only pushes still execute all regression tests but do not package an IPA.
       - name: flutter build ios (release, sin firmar)
         if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[tv-only]') }}
-        run: flutter build ios --release --no-codesign
+        env:
+          MAREA_ACCOUNTS_URL: ${{ vars.MAREA_ACCOUNTS_URL }}
+        run: flutter build ios --release --no-codesign --dart-define="MAREA_ACCOUNTS_URL=$MAREA_ACCOUNTS_URL"
 
       # Runner.app -> Payload/ -> .ipa (la firma la hace el usuario).
       - name: Empaquetar (ipa)

@@ -1,3 +1,5 @@
+import '../accounts/account_service.dart';
+import '../accounts/profile_sync.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -102,6 +104,11 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   Set<String> _watchedSeriesPaths = const {};
   int _watchGeneration = 0;
 
+  void _onProfileChanged() {
+    if (!mounted) return;
+    unawaited(_refreshWatched());
+    unawaited(_reload());
+  }
   void _onWatchedChanged() => unawaited(_refreshWatched());
 
   Future<void> _refreshWatched() async {
@@ -167,7 +174,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     } else {
       next.add(_seriesFavorite(series));
     }
-    await _store.saveFavorites(next);
+    await _store.saveFavorites(next, baseline: _favorites);
     if (mounted) setState(() => _favorites = next);
     return !selected;
   }
@@ -202,7 +209,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     } else {
       next.add(key);
     }
-    await _store.saveFavorites(next);
+    await _store.saveFavorites(next, baseline: _favorites);
     if (mounted) setState(() => _favorites = next);
     return !selected;
   }
@@ -527,6 +534,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     LocalLibraryStore.changes.addListener(_onLibraryChanged);
+    AccountService.changes.addListener(_onProfileChanged);
+    ProfileSync.shared.changes.addListener(_onProfileChanged);
     WatchedEpisodeStore.changes.addListener(_onWatchedChanged);
     unawaited(_refreshWatched());
     if (widget.catalogHome && _store.supportsSyncFolder) {
@@ -549,6 +558,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     WidgetsBinding.instance.removeObserver(this);
     _homeTint.dispose();
     LocalLibraryStore.changes.removeListener(_onLibraryChanged);
+    AccountService.changes.removeListener(_onProfileChanged);
+    ProfileSync.shared.changes.removeListener(_onProfileChanged);
     WatchedEpisodeStore.changes.removeListener(_onWatchedChanged);
     _syncTimer?.cancel();
     _generation++;

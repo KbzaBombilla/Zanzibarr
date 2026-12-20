@@ -1,3 +1,4 @@
+import '../accounts/profile_sync.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -724,6 +725,10 @@ class LocalLibraryStore {
   }
 
   Future<Set<String>> loadFavorites() async {
+    if (directory == null) {
+      final p = await ProfileSync.shared.profile();
+      if (p != null) return (await ProfileSync.shared.read(p, 'favorite')).whereType<String>().toSet();
+    }
     final dir = await libraryDirectory();
     final file = File('${dir.path}${Platform.pathSeparator}favorites.json');
     if (!await file.exists()) return <String>{};
@@ -753,7 +758,11 @@ class LocalLibraryStore {
     };
   }
 
-  Future<void> saveFavorites(Set<String> keys) async {
+  Future<void> saveFavorites(Set<String> keys, {Set<String>? baseline}) async {
+    if (directory == null) {
+      final p = await ProfileSync.shared.profile();
+      if (p != null) { await ProfileSync.shared.write(p, 'favorite', keys.toList(), baseline: baseline?.toList()); return; }
+    }
     final dir = await libraryDirectory();
     final file = File('${dir.path}${Platform.pathSeparator}favorites.json');
     final temp = File(

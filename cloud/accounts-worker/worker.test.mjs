@@ -8,6 +8,7 @@ function fixture(){
   const sqlite=new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys=ON');
   sqlite.exec(readFileSync(new URL('./migrations/0001_accounts.sql',import.meta.url),'utf8'));
+  sqlite.exec(readFileSync(new URL('./migrations/0002_registration_sync.sql',import.meta.url),'utf8'));
   const wrap=(query,args=[])=>({
     bind:(...values)=>wrap(query,values),
     first:async()=>sqlite.prepare(query).get(...args)??null,
@@ -19,7 +20,7 @@ function fixture(){
     try{const results=[];for(const stmt of stmts)results.push(await stmt.run());sqlite.exec('COMMIT');return results;}
     catch(e){sqlite.exec('ROLLBACK');throw e;}
   }};
-  const admin='a'.repeat(64), env={ACCOUNTS:db,ACCOUNTS_ADMIN_TOKEN:admin};
+  const admin='a'.repeat(64), env={ACCOUNTS:db,ACCOUNTS_ADMIN_TOKEN:admin,ACCOUNTS_OPEN_REGISTRATION:'true'};
   async function req(path,method='GET',data,auth){
     const headers={};
     if(auth)headers.authorization='Bearer '+auth;
@@ -79,4 +80,41 @@ test('disabled account denies sessions and unused invitations',async()=>{
   assert.equal((await f.req('/v1/admin/accounts/'+a.accountId+'/disable','POST',{},f.admin)).status,200);
   assert.equal((await f.req('/v1/me','GET',undefined,ta)).status,401);
   assert.equal((await f.activate(next.data.code)).status,401);
+});
+
+test('registration requires approval, login with password, and TV pairing is one-time',async()=>{
+  const f=fixture(), email='new@example.com', password='TESTPASS123-test-only';
+  assert.equal((await f.req('/v1/register','POST',{email,password,profileName:'Principal'})).status,202);
+  const a=f.sqlite.prepare('SELECT * FROM accounts WHERE email=?').get(email);
+  assert.notEqual(a.password_hash,password);
+  assert.equal((await f.req('/v1/login','POST',{email,password,device:'Phone'})).status,403);
+  assert.equal((await f.req('/v1/admin/accounts/'+a.id+'/approve','POST',{},f.admin)).status,200);
+  assert.equal((await f.req('/v1/login','POST',{email,password:'TESTPASS123-wrong',device:'Phone'})).status,401);
+  const login=await f.req('/v1/login','POST',{email,password,device:'Phone'});
+  assert.equal(login.status,201);
+  const pair=await f.req('/v1/pair/start','POST',{device:'LG TV'});
+  assert.equal(pair.status,201);
+  assert.match(pair.data.code,/^\d{6}$/);
+  assert.equal((await f.req('/v1/pair/poll','POST',{deviceToken:pair.data.deviceToken})).status,202);
+  assert.equal((await f.req('/v1/pair/approve','POST',{code:pair.data.code},login.data.token)).status,200);
+  f.sqlite.prepare('UPDATE device_pairs SET last_poll=0').run();
+  const tv=await f.req('/v1/pair/poll','POST',{deviceToken:pair.data.deviceToken});
+  assert.equal(tv.status,201);
+  assert.equal((await f.req('/v1/me','GET',undefined,tv.data.token)).data.accountId,a.id);
+  assert.notEqual(tv.data.token,login.data.token);
+  assert.equal((await f.req('/v1/pair/poll','POST',{deviceToken:pair.data.deviceToken})).status,429);
+});
+test('portable state isolates profiles and uses CAS tombstones',async()=>{
+  const f=fixture(), a=await f.account('one@example.com'), b=await f.account('two@example.com');
+  const ta=(await f.activate(a.code)).data.token,tb=(await f.activate(b.code)).data.token;
+  const id='marea_cloud/'+'a'.repeat(64)+'/files/'+'b'.repeat(64)+'.nzb', entryKey=null;
+  const key=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([id,entryKey])))),x=>x.toString(16).padStart(2,'0')).join('');
+  const base='/v1/profiles/'+a.profileId+'/sync/progress';
+  const value={id,entryKey,data:{title:'Example',updatedAtMs:Date.now(),positionSeconds:25,durationSeconds:100}};
+  assert.equal((await f.req(base+'/'+key,'PUT',{expectedVersion:0,value},tb)).status,404);
+  assert.equal((await f.req(base+'/'+key,'PUT',{expectedVersion:0,value},ta)).status,200);
+  assert.equal((await f.req(base+'/'+key,'PUT',{expectedVersion:0,value},ta)).status,409);
+  assert.equal((await f.req(base+'/'+key,'PUT',{expectedVersion:1,value:{...value,data:null}},ta)).status,200);
+  const result=await f.req(base,'GET',undefined,ta);
+  assert.equal(result.data.items[0].value.data,null);
 });

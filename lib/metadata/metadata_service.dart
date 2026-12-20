@@ -464,6 +464,50 @@ class MetadataService {
     }
   }
 
+  // Public, non-personal movie/series posters for the sign-in screen.
+  // Never read a user's library, favorites, watch history or NZB paths here.
+  static const welcomeFallbackPaths = <String>[
+    '/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg', // Interstellar
+    '/kyeqWdyUXW608qlYkRqosgbbJyK.jpg', // Avatar
+    '/hr0L2aueqlP2BYUblTTjmtn0hw4.jpg', // The Dark Knight Rises
+    '/cWYK5KEe6MqHvbfp5cvCXAmkGLx.jpg', // Tangled
+    '/4ssDuvEDkSArWEdyBl2X5EHvYKU.jpg', // Avengers: Age of Ultron
+    '/z7uo9zmQdQwU5ZJHFpv2Upl30i1.jpg', // Harry Potter
+    '/tvSlBzAdRE29bZe5yYWrJ2ds137.jpg', // Star Wars
+    '/1yeVJox3rjo2jBKrrihIMj7uoS9.jpg', // Breaking Bad
+    '/vNJ95BMCzIBJZhW0IEoxzOoW53P.jpg', // Stranger Things
+    '/igwIPNClQpGVzb61QlGqcpT5zUy.jpg', // The Last of Us
+  ];
+
+  Future<List<String>> welcomePosterUrls() async {
+    // Loading only settings avoids visiting the private metadata cache at login.
+    await reloadSettings();
+    if (!_settings.enabled) return const [];
+    final paths = <String>{...welcomeFallbackPaths};
+    if (_settings.isActive) {
+      // Separate public lists ensure both films and series are represented.
+      Future<List<String>> trending(String type) async {
+        try {
+          final data = await _semaphore.run(() => _getJson(
+            _tmdbUri('trending/$type/week', {'language':'es-ES'}),
+          ));
+          final results = data?['results'];
+          if (results is! List) return const [];
+          return [
+            for (final item in results)
+              if (item is Map && item['adult'] != true &&
+                  item['poster_path'] is String &&
+                  RegExp(r'^/[a-zA-Z0-9_-]+\.jpg$').hasMatch(item['poster_path'] as String))
+                item['poster_path'] as String,
+          ].take(20).toList();
+        } catch (_) { return const []; }
+      }
+      final lists = await Future.wait([trending('movie'),trending('tv')]);
+      for (final list in lists) { paths.addAll(list); }
+    }
+    return [for (final path in paths) 'https://image.tmdb.org/t/p/w342$path'];
+  }
+
   // ---- Release adı ayrıştırma ------------------------------------------
 
   /// Sahne etiketleri: başlık buralarda biter.

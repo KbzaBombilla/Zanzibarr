@@ -524,4 +524,36 @@ void main() {
       service.dispose();
     });
   });
+  test('welcome artwork uses public fallback without a TMDB key', () async {
+    var calls=0;
+    final service=_service(const MetadataSettings(),MockClient((_) async {
+      calls++;return _json({});
+    }));
+    final urls=await service.welcomePosterUrls();
+    expect(calls,0);
+    expect(urls.length,greaterThanOrEqualTo(8));
+    expect(urls.every((url)=>url.startsWith('https://image.tmdb.org/t/p/w342/')),isTrue);
+  });
+
+  test('welcome artwork respects disabled metadata and excludes adult or unsafe paths', () async {
+    var requests=<String>[];
+    final disabled=_service(const MetadataSettings(enabled:false,tmdbApiKey:'sample'),MockClient((_) async {
+      fail('disabled metadata must not request images');
+    }));
+    expect(await disabled.welcomePosterUrls(),isEmpty);
+    final service=_service(const MetadataSettings(tmdbApiKey:'sample'),MockClient((request) async {
+      requests.add(request.url.path);
+      return _json({'results':[
+        {'poster_path':request.url.path.contains('/movie/')?'/publicmovie.jpg':'/publicseries.jpg','adult':false},
+        {'poster_path':'/adult.jpg','adult':true},
+        {'poster_path':'https://example.com/unsafe.jpg','adult':false},
+      ]});
+    }));
+    final urls=await service.welcomePosterUrls();
+    expect(requests,unorderedEquals(['/3/trending/movie/week','/3/trending/tv/week']));
+    expect(urls,contains('https://image.tmdb.org/t/p/w342/publicmovie.jpg'));
+    expect(urls,contains('https://image.tmdb.org/t/p/w342/publicseries.jpg'));
+    expect(urls.any((u)=>u.contains('adult.jpg')||u.contains('example.com')),isFalse);
+  });
+
 }

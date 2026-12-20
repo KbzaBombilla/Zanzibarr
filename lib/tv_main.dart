@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'app_shell.dart';
+import 'theme/holiday_effects.dart';
 import 'player/player_launcher.dart';
 import 'player/tv/tv_platform.dart';
 import 'player/tv/tv_player_screen.dart';
@@ -17,6 +18,7 @@ import 'settings/ui_preferences.dart';
 /// Shared entrypoint for Samsung Tizen and LG webOS TV builds.
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(HolidayEffects.initialize());
   final platform = currentTvPlatform;
   if (platform == TvPlatform.webos) WebOsVideoPlatform.install();
   PlayerLauncher.register(

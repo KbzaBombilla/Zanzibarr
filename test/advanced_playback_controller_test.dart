@@ -1161,7 +1161,12 @@ void main() {
     await controller.setDolbyVisionReshaping(true);
     expect(controller.dvReshapeStatus, DvReshapeStatus.applying);
 
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    // CI can schedule the asynchronous verification later than the nominal
+    // watch window; still require the real active state within a bounded time.
+    final deadline = DateTime.now().add(const Duration(seconds: 2));
+    while (controller.dvReshapeStatus == DvReshapeStatus.applying && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
 
     expect(controller.dvReshapeStatus, DvReshapeStatus.active);
     // Android'de reshape tek doğru kaynak olarak yazılım çözmeyi kullanır.

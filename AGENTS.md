@@ -560,6 +560,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 
 - **2026-12-20 — Marea build 40:** branded authentication gateway on production mobile and native TV entrypoints; mandatory valid session before mounting the catalog, TV six-digit pairing, sign-out/revocation returns to the gateway, LAN remote playback blocked until authorized. Validated sessions survive transient network errors during playback; cold starts require validation. Guest data remains intact; no account Worker migration. New widget regression tests in iOS CI.
 
+- **2026-12-20 — Marea build 41:** public TMDB movie/TV poster mosaic on login, randomly rotates every nine seconds, private library not accessed before authentication. Seasonal snow/lights auto Dec 1–Jan 6 or manual, no overlay on player routes, respects reduce-motion. Fixed a timing-sensitive DV test by waiting for actual state with a bounded timeout (no decoder change). Metadata and seasonal regression tests in CI.
+
 ## 10. Onboarding order for a fresh agent
 
 1. This file.

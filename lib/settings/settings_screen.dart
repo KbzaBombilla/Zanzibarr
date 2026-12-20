@@ -1,3 +1,4 @@
+import '../theme/holiday_effects.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -1233,6 +1234,9 @@ class _SettingsScreenState extends State<SettingsScreen>
             height: 1.4,
           ),
         ),
+        const SizedBox(height: 8),
+        Text('This product uses the TMDB API but is not endorsed or certified by TMDB.',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: foreground.withValues(alpha: .65))),
         const SizedBox(height: 24),
         _SettingsCard(
           children: [
@@ -1657,6 +1661,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                                     prefs.setThemeMode(selection.first),
                               ),
                             ),
+                            const SizedBox(height: 8),
+                            const HolidayModeSelector(),
                           ],
                         ),
                         const SizedBox(height: 14),

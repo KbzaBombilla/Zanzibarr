@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'app_shell.dart';
+import 'theme/holiday_effects.dart';
 import 'player/local_video_player.dart';
 import 'player/playback_tabs.dart';
 import 'player/player_launcher.dart';
@@ -16,6 +18,7 @@ export 'app_shell.dart' show HomeScreen, ZanzibarrApp, ZanzibarrBootstrap;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(HolidayEffects.initialize());
   MediaKit.ensureInitialized();
   // Resolve the app container once so stored absolute paths (history,
   // favorites, cleanup records) can follow an iOS container move after an

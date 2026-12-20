@@ -1,4 +1,5 @@
 import '../accounts/account_service.dart';
+import '../theme/holiday_effects.dart';
 import '../accounts/profile_sync.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
@@ -1366,6 +1367,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   /// Home tint behind the whole catalog scaffold; flat page colour on the
   /// other destinations.
   Widget _withAmbient(BuildContext context, Widget scaffold) {
+    scaffold = HolidayOverlay(child: scaffold);
     // TV library: the deep Marea glow behind the shelves.
     if (!widget.catalogHome && MareaTv.enabled) {
       return MareaAmbient(

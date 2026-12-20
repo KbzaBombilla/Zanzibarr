@@ -30,6 +30,7 @@ import 'settings/ui_preferences.dart';
 import 'engine/native_engine_loader.dart';
 import 'theme/marea_glass.dart';
 import 'theme/marea_theme.dart';
+import 'theme/holiday_effects.dart';
 import 'theme/marea_tv.dart';
 import 'tv_focus.dart';
 
@@ -659,7 +660,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
     if (widget.tvLayout ?? isNativeTvBuild()) {
-      return _TvHome(
+      return HolidayOverlay(child: _TvHome(
         history: _history,
         busyIndexer: _openingIndexer,
         busyFile: _pickingFile,
@@ -675,7 +676,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onSettings: () => _openSettings(context),
         onOpen: (entry) => _openPath(entry.nzbPath, entryKey: entry.entryKey),
         onRemove: _removeHistoryEntry,
-      );
+      ));
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final foreground = isDark ? Colors.white : Colors.black;

@@ -53,7 +53,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('PRIVATE CATALOG'), findsNothing);
     final fields = find.byType(TextFormField);
+    await tester.ensureVisible(fields.at(0));
     await tester.enterText(fields.at(0),'test@example.com');
+    await tester.ensureVisible(fields.at(1));
     await tester.enterText(fields.at(1),'synthetic password 123');
     final button = find.widgetWithText(FilledButton,'Sign in');
     await tester.ensureVisible(button);
@@ -97,8 +99,11 @@ void main() {
     await tester.tap(register);
     await tester.pumpAndSettle();
     final fields=find.byType(TextFormField);
+    await tester.ensureVisible(fields.at(0));
     await tester.enterText(fields.at(0),'Test');
+    await tester.ensureVisible(fields.at(1));
     await tester.enterText(fields.at(1),'test@example.com');
+    await tester.ensureVisible(fields.at(2));
     await tester.enterText(fields.at(2),'synthetic password 123');
     final button=find.text('Request account');
     await tester.ensureVisible(button);

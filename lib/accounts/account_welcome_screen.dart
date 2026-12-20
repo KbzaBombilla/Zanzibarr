@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/marea_theme.dart';
 import 'account_service.dart';
+import 'welcome_posters.dart';
+import '../theme/holiday_effects.dart';
 
 class AccountWelcomeScreen extends StatefulWidget {
   const AccountWelcomeScreen({
@@ -151,15 +153,21 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
   Widget _brand(BuildContext context, bool wide) {
     final theme = Theme.of(context);
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      MareaMark(size: wide ? 108 : 82),
-      const SizedBox(height: 8),
+      Stack(alignment: Alignment.bottomCenter, children: [
+        WelcomePosters(wide: wide),
+        MareaMark(size: wide ? 84 : 62),
+      ]),
+      const SizedBox(height: 4),
       Text('marea', style: theme.textTheme.displayMedium?.copyWith(
         fontWeight: FontWeight.w800, letterSpacing: -2.5,
       )),
       const SizedBox(height: 8),
-      Text(_t('Tu biblioteca, en todos tus dispositivos.', 'Your library, on all your devices.'),
+      Text(_t('Tu biblioteca, a tu ritmo.', 'Your library, at your pace.'),
         textAlign: TextAlign.center, style: theme.textTheme.bodyLarge?.copyWith(
           color: theme.colorScheme.onSurfaceVariant)),
+      const SizedBox(height: 6),
+      Text(_t('Carátulas públicas: TMDB', 'Public artwork: TMDB'),
+        style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
     ]);
   }
 
@@ -294,7 +302,7 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
       if(widget.switchAccount != null) TextButton(onPressed: widget.switchAccount,child:Text(_t('Usar otra cuenta','Use another account'))),
     ]);
     return DecoratedBox(
-      decoration: BoxDecoration(color: theme.colorScheme.surface.withValues(alpha: .94),
+      decoration: BoxDecoration(color: theme.colorScheme.surface.withValues(alpha: .96),
         border: Border.all(color: theme.colorScheme.outlineVariant),
         borderRadius: BorderRadius.circular(26),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .18),blurRadius: 28,offset: const Offset(0,12))]),
@@ -306,7 +314,7 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
   @override
   Widget build(BuildContext context) {
     final brightness = Theme.of(context).brightness;
-    return Scaffold(
+    return HolidayOverlay(child: Scaffold(
       body: DecoratedBox(
         decoration: BoxDecoration(gradient: MareaTheme.backdrop(brightness)),
         child: SafeArea(child: LayoutBuilder(builder: (context, constraints) {
@@ -329,6 +337,6 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
           );
         })),
       ),
-    );
+    ));
   }
 }

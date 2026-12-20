@@ -86,14 +86,18 @@ VersionInfo versionInfoFor(LocalLibraryItem item) => VersionInfo.parse(
   observedRank: ResolutionObservations.shared.rankFor(item.nzbPath),
 );
 
-/// Keep one representative for each known resolution/dynamic range.
-/// Unknown resolutions remain available, never relabelled as 4K.
+/// One group per resolution (HDR/SDR compete within the same group).
+/// Unknown resolutions are only a fallback when no known resolution exists.
+/// This is a presentation filter; the underlying library is not modified.
 List<List<LocalLibraryItem>> groupedQualityVersions(List<LocalLibraryItem> items) {
-  final groups = <String, List<LocalLibraryItem>>{};
+  final groups = <int, List<LocalLibraryItem>>{};
+  final seen = <String>{};
   for (final item in items) {
+    if (!seen.add(item.nzbPath)) continue;
     final info = versionInfoFor(item);
-    groups.putIfAbsent(info.qualityCategory, () => []).add(item);
+    groups.putIfAbsent(info.rank, () => []).add(item);
   }
+  if (groups.keys.any((rank) => rank > 0)) groups.remove(0);
   for (final copies in groups.values) {
     copies.sort((a, b) {
       final x = versionInfoFor(a), y = versionInfoFor(b);
@@ -106,6 +110,10 @@ List<List<LocalLibraryItem>> groupedQualityVersions(List<LocalLibraryItem> items
   }
   return groups.values.toList();
 }
+
+/// The only versions offered for new playback.
+List<LocalLibraryItem> visibleQualityVersions(List<LocalLibraryItem> items) =>
+    [for (final group in groupedQualityVersions(items)) group.first];
 
 /// Opens the selector. Returns the chosen version, or null when dismissed.
 /// [onRemove] and [onInfo] add per-card actions (episodes keep their old
@@ -155,10 +163,8 @@ class VersionPickerSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final groups = groupedQualityVersions(versions);
-    final heads = [for (final g in groups) g.first];
+    final heads = visibleQualityVersions(versions);
     final infos = [for (final item in heads) versionInfoFor(item)];
-    final alternatives = [for (final g in groups) ...g.skip(1)];
     final badges = versionBadges(infos, maxRank: maxRank ?? deviceMaxRank());
     // Recommended first, then by quality.
     final order = List.generate(heads.length, (i) => i)
@@ -192,8 +198,8 @@ class VersionPickerSheet extends StatelessWidget {
               child: Text(
                 _t(
                   context,
-                  '${heads.length} categorías · nombre o resolución detectada',
-                  '${heads.length} categories · name or detected resolution',
+                  '${heads.length} ${heads.length == 1 ? 'versión' : 'calidades'} · mejor copia por resolución',
+                  '${heads.length} ${heads.length == 1 ? 'version' : 'qualities'} · best copy per resolution',
                 ),
                 style: const TextStyle(fontSize: 12, color: Color(0xFF8C97A3)),
               ),
@@ -215,30 +221,6 @@ class VersionPickerSheet extends StatelessWidget {
               ),
               const SizedBox(height: 10),
             ],
-            if (alternatives.isNotEmpty)
-              ExpansionTile(
-                initiallyExpanded: alternatives.any((c) => c.nzbPath == selected?.nzbPath),
-                tilePadding: const EdgeInsets.symmetric(horizontal: 8),
-                title: Text(_t(context, 'Otras versiones (${alternatives.length})',
-                    'Other versions (${alternatives.length})'),
-                    style: const TextStyle(fontSize: 13)),
-                children: [
-                  for (final copy in alternatives)
-                    ListTile(
-                      dense: true,
-                      leading: Icon(copy.nzbPath == selected?.nzbPath
-                          ? Icons.check_circle_rounded : Icons.play_circle_outline),
-                      title: Text(versionInfoFor(copy).qualityLabel ??
-                          _t(context, 'Resolución no indicada', 'Resolution not stated')),
-                      subtitle: Text(versionSummary(context, versionInfoFor(copy))),
-                      onTap: () => Navigator.pop(context, copy),
-                      trailing: onRemove == null || !copy.imported ? null :
-                        IconButton(icon: const Icon(Icons.delete_outline),
-                          onPressed: () { Navigator.pop(context); onRemove!(copy); }),
-                      onLongPress: onInfo == null ? null : () => onInfo!(copy),
-                    ),
-                ],
-              ),
           ],
         ),
       ),

@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-19)
 
+- Marea build 45: visible quality choices are one representative per known resolution, with a single unknown fallback only when no recognized resolution exists.
+
 **2026-12-19 — Marea 2.6 build 37 (webOS-only):** owner photo shows native video occupying about two thirds of the screen while Flutter menus fill the panel. Match the 1.5x whole-app FittedBox: webOS native video must receive full layout coordinates, so the navigator stays at 1x while the player owns its viewport and only Flutter chrome is enlarged; catalog scale restores after dismissal. Preserve centered aspect ratio and leave Tizen/mobile unchanged. Build 36 iOS and TV succeeded. TV-only commits run the iOS regression gate but skip IPA packaging. Physical LG validation pending.
 
 **2026-12-19 — Marea 2.6 build 36:** build 35 TV compiled, but the iOS regression gate failed on queued episode transition and consequent pending teardown timer. Advance now snapshots and queues watched/history writes without waiting on storage, avoids duplicate EOF/advance writes, and closes library routes without a second blocking history save. History mutations remain serialized across the real secure store; independent injected stores get separate queues. Added slow-write transition regression; CI/device verification pending.
@@ -267,6 +269,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Marea quality filtering is presentation-only; cloud objects and playback history are intentionally retained. Physical device verification is pending.
+
 - Build 37: verify full-size LG native video, centered letterboxing/pillarboxing, scaled remote controls, and restored catalog zoom after closing/advancing; photo indicates paint-transform mismatch but physical confirmation pending.
 
 - Build 36: verify delayed history writes still complete after route/entry transition and no regression of watched status; run both builds before recommending installation.
@@ -327,6 +331,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Marea quality picker deduplication implemented (build 45); validate iOS and TV builds.
 
 - Validate build 37 LG full-screen video layout, back navigation and 16:9 / widescreen files without stretching.
 
@@ -567,6 +573,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-20 — Marea build 43:** accent-insensitive title matching (retains ñ), verified 2026 pickpocket movie alias, retry legacy cached misses without clearing successful metadata. Regression tests added; device validation pending.
 
 - **2026-12-20 — Marea build 44:** library-only saga discovery with curated suggested/release order, collection IDs from TMDB metadata and a public-ID catalog seed; estimated monthly trend ranks (daily observations of TMDB weekly charts, not viewing totals), all-time library ratings with >=500 votes. Mobile home and TV catalogue entry points; regressions pending CI/device validation.
+
+- **2026-12-20 — Marea build 45:** collapse quality choices by recognized resolution, choose strongest Castilian/dual copy, hide unrecognized variants when a known option exists, and remove alternative-copy lists. Unknown-only titles retain one playable fallback; no R2 deletion or playback history changes. Regression tests updated; CI/device validation pending.
 
 ## 10. Onboarding order for a fresh agent
 

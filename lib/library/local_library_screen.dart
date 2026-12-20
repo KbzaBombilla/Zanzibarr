@@ -2149,15 +2149,15 @@ class _PosterTile extends StatelessWidget {
   }
 }
 
-/// «2 calidades», or «2 copias» for copies of one quality, never the
-/// wrong «1 calidades».
+/// Count selectable resolutions, not underlying copies.
 String _qualityCount(BuildContext context, List<LocalLibraryItem> versions) {
-  final qualities = groupedQualityVersions(versions).length;
+  final heads = visibleQualityVersions(versions);
+  final qualities = heads.length;
   if (qualities > 1) {
     return _detailLabel(context, '$qualities calidades', '$qualities qualities');
   }
-  final copies = versions.length;
-  return _detailLabel(context, '$copies copias', '$copies copies');
+  return (heads.isEmpty ? null : versionInfoFor(heads.first).qualityLabel) ??
+      _detailLabel(context, 'Versión disponible', 'Available version');
 }
 
 // Shared detail view: use available metadata without inventing fields.
@@ -2526,7 +2526,8 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
       builder: (context, snapshot) {
         final data = snapshot.data;
         final title = data?.title ?? widget.item.title;
-        if (!_versions.any((v) => v.nzbPath == _selected.nzbPath) && _versions.isNotEmpty) {
+        if (_versions.isNotEmpty &&
+            !visibleQualityVersions(_versions).any((v) => v.nzbPath == _selected.nzbPath)) {
           _selected = _bestVersion(_versions);
         }
         final selected = _selected;
@@ -2571,8 +2572,7 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                   tmdbId: widget.item.tmdbId ?? int.tryParse(data?.tmdbId ?? ''),
                   title: title),
               const SizedBox(height: 12),
-              // Q1 «Pastillas»: one tap per quality; «Ver todas» keeps the
-              // full cards with every copy.
+              // One tap per resolution; detailed cards show the same representatives.
               QualityPills(
                 versions: _versions,
                 selected: selected,
@@ -2617,7 +2617,7 @@ int _qualityRank(LocalLibraryItem item) => versionInfoFor(item).rank;
 /// The version the selector marks «Recomendada» (Spanish audio, the best
 /// resolution this device plays well); the first one when there is no choice.
 LocalLibraryItem _bestVersion(List<LocalLibraryItem> versions) {
-  final heads = [for (final group in groupedQualityVersions(versions)) group.first];
+  final heads = visibleQualityVersions(versions);
   final badges = versionBadges(
     [for (final v in heads) versionInfoFor(v)],
     maxRank: deviceMaxRank(),
@@ -2956,8 +2956,8 @@ class _SeriesScreenState extends State<_SeriesScreen> {
             const Icon(Icons.play_arrow_rounded),
           ]),
           onTap: () async {
-            if (versions.length == 1) {
-              await _playSeries(item);
+            if (visibleQualityVersions(versions).length == 1) {
+              await _playSeries(_bestVersion(versions));
               return;
             }
             final selected = await showVersionPicker(context,
@@ -2970,7 +2970,8 @@ class _SeriesScreenState extends State<_SeriesScreen> {
                   actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))])));
             if (mounted && selected != null) await _playSeries(selected);
           },
-          onLongPress: versions.length == 1 ? () => _actions(item) : null,
+          onLongPress: visibleQualityVersions(versions).length == 1
+              ? () => _actions(_bestVersion(versions)) : null,
         )),
       );
     }

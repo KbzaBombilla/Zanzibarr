@@ -99,7 +99,7 @@ void main() {
     });
   });
 
-  test('quality groups keep HDR separate, prefer Spanish and retain alternatives', () {
+  test('quality groups select one per resolution and ignore unknown when known', () {
     final versions = [
       _item('Sample.1080p.CASTELLANO.x264 (4,2 GB)'),
       _item('Sample.1080p.CASTELLANO.x264 (3,9 GB)'),
@@ -109,12 +109,29 @@ void main() {
       _item('Sample.DV.HEVC'),
     ];
     final groups = groupedQualityVersions(versions);
-    expect(groups.length, 4);
+    expect(groups.length, 2);
     expect(groups.first.first.releaseName, contains('4,2 GB'));
     expect(groups[1].first.releaseName, contains('CASTELLANO'));
-    expect(groups.expand((g) => g).length, versions.length);
+    expect(groups.expand((g) => g).length, 5);
+    expect(visibleQualityVersions(versions).map((v) => versionInfoFor(v).rank),
+        [3, 4]);
+    expect(groups[1].first.releaseName, contains('12 GB'));
     expect(VersionInfo.parse('Sample.DV.HEVC', observedRank: 4).qualityLabel, '4K HDR');
     expect(VersionInfo.parse('Sample.DV.HEVC').resolution, isNull);
+  });
+
+  test('unknown-only releases have one fallback without claiming 4K', () {
+    final versions = [
+      _item('Sample.DV.HEVC.CASTELLANO (13 GB)'),
+      _item('Sample.HEVC.CASTELLANO (10 GB)'),
+    ];
+    final heads = visibleQualityVersions([...versions, versions.first]);
+    expect(heads, hasLength(1));
+    expect(heads.single, versions.first);
+    expect(versionInfoFor(heads.single).rank, 0);
+    expect(groupedQualityVersions([...versions, versions.first]).single,
+        hasLength(2));
+    expect(visibleQualityVersions([]), isEmpty);
   });
 
   group('versionBadges', () {
@@ -163,7 +180,8 @@ void main() {
     final versions = [
       _item('Faro.Norte.2022.2160p.DV.Atmos.HEVC.VOSE'),
       _item('Faro.Norte.2022.1080p.DUAL.HEVC'),
-      _item('Faro.Norte.2022.1080p.DUAL.HEVC'),
+      _item('Faro.Norte.2022.1080p.DUAL.HEVC (3 GB)'),
+      _item('Faro.Norte.2022.DV.HEVC.DUAL (13 GB)'),
     ];
     LocalLibraryItem? picked;
     await tester.pumpWidget(
@@ -189,7 +207,10 @@ void main() {
     expect(find.text('Mejor calidad'), findsOneWidget);
     expect(find.text('Dolby Vision'), findsOneWidget);
     expect(find.text('Atmos'), findsOneWidget);
-    expect(find.text('Otras versiones (1)'), findsOneWidget);
+    expect(find.textContaining('Otras versiones'), findsNothing);
+    expect(find.text('1080p'), findsOneWidget);
+    expect(find.text('4K HDR'), findsOneWidget);
+    expect(find.text('Resolución no indicada'), findsNothing);
     // The release name itself is never shown on the cards.
     expect(find.textContaining('Faro.Norte'), findsNothing);
     await tester.tap(find.text('4K HDR'));

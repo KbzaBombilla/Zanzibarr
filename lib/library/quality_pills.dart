@@ -1,7 +1,6 @@
 // Quality selector, proposal Q1 «Pastillas»: one pill per quality right
 // under «Reproducir», a single tap picks it. A title with only one quality
-// shows one information strip instead and asks nothing; its copies stay
-// reachable from «Mejor copia ›».
+// shows one information strip instead and asks nothing.
 import 'package:flutter/material.dart';
 
 import '../theme/marea_glass.dart';
@@ -40,7 +39,7 @@ class QualityPills extends StatelessWidget {
   final LocalLibraryItem selected;
   final ValueChanged<LocalLibraryItem> onSelect;
 
-  /// Opens the full selector with every copy; null while it can't be used.
+  /// Opens the detailed selector with one representative per resolution.
   final VoidCallback? onShowAll;
 
   /// Small trailing buttons (technical details, delete).
@@ -49,22 +48,20 @@ class QualityPills extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final groups = qualityPillGroups(versions);
-    final info = versionInfoFor(selected);
-    final copies = versions.length;
-    if (groups.length <= 1) return _single(context, info, copies);
+    final heads = [for (final group in groups) group.first];
+    final active = heads.where((v) => v.nzbPath == selected.nzbPath).firstOrNull ??
+        (heads.isEmpty ? selected : heads.first);
+    final info = versionInfoFor(active);
+    final count = groups.length;
+    if (count <= 1) return _single(context, info);
 
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final pills = [
       for (final group in groups)
         _Pill(
           info: versionInfoFor(group.first),
-          selected: group.any((v) => v.nzbPath == selected.nzbPath),
-          // Keep the chosen copy when its pill is tapped again.
-          onTap: () => onSelect(
-            group.any((v) => v.nzbPath == selected.nzbPath)
-                ? selected
-                : group.first,
-          ),
+          selected: group.first.nzbPath == active.nzbPath,
+          onTap: () => onSelect(group.first),
         ),
     ];
     return Column(
@@ -108,8 +105,8 @@ class QualityPills extends StatelessWidget {
           ),
           TextButton(
             onPressed: onShowAll,
-            child: Text(_t(context, 'Ver todas ($copies) ›',
-                'See all ($copies) ›')),
+            child: Text(_t(context, 'Elegir calidad ($count) ›',
+                'Choose quality ($count) ›')),
           ),
           ...actions,
         ]),
@@ -117,7 +114,7 @@ class QualityPills extends StatelessWidget {
     );
   }
 
-  Widget _single(BuildContext context, VersionInfo info, int copies) {
+  Widget _single(BuildContext context, VersionInfo info) {
     final theme = Theme.of(context);
     final parts = versionSummary(context, info).split(' · ');
     return MareaGlass(
@@ -144,16 +141,6 @@ class QualityPills extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          // Several copies of the one quality: the best plays, the rest
-          // stay one tap away.
-          if (copies > 1)
-            TextButton.icon(
-              onPressed: onShowAll,
-              style: TextButton.styleFrom(
-                  foregroundColor: MareaColors.lagoon),
-              icon: const Icon(Icons.check_rounded, size: 18),
-              label: Text(_t(context, 'Mejor copia ›', 'Best copy ›')),
-            ),
           ...actions,
         ]),
       ),

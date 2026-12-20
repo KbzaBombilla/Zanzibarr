@@ -503,6 +503,29 @@ class CatalogService {
         : CatalogTitle.fromTmdb(json, mediaTypeHint: 'movie');
   }
 
+  /// Films of an official TMDB collection (`GET /collection/{id}` → `parts`),
+  /// used to name and show the saga films that are not in the library.
+  /// Read-only; nothing is downloaded or added.
+  Future<List<CatalogTitle>> collectionParts(
+    int id, {
+    required String language,
+  }) async {
+    final json = await _getJson('collection/$id', language: language);
+    final parts = json?['parts'];
+    if (parts is! List) return const [];
+    return [
+      for (final item in parts)
+        ?CatalogTitle.fromTmdb(item, mediaTypeHint: 'movie'),
+    ];
+  }
+
+  /// Light movie record (no credits/videos) for saga films missing from
+  /// curated sagas that are not a TMDB collection.
+  Future<CatalogTitle?> movieSummary(int id, {required String language}) async {
+    final json = await _getJson('movie/$id', language: language);
+    return json == null ? null : CatalogTitle.fromTmdb(json, mediaTypeHint: 'movie');
+  }
+
   /// Dizi ayrıntısı (sezon listesi, kadro, yönetmen).
   Future<CatalogTitle?> tvDetails(int id, {required String language}) async {
     final json = await _getJson('tv/$id', language: language, query: {

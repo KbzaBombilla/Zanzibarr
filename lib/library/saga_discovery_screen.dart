@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 import '../catalog/catalog_service.dart';
 import '../catalog/catalog_widgets.dart';
 import '../metadata/metadata_service.dart';
+import '../settings/marea_features.dart';
+import '../theme/marea_theme.dart';
+import 'movie_progress.dart';
 import 'saga_discovery.dart';
+import 'saga_progress.dart';
+import 'saga_widgets.dart';
 
 class DiscoveryEntry {
   const DiscoveryEntry({required this.id, required this.title,
@@ -31,6 +36,31 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
   late final Future<List<SagaDefinition>> _sagas = _loadSagas();
   late final Future<MonthlyTrendEstimate> _trends = _loadTrends();
   String _t(String es, String en) => widget.spanish ? es : en;
+  Map<String, MovieProgressEntry> _progress = const {};
+  bool _sagaProgress = false;
+
+  @override
+  void initState() {
+    super.initState();
+    MovieProgressStore.changes.addListener(_reloadProgress);
+    MareaFeatures.shared.ensureLoaded().then((_) {
+      if (!mounted) return;
+      setState(() => _sagaProgress = MareaFeatures.shared.sagaProgress.value);
+      _reloadProgress();
+    });
+  }
+
+  @override
+  void dispose() {
+    MovieProgressStore.changes.removeListener(_reloadProgress);
+    super.dispose();
+  }
+
+  Future<void> _reloadProgress() async {
+    if (!_sagaProgress) return;
+    final progress = await MovieProgressStore().load();
+    if (mounted) setState(() => _progress = progress);
+  }
 
   Future<MonthlyTrendEstimate> _loadTrends() async {
     final service = CatalogService();
@@ -106,6 +136,11 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
   );
 
   void _openSaga(SagaDefinition saga) {
+    if (_sagaProgress) {
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
+          SagaDetailPage(saga: saga, entries: _entries, spanish: widget.spanish)));
+      return;
+    }
     var releaseOrder = false;
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (ctx) =>
       StatefulBuilder(builder: (ctx,setPageState) {
@@ -143,6 +178,7 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
       return ListView.builder(itemCount: sagas.length, itemBuilder: (_,i) {
         final saga = sagas[i];
         final ids = saga.available(_entries.keys.toSet());
+        if (_sagaProgress) return _sagaCard(saga, ids);
         return ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           leading: SizedBox(width: 93, child: Row(children: [
@@ -153,6 +189,45 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
           trailing: const Icon(Icons.chevron_right), onTap: () => _openSaga(saga));
       });
     });
+
+  /// S0 card + S4 tide gauge + S2 stage line.
+  Widget _sagaCard(SagaDefinition saga, List<int> ids) {
+    final progress = SagaProgress.compute(saga.narrative, _entries.keys.toSet(), _progress);
+    final muted = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.62);
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _openSaga(saga),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(children: [
+            TideGauge(available: progress.availableFraction,
+                saga: progress.sagaFraction, size: 52),
+            const SizedBox(width: 12),
+            for (final id in ids.take(2)) Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: _poster(_entries[id]!, width: 36)),
+            const SizedBox(width: 8),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(saga.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+              const SizedBox(height: 2),
+              Text(_t('${progress.watchedAvailable} de ${progress.available} disponibles vistas · ${progress.total} en la saga',
+                  '${progress.watchedAvailable} of ${progress.available} available watched · ${progress.total} in saga'),
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: muted, fontSize: 12.5)),
+              const SizedBox(height: 8),
+              SagaStageBar(films: progress.films, height: 5, gap: 3),
+            ])),
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right, color: progress.stage == SagaStage.inProgress
+                ? MareaColors.coral : muted),
+          ]),
+        ),
+      ),
+    );
+  }
 
   Widget _rankList(List<DiscoveryEntry> entries, String note, {bool rating = false}) =>
     ListView(children: [

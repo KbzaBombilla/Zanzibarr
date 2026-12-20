@@ -79,8 +79,13 @@ void main() {
       home: Scaffold(body: NowWatchingBanner(
         title: 'The Rookie · T1 · E8', controlsVisible: false)),
     ));
-    expect(find.text('Estás viendo'), findsOneWidget);
-    expect(find.text('The Rookie · Capítulo 08 · Temporada 1'), findsOneWidget);
+    // P1 design (2.5): eyebrow, series in large type, T·E badge.
+    expect(find.text('ESTÁS VIENDO'), findsOneWidget);
+    expect(find.text('The Rookie'), findsOneWidget);
+    expect(find.text('T1 E8'), findsOneWidget);
+    expect(find.text('Temporada 1 · Capítulo 8'), findsOneWidget);
+    expect(find.bySemanticsLabel('Estás viendo: The Rookie · Capítulo 08 · Temporada 1'),
+        findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
     await tester.pump(const Duration(milliseconds: 220));
     expect(tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity, 0);

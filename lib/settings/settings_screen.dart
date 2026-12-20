@@ -1,3 +1,4 @@
+import 'marea_features.dart';
 import '../theme/holiday_effects.dart';
 import 'package:flutter/material.dart';
 
@@ -772,6 +773,39 @@ class _SettingsScreenState extends State<SettingsScreen>
                   preferences.playbackDefaults.copyWith(lowMemory: enabled),
                 );
                 setState(() {});
+              },
+            ),
+            FutureBuilder<void>(
+              future: MareaFeatures.shared.ensureLoaded(),
+              builder: (context, _) {
+                final es = Localizations.localeOf(context).languageCode == 'es';
+                final features = MareaFeatures.shared;
+                return Column(children: [
+                  ValueListenableBuilder<bool>(
+                    valueListenable: features.smartIntro,
+                    builder: (_, on, _) => SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(es ? 'Saltar intro inteligente' : 'Smart skip intro'),
+                      subtitle: Text(es
+                          ? 'Solo muestra «Saltar intro» cuando es fiable para ese capítulo. Nunca salta solo. Desactívalo para volver a las marcas por temporada.'
+                          : 'Shows «Skip intro» only when it is reliable for that episode. Never skips by itself. Turn off for the old per-season marks.'),
+                      value: on,
+                      onChanged: features.setSmartIntro,
+                    ),
+                  ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: features.sagaProgress,
+                    builder: (_, on, _) => SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(es ? 'Progreso de sagas' : 'Saga progress'),
+                      subtitle: Text(es
+                          ? 'Progreso por película (1080p y 4K cuentan igual), películas que faltan y «Continuar saga».'
+                          : 'Per-film progress (1080p and 4K count once), missing films and «Continue saga».'),
+                      value: on,
+                      onChanged: features.setSagaProgress,
+                    ),
+                  ),
+                ]);
               },
             ),
             const SizedBox(height: 12),

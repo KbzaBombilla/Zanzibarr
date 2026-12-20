@@ -290,10 +290,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Sunucu adresi alanına in (dil → tema → sunucu).
+      // Sunucu adresi alanına in (dil → tema → sunucu). 2.5 adds two
+      // switches (smart intro, saga progress) above it: allow 14 steps.
       for (
         var i = 0;
-        i < 10 && _focusLabel(tester) != 'alan:news.example.com';
+        i < 14 && _focusLabel(tester) != 'alan:news.example.com';
         i++
       ) {
         await _dpadDown(tester);

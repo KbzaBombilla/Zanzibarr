@@ -745,6 +745,14 @@ class MediaPreferencesStore {
       ? _storage.delete(storageKeyFor('intro:v1:$scope'))
       : _storage.write(storageKeyFor('intro:v1:$scope'), encoded);
 
+  /// Local log of the last intro decision for an episode (method, evidence,
+  /// confidence, algorithm version). Never uploaded.
+  Future<void> saveIntroDetection(String scope, String encoded) =>
+      _storage.write(storageKeyFor('introlog:v1:$scope'), encoded);
+
+  Future<String?> loadIntroDetection(String scope) =>
+      _storage.read(storageKeyFor('introlog:v1:$scope'));
+
   Future<bool> has(String nzbPath) async =>
       await _storage.read(storageKeyFor(nzbPath)) != null;
 

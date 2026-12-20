@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
+import '../theme/marea_theme.dart';
 import '../src/rust/api/streaming.dart';
 
 /// Bölüm sonunda otomatik geçişten önce beklenen süre.
@@ -149,8 +150,11 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    const foreground = Colors.white;
+    const foreground = MareaColors.foam;
     final spanish = Localizations.localeOf(context).languageCode == 'es';
+    final total = widget.countdown.inSeconds;
+    // P3: the countdown fills the «Siguiente capítulo» button itself.
+    final elapsed = total <= 0 ? 0.0 : (1 - _remaining / total).clamp(0.0, 1.0);
     return Align(
       alignment: Alignment.bottomRight,
       child: SafeArea(
@@ -158,9 +162,9 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
         child: Focus(
           onKeyEvent: _handleKey,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 370),
+            constraints: const BoxConstraints(maxWidth: 380),
             child: Material(
-              color: const Color(0xF21A2430),
+              color: const Color(0xDB0B0F14),
               surfaceTintColor: Colors.transparent,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
@@ -168,24 +172,18 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
               ),
               clipBehavior: Clip.antiAlias,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Icon(
-                          Icons.upcoming_outlined,
-                          size: 16,
-                          color: foreground.withValues(alpha: 0.6),
-                        ),
-                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             spanish ? 'A continuación' : l10n.upNextTitle,
                             style: TextStyle(
-                              color: foreground.withValues(alpha: 0.6),
+                              color: foreground.withValues(alpha: 0.65),
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                               letterSpacing: 0.4,
@@ -193,57 +191,61 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
                           ),
                         ),
                         Text(
-                          l10n.upNextStarting(_remaining),
+                          spanish ? 'Empieza en $_remaining s' : l10n.upNextStarting(_remaining),
                           style: TextStyle(
-                            color: foreground.withValues(alpha: 0.45),
+                            color: foreground.withValues(alpha: 0.5),
                             fontSize: 12,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    LinearProgressIndicator(
-                      value: widget.countdown.inSeconds <= 0 ? 0 :
-                          _remaining / widget.countdown.inSeconds,
-                      minHeight: 3,
-                      backgroundColor: Colors.white12,
-                    ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     Text(
                       widget.entryName,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: foreground.withValues(alpha: 0.92),
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
+                      style: const TextStyle(
+                        color: foreground,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 12),
-                    // Dar ekranlarda/uzun etiketlerde satır taşmaması için
-                    // düğmeler satırsonra sarılır (TV'de D-pad sırayla gezer).
-                    Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: 6,
-                      runSpacing: 4,
+                    Row(
                       children: [
-                        if (widget.onClearQueue != null) TextButton(
-                          onPressed: _clearQueue,
-                          child: Text(l10n.upNextClearQueue),
-                        ),
                         TextButton(
                           onPressed: _cancel,
+                          style: TextButton.styleFrom(
+                            foregroundColor: foreground,
+                            backgroundColor: Colors.white.withValues(alpha: 0.08),
+                            minimumSize: const Size(0, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                          ),
                           child: Text(spanish ? 'Cancelar' : l10n.upNextFinish),
                         ),
-                        FilledButton.icon(
-                          autofocus: true,
-                          onPressed: _play,
-                          icon: const Icon(Icons.skip_next_rounded),
-                          label: Text(spanish ? 'Siguiente capítulo' : l10n.upNextPlayNow),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _CountdownButton(
+                            fill: elapsed,
+                            onPressed: _play,
+                            label: spanish ? 'Siguiente capítulo' : l10n.upNextPlayNow,
+                          ),
                         ),
                       ],
                     ),
+                    if (widget.onClearQueue != null)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _clearQueue,
+                          style: TextButton.styleFrom(
+                              foregroundColor: foreground.withValues(alpha: 0.7)),
+                          child: Text(l10n.upNextClearQueue),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -253,4 +255,71 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
       ),
     );
   }
+}
+
+/// Coral button that fills from left to right as the countdown runs.
+class _CountdownButton extends StatelessWidget {
+  const _CountdownButton({required this.fill, required this.onPressed,
+      required this.label});
+  final double fill;
+  final VoidCallback onPressed;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(12);
+    return Material(
+      color: MareaColors.coral.withValues(alpha: 0.35),
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        autofocus: true,
+        onTap: onPressed,
+        focusColor: Colors.white24,
+        child: SizedBox(
+          height: 44,
+          // The label is drawn twice: light over the empty part, dark over
+          // the coral fill, so it stays readable at every second.
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: fill),
+            duration: const Duration(seconds: 1),
+            builder: (_, value, _) => Stack(fit: StackFit.expand, children: [
+              _label(context, Colors.white),
+              ClipRect(
+                clipper: _LeftFraction(value),
+                child: ColoredBox(color: MareaColors.coral,
+                    child: ExcludeSemantics(child: _label(context, MareaColors.onCoral, copy: true))),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// [copy] is the visual duplicate over the fill: a RichText, so finders
+  /// and screen readers see one label only.
+  Widget _label(BuildContext context, Color color, {bool copy = false}) {
+    final style = DefaultTextStyle.of(context).style.merge(
+        TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: color));
+    return Center(
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.skip_next_rounded, size: 20, color: color),
+        const SizedBox(width: 6),
+        Flexible(child: copy
+            ? RichText(maxLines: 1, overflow: TextOverflow.ellipsis,
+                text: TextSpan(text: label, style: style))
+            : Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+      ]),
+    );
+  }
+}
+
+class _LeftFraction extends CustomClipper<Rect> {
+  _LeftFraction(this.fraction);
+  final double fraction;
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(0, 0, size.width * fraction, size.height);
+  @override
+  bool shouldReclip(_LeftFraction old) => old.fraction != fraction;
 }

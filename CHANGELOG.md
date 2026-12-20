@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## [Sin publicar] — rama `dev/sagas-smart-intro` (2026-12-20)
+- Sagas con progreso: indicador de marea (lo visto de lo disponible y, en el aro, de la saga entera), línea de etapas por película, «Continuar · título» y cuánto tiempo queda. Se ven también las películas de la saga que no tienes, sin botón de reproducir y sin descargar nada.
+- El progreso de las películas va por película, no por archivo: lo empezado en 1080p sigue en 4K si es el mismo montaje. «Marcar como vista / pendiente» desde la saga.
+- «Saltar intro» solo aparece cuando es fiable para ese capítulo (tu marca en ese capítulo, o el capítulo «Intro» del archivo coincidiendo con la marca de la temporada). Nunca salta solo y «Deshacer» devuelve al punto anterior durante 6 s. Las marcas nuevas se guardan por capítulo.
+- Nuevo aspecto: botón de intro con borde coral→laguna, cuenta atrás dentro de «Siguiente capítulo» y «Estás viendo» con la serie en grande y el distintivo «T1 E3». La cuenta atrás ya sale en castellano.
+- Dos interruptores en Ajustes → Reproducción para desactivar cada novedad y volver a lo anterior.
+
 ## [Sin publicar] — rama `visual/marea-calidad-pastillas` (2026-12-18)
 - Selector de calidad «Q1 Pastillas» en la ficha de película: una pastilla por calidad (4K, 1080p, 720p…) bajo «Reproducir»; un toque cambia, sin hojas ni menús. «Ver todas (N) ›» abre las tarjetas completas con todas las copias.
 - Con una sola calidad no se pregunta nada: una franja «1080p · Latino · 5.1 · 4,2 GB» y, si hay varias copias, «✓ Mejor copia ›» para elegir otra.

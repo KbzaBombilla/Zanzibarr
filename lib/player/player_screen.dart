@@ -36,6 +36,8 @@ import 'external_player.dart';
 import 'gyuni_player_controls.dart';
 import 'media_preferences.dart';
 import 'intro_markers.dart';
+import '../library/movie_progress.dart';
+import '../settings/marea_features.dart';
 import 'rebuffer_policy.dart';
 import 'picture_in_picture_window.dart';
 import 'playback_history.dart';
@@ -1046,13 +1048,28 @@ class PlayerScreenState extends State<PlayerScreen>
   Future<void> _readCreditsMarker() async {
     final generation = _bufferGeneration;
     final markers = <Duration>[];
+    IntroRange? introChapter;
     Future<String> property(String name) => _playback.debugGetProperty(name)
         .timeout(const Duration(seconds: 2));
+    Future<Duration?> chapterTime(int index) async {
+      final seconds = double.tryParse((await property('chapter-list/$index/time')).trim());
+      if (seconds == null || !seconds.isFinite || seconds < 0) return null;
+      return Duration(milliseconds: (seconds * 1000).round());
+    }
     try {
       final count = int.tryParse((await property('chapter-list/count')).trim()) ?? 0;
       for (var i = 0; i < count && i < 128; i++) {
         if (!mounted || generation != _bufferGeneration) return;
         final title = await property('chapter-list/$i/title');
+        if (introChapter == null && i + 1 < count && isIntroChapterTitle(title)) {
+          // Same chapter metadata, no scan: the intro ends where the next
+          // chapter starts.
+          final start = await chapterTime(i);
+          final end = await chapterTime(i + 1);
+          if (start != null && end != null) {
+            introChapter = plausibleIntroChapter(start, end, _duration);
+          }
+        }
         if (!isEndCreditsTitle(title)) continue;
         final seconds = double.tryParse((await property('chapter-list/$i/time')).trim());
         if (seconds == null || !seconds.isFinite || seconds <= 0) continue;
@@ -1063,6 +1080,7 @@ class PlayerScreenState extends State<PlayerScreen>
       // The demuxer may not expose chapter metadata.
     } finally {
       if (mounted && generation == _bufferGeneration) {
+        _intro.setChapter(introChapter);
         _creditsMarkers = markers..sort();
         _creditsLoading = false;
         _checkEpisodeEnd();
@@ -1323,6 +1341,9 @@ class PlayerScreenState extends State<PlayerScreen>
       unawaited(_readCreditsMarker());
     } else {
       _creditsLoading = false;
+      // Last episode / single file: the chapter list still feeds the intro
+      // evidence (metadata only, nothing downloaded).
+      if (MareaFeatures.shared.smartIntro.value) unawaited(_readCreditsMarker());
     }
     if (_backgroundPauseRequested) {
       unawaited(_player.pause());
@@ -1391,7 +1412,7 @@ class PlayerScreenState extends State<PlayerScreen>
   /// Oynatma hazır olduğunda kayıtlı konuma (varsa) döner ve ilerlemeyi
   /// düzenli aralıklarla depoya yazar.
   void _startHistoryTracking() {
-    unawaited(_resumeFromHistory());
+    unawaited(_loadMovieIdentity().then((_) => _resumeFromHistory()));
     _historySaveTimer?.cancel();
     _historySaveTimer = Timer.periodic(
       const Duration(seconds: 5),
@@ -1407,7 +1428,16 @@ class PlayerScreenState extends State<PlayerScreen>
         widget.nzbPath,
         entryKey: _resolvedEntryKey,
       );
-      if (entry == null || _disposing) return;
+      if (entry == null) {
+        // Another copy of the same film (1080p ↔ 4K) may hold the position.
+        final identity = _movieIdentity;
+        if (identity == null || _disposing) return;
+        final target = await MovieProgressStore().resumeFor(identity, _duration);
+        if (target == null || _disposing || target < const Duration(seconds: 3)) return;
+        await _player.seek(target);
+        return;
+      }
+      if (_disposing) return;
       // Son %3'e ulaşılmış içerik izlenmiş sayılır; kayıt düşülüp baştan
       // başlanır.
       if (entry.isCompleted) {
@@ -1420,6 +1450,18 @@ class PlayerScreenState extends State<PlayerScreen>
     } catch (_) {
       // Geçmiş okunamazsa oynatma baştan başlar.
     }
+  }
+
+  /// `tmdb:<id>` while a library movie plays (saga progress feature on).
+  String? _movieIdentity;
+
+  Future<void> _loadMovieIdentity() async {
+    try {
+      await MareaFeatures.shared.ensureLoaded();
+      if (!MareaFeatures.shared.sagaProgress.value || _resolvedEntryKey != null) return;
+      final item = await LocalLibraryStore.shared.itemAtPath(widget.nzbPath);
+      _movieIdentity = MovieProgressStore.identityFor(item);
+    } catch (_) {}
   }
 
   DateTime? _lastResumeFrame;
@@ -1466,6 +1508,11 @@ class PlayerScreenState extends State<PlayerScreen>
       durationSeconds: duration.inMilliseconds / 1000,
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
+    final identity = key == null ? _movieIdentity : null;
+    if (identity != null) {
+      unawaited(MovieProgressStore().record(identity, position: position,
+          duration: duration, finished: finished).catchError((_) {}));
+    }
     try {
       if (finished || entry.isCompleted || _recordedWatched.contains(key)) {
         await _recordWatched(key, title);
@@ -4078,6 +4125,8 @@ class PlayerScreenState extends State<PlayerScreen>
     try {
       final item = await LocalLibraryStore.shared.itemAtPath(widget.nzbPath);
       if (!mounted || _disposing) return;
+      await MareaFeatures.shared.ensureLoaded();
+      _intro.smart = MareaFeatures.shared.smartIntro.value;
       await _intro.load(item);
       if (mounted && !_disposing) setState(() {});
     } catch (_) {}
@@ -4331,7 +4380,9 @@ class PlayerScreenState extends State<PlayerScreen>
                     ),
                   if (_playbackReady && !_canvasEditing && !_subtitleControlsVisible &&
                       _castSession == null && !_hasUpNext && !_scrubbing)
-                    Positioned(top: 80, right: 24, child: IntroActions(
+                    // Bottom right, above the subtitles and, when shown,
+                    // the control bar (never on top of either).
+                    Positioned(right: 24, bottom: _controlsVisible ? 132 : 96, child: IntroActions(
                       controller: _intro, position: _position, duration: _duration,
                       showSettings: _controlsVisible,
                       onChanged: () { if (mounted) setState(() {}); },

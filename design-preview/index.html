@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marea · Sagas y reproductor — propuestas</title>
+<!--
+  Galería de prototipos (fase 2). Independiente de la app: HTML, CSS y JS
+  sin dependencias ni red. Datos y carátulas simulados (degradados propios):
+  no usa imágenes comerciales ni la biblioteca real.
+  Parámetros: ?p=S0..S4|P0..P4  &s=estado  &shot=1 (lámina estática para PNG)
+-->
+<style>
+:root{
+  --coral:#FF8A5C;--coral-deep:#FF6F4A;--on-coral:#24100A;--lagoon:#3FC7C2;--lagoon-deep:#1E8F8B;
+  --abyss:#0B0F14;--surface:#121922;--surface2:#1A2430;--foam:#F2EFE8;--line:rgba(160,220,230,.10);
+  --muted:#9AA3AD;--deep:#173040;
+  --font:-apple-system,"SF Pro Text","SF Pro Display","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#05080c;color:var(--foam);font-family:var(--font);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.app{display:grid;grid-template-columns:340px 1fr;min-height:100vh}
+@media (max-width:900px){.app{grid-template-columns:1fr}}
+
+/* ---------- panel lateral ---------- */
+.side{background:#080c11;border-right:1px solid #161e28;padding:22px 20px;position:sticky;top:0;height:100vh;overflow:auto}
+@media (max-width:900px){.side{position:static;height:auto;border-right:0;border-bottom:1px solid #161e28}}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(140deg,var(--coral),#c4553a);display:grid;place-items:center}
+.brand h1{font-size:19px;font-weight:700;letter-spacing:-.2px}
+.sub{color:var(--muted);font-size:12.5px;line-height:1.45;margin-bottom:18px}
+.seg{display:flex;background:#111821;border-radius:12px;padding:3px;margin-bottom:16px}
+.seg button{flex:1;padding:8px 6px;border-radius:9px;font-size:13px;font-weight:600;color:#aab3bd}
+.seg button.on{background:var(--surface2);color:var(--foam);box-shadow:0 1px 0 rgba(255,255,255,.04) inset}
+.label{font-size:11px;letter-spacing:1.6px;color:var(--lagoon);font-weight:700;margin:14px 0 8px;text-transform:uppercase}
+.props{display:grid;gap:6px}
+.prop{display:flex;gap:10px;align-items:flex-start;text-align:left;padding:10px 11px;border-radius:12px;border:1px solid #18212c;background:#0d131a}
+.prop.on{border-color:var(--coral);background:rgba(255,138,92,.08)}
+.prop b{font-size:13px;display:block}
+.prop small{font-size:11.5px;color:var(--muted);line-height:1.35;display:block;margin-top:2px}
+.prop .code{flex:none;width:30px;height:30px;border-radius:8px;background:#151d27;display:grid;place-items:center;font-size:12px;font-weight:800;color:#cfd6dc}
+.prop.on .code{background:var(--coral);color:var(--on-coral)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:7px 10px;border-radius:999px;border:1px solid #1d2733;font-size:12px;color:#c8d0d7;background:#0d131a}
+.chip.on{border-color:var(--lagoon);color:#9be9e5;background:rgba(63,199,194,.10)}
+.note{font-size:11.5px;color:#7f8a95;line-height:1.45;margin-top:12px}
+.sim{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sim button{padding:8px;border-radius:10px;background:#111821;border:1px solid #1d2733;font-size:12px;color:#d3d9de}
+.sim button:hover{border-color:#2e3b4a}
+.time{font-variant-numeric:tabular-nums;font-size:12px;color:#aab3bd;margin-top:8px}
+
+/* ---------- escenario ---------- */
+.stage{padding:28px 30px 60px;overflow:auto}
+.stage-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+.stage-head h2{font-size:24px;font-weight:750;letter-spacing:-.3px}
+.stage-head p{color:var(--muted);font-size:13.5px;max-width:720px;line-height:1.5;margin-top:4px}
+.stage-body{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap}
+.compare{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:22px}
+.compare .cell h4{font-size:13px;margin:0 0 8px;color:#cfd6dc}
+.compare .cell .scaler{transform-origin:top left}
+
+/* ---------- marco iPhone ---------- */
+.phone{width:390px;height:844px;border-radius:54px;padding:12px;background:#1b1f25;box-shadow:0 0 0 2px #2b3038,0 30px 80px rgba(0,0,0,.55);flex:none;position:relative}
+.screen{width:100%;height:100%;border-radius:43px;overflow:hidden;position:relative;background:var(--abyss)}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:120px;height:34px;border-radius:20px;background:#000;z-index:40}
+.status{position:absolute;top:0;left:0;right:0;height:50px;display:flex;justify-content:space-between;align-items:center;padding:6px 30px 0 36px;font-size:15px;font-weight:600;z-index:39;pointer-events:none}
+.status i{font-style:normal;font-size:12px;letter-spacing:1px}
+.scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.home-ind{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:rgba(242,239,232,.65);z-index:41}
+/* horizontal (reproductor) */
+.phone.land{width:844px;height:390px}
+.phone.land .island{top:50%;left:11px;transform:translateY(-50%);width:34px;height:120px}
+.tv{width:960px;height:540px;border-radius:14px;padding:10px 10px 22px;background:#111;box-shadow:0 0 0 2px #262626,0 30px 80px rgba(0,0,0,.55);position:relative;flex:none}
+.tv .screen{border-radius:4px}
+.tv:after{content:"";position:absolute;bottom:-26px;left:50%;transform:translateX(-50%);width:180px;height:26px;background:linear-gradient(#1a1a1a,#0c0c0c);clip-path:polygon(15% 0,85% 0,100% 100%,0 100%)}
+
+/* ---------- elementos comunes Marea ---------- */
+.ambient{position:absolute;inset:0 0 auto 0;height:520px;pointer-events:none}
+.back{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:rgba(11,15,20,.35);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.btn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;font-weight:700;font-size:16px;height:50px;padding:0 22px;transition:transform .18s var(--ease),filter .18s}
+.btn:active{transform:scale(.97)}
+.btn-coral{background:var(--coral);color:var(--on-coral)}
+.btn-ghost{border:1px solid rgba(242,239,232,.16);color:var(--foam);background:rgba(18,25,34,.6)}
+.glass{background:rgba(26,36,48,.55);border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.poster{position:relative;border-radius:12px;overflow:hidden;flex:none;background:#16202b}
+.poster .pt{position:absolute;left:10%;right:8%;bottom:10%;font-weight:750;line-height:1.08;letter-spacing:-.2px;text-shadow:0 2px 10px rgba(0,0,0,.35)}
+.poster .py{display:block;font-size:.72em;opacity:.75;font-weight:600;margin-top:3px}
+.poster .bar{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(0,0,0,.45)}
+.poster .bar span{display:block;height:100%;background:var(--coral)}
+.poster.na{filter:saturate(.15) brightness(.55)}
+.badge{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:rgba(11,15,20,.72);backdrop-filter:blur(6px)}
+.pill-na{position:absolute;left:8px;right:8px;top:8px;text-align:center;font-size:10px;font-weight:700;letter-spacing:.4px;padding:4px 0;border-radius:6px;background:rgba(11,15,20,.78);color:#c9d0d6}
+.muted{color:var(--muted)}
+.mono{font-variant-numeric:tabular-nums}
+.progress{height:6px;border-radius:3px;background:rgba(242,239,232,.10);overflow:hidden}
+.progress > span{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--coral),#ffb08f)}
+.progress.lagoon > span{background:linear-gradient(90deg,var(--lagoon-deep),var(--lagoon))}
+
+/* hoja de película + pastillas Q1 (componente existente) */
+.sheet-wrap{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(3,6,9,.55);animation:fade .25s var(--ease)}
+.sheet{background:#101720;border-top:1px solid #1d2835;border-radius:28px 28px 0 0;padding:10px 20px 34px;animation:up .32s var(--ease)}
+.grab{width:38px;height:5px;border-radius:3px;background:#323d4a;margin:0 auto 14px}
+.qp{display:flex;gap:8px;margin-top:12px}
+.qp button{flex:1;min-height:58px;border-radius:16px;background:var(--surface);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center}
+.qp button b{font-size:19px;font-weight:750}
+.qp button small{font-size:11px;color:#9aa3ad}
+.qp button.on{border:2px solid var(--coral);background:rgba(255,138,92,.16)}
+.qp button.on b{color:#FFB08F}
+.row-actions{display:flex;gap:10px;align-items:center;margin-top:14px}
+.toggle{display:flex;align-items:center;gap:8px;font-size:13.5px;color:#d7dde2;padding:10px 12px;border-radius:12px;background:#151d27;border:1px solid #1e2935}
+@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes rise{from{transform:translateY(14px);opacity:0}to{transform:none;opacity:1}}
+
+/* ---------- reproductor ---------- */
+.scene{position:absolute;inset:0;transition:background .6s}
+.scene .sun{position:absolute;border-radius:50%}
+.scene .ridge{position:absolute;left:-5%;width:110%;bottom:0}
+.vignette{position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 50%,transparent 55%,rgba(0,0,0,.45))}
+.ctrl-top{position:absolute;top:0;left:0;right:0;padding:16px 54px 0;height:90px;display:flex;align-items:flex-start;gap:14px;background:linear-gradient(rgba(0,0,0,.55),transparent);transition:opacity .25s}
+.ctrl-bottom{position:absolute;left:0;right:0;bottom:0;padding:0 54px 18px;height:110px;display:flex;flex-direction:column;justify-content:flex-end;background:linear-gradient(transparent,rgba(0,0,0,.65));transition:opacity .25s}
+.ctrl-mid{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);display:flex;gap:44px;align-items:center;transition:opacity .25s}
+.ctrl-mid span{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:rgba(0,0,0,.35)}
+.scrub{position:relative;height:4px;border-radius:2px;background:rgba(255,255,255,.22);margin-top:8px}
+.scrub .done{position:absolute;left:0;top:0;bottom:0;background:var(--coral);border-radius:2px}
+.scrub .knob{position:absolute;top:50%;width:13px;height:13px;border-radius:50%;background:#fff;transform:translate(-50%,-50%)}
+.scrub .seg-intro{position:absolute;top:-1px;bottom:-1px;background:rgba(63,199,194,.55);border-radius:2px}
+.ttimes{display:flex;justify-content:space-between;font-size:12px;color:#dfe4e8;font-variant-numeric:tabular-nums}
+.subs{position:absolute;left:50%;transform:translateX(-50%);text-align:center;font-size:19px;font-weight:600;color:#fff;text-shadow:0 0 4px #000,0 2px 6px #000;line-height:1.3;white-space:nowrap;transition:bottom .25s var(--ease)}
+.hide{opacity:0;pointer-events:none}
+.scene-tag{position:absolute;top:14px;right:16px;font-size:10px;letter-spacing:1px;color:rgba(255,255,255,.45)}
+.focus-ring{outline:3px solid var(--foam);outline-offset:3px;transform:scale(1.06)}
+
+/* lámina estática (capturas) */
+.shot .stage{padding:34px}
+.shot .side{display:none}
+.shot .app{grid-template-columns:1fr}
+.shot *{animation-duration:0s !important;animation-delay:0s !important;transition:none !important}
+.board{display:flex;flex-wrap:wrap;gap:30px;align-items:flex-start}
+.board .cap{font-size:13px;color:#aab3bd;margin-bottom:10px;font-weight:600}
+.board .cap b{color:var(--foam)}
+
+/* tabla comparativa */
+table.cmp{border-collapse:collapse;width:100%;max-width:1100px;font-size:13px;margin-top:10px}
+table.cmp th,table.cmp td{border-bottom:1px solid #18212c;padding:10px 10px;text-align:left;vertical-align:top}
+table.cmp th{color:#aab3bd;font-weight:600;font-size:12px}
+.dots{letter-spacing:2px;color:var(--coral)}
+.dots i{color:#2c3642;font-style:normal}
+.reco{margin-top:18px;max-width:1100px;padding:16px 18px;border-radius:14px;border:1px solid rgba(63,199,194,.35);background:rgba(63,199,194,.06);font-size:13.5px;line-height:1.55}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side" id="side"></aside>
+  <main class="stage" id="stage"></main>
+</div>
+<script>
+'use strict';
+/* =====================================================================
+   DATOS SIMULADOS — misma colección en todas las propuestas de sagas
+   ===================================================================== */
+const SAGA = {
+  name: 'Crónicas de Bajamar',
+  tagline: 'Ocho películas · 2001–2011',
+  films: [
+    {t:'La marea roja',          y:2001, min:152, av:true,  q:[['4K','HDR10 · 18 GB'],['1080p','6,1 GB']], h:[8,58]},
+    {t:'El faro de los ahogados',y:2002, min:161, av:true,  q:[['1080p','5,8 GB']], h:[196,30]},
+    {t:'Bajamar',                y:2004, min:141, av:true,  q:[['4K','DV · 21 GB'],['1080p','7,2 GB'],['720p','2,3 GB']], h:[172,42]},
+    {t:'Corrientes de invierno', y:2005, min:157, av:true,  q:[['4K','HDR10 · 19 GB'],['1080p','6,4 GB']], h:[214,48]},
+    {t:'La isla sin nombre',     y:2007, min:138, av:false, q:[], h:[32,50]},
+    {t:'Mar de fondo',           y:2009, min:146, av:true,  q:[['1080p','6,0 GB']], h:[350,46]},
+    {t:'Resaca',                 y:2010, min:130, av:false, q:[], h:[260,36]},
+    {t:'Pleamar',                y:2011, min:130, av:true,  q:[['4K','HDR10 · 17 GB'],['1080p','5,5 GB']], h:[18,64]},
+  ],
+};
+const SAGA_STATES = {
+  catalogo: {label:'Tarjeta en el catálogo'},
+  nuevo:    {label:'Sin comenzar',  watched:[],        started:null},
+  parcial:  {label:'A medias',      watched:[0,1,2],   started:{i:3, pct:.46}},
+  completa: {label:'Completada',    watched:[0,1,2,3,5,7], started:null},
+  ficha:    {label:'Película comenzada + calidad', watched:[0,1,2], started:{i:3, pct:.46}, sheet:3},
+};
+
+/* Episodio simulado del reproductor (segundos). Sin vídeo comercial: escena dibujada. */
+const EP = {series:'Corrientes', season:1, ep:3, title:'La segunda ola', dur:2650,
+  cold:[0,72], intro:[72,123], credits:2550, next:{ep:4, title:'Mar de fondo', min:46}};
+const SUBS = [[8,30,'— ¿Has oído eso? Viene del faro.'],[30,60,'— Nadie sube ahí desde el invierno.'],
+  [78,120,'♪ Música de cabecera ♪'],[130,170,'— Mañana bajará la marea. Lo sabremos entonces.'],[2470,2540,'— Esto no ha terminado.']];
+
+/* =====================================================================
+   PROPUESTAS
+   ===================================================================== */
+const PROPS = {
+  sagas: [
+    {id:'S0', name:'Marea actual', desc:'Tu diseño de hoy, sin cambiar su estilo: se añaden progreso, estados, películas no disponibles y «Continuar saga».'},
+    {id:'S1', name:'Cinematográfico premium', desc:'Panorámica de la saga, título elegante, barra integrada y carátulas en rejilla. Inspiración Apple TV / Infuse.'},
+    {id:'S2', name:'Cronología inteligente', desc:'Las películas como una línea de tiempo vertical: años, etapas completadas y la siguiente destacada.'},
+    {id:'S3', name:'Colección inmersiva', desc:'La siguiente película es la protagonista; carruseles por estado y progreso en cada carátula.'},
+    {id:'S4', name:'Marea Signature', desc:'Propuesta propia: el progreso es una marea que sube. Tarjetas con muesca de ola y botón con identidad.'},
+  ],
+  player: [
+    {id:'P0', name:'Marea actual', desc:'Tus elementos de hoy (Estás viendo, siguiente capítulo con cuenta atrás de 15 s) + «Saltar intro» y «Deshacer» en el mismo estilo.'},
+    {id:'P1', name:'Cinematográfico', desc:'I1 · Inspirado en el concepto de Palantir 3: panel oscuro inferior derecho, icono propio y tipografía espaciada.'},
+    {id:'P2', name:'Cristal premium', desc:'I2 · Cristal translúcido con desenfoque real, contorno sutil y entradas suaves.'},
+    {id:'P3', name:'Progreso dinámico', desc:'I3 · El botón muestra lo que queda de intro; la cuenta atrás del siguiente capítulo se llena dentro del botón.'},
+    {id:'P4', name:'Marea Signature', desc:'I4 · Lenguaje propio: borde de ola coral→laguna, icono de ola que avanza y microanimaciones.'},
+  ],
+};
+const PLAYER_STATES = {
+  aparicion:'Aparición del botón', normal:'Estado normal', pulsacion:'Pulsación', confirmacion:'Confirmación + Deshacer',
+  desaparicion:'Desaparición', banner:'«Estás viendo»', siguiente:'Siguiente capítulo + cuenta atrás',
+};
+
+/* =====================================================================
+   ESTADO DE LA GALERÍA
+   ===================================================================== */
+const q = new URLSearchParams(location.search);
+const S = {
+  area: (q.get('p')||'S0').startsWith('P') ? 'player' : 'sagas',
+  prop: q.get('p') || 'S0',
+  sagaState: q.get('s') || 'parcial',
+  watched: null, started: null, sheet: null, quality: {},
+  // reproductor
+  t: 20, playing: false, speed: 1, light: q.get('light')==='1', subs: true, controls: false, tv: q.get('tv')==='1',
+  pressed: false, skippedFrom: null, undoUntil: 0, bannerUntil: 6, nextCount: 15, nextCancelled: false,
+  compare: false, shot: q.get('shot')==='1',
+};
+if (S.shot) document.documentElement.classList.add('shot');
+function loadSagaState(){
+  const st = SAGA_STATES[S.sagaState] || SAGA_STATES.parcial;
+  S.watched = new Set(st.watched || []);
+  S.started = st.started ? {...st.started} : null;
+  S.sheet = st.sheet ?? null;
+}
+loadSagaState();
+
+/* =====================================================================
+   UTILIDADES
+   ===================================================================== */
+const h = (strings, ...vals) => strings.reduce((a, s, i) => a + s + (i < vals.length ? (vals[i] ?? '') : ''), '');
+const pct = (x) => (Math.round(x * 1000) / 10).toString().replace('.', ',') + ' %';
+const hm = (m) => { m = Math.round(m); const H = Math.floor(m / 60), M = m % 60; return H ? `${H} h ${M} min` : `${M} min`; };
+const clock = (s) => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60), x = s % 60; const H = Math.floor(m / 60);
+  return H ? `${H}:${String(m % 60).padStart(2,'0')}:${String(x).padStart(2,'0')}` : `${m}:${String(x).padStart(2,'0')}`; };
+const ICON = {
+  play:'<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>',
+  check:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>',
+  back:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+  lock:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  wave:'<svg width="22" height="12" viewBox="0 0 44 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M2 14c5-7 9-7 14 0s9 7 14 0 9-7 12-3"/></svg>',
+  heart:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
+  skip:'<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M4 5.5v13a1 1 0 0 0 1.6.8L13 13.6V18.5a1 1 0 0 0 1.6.8l7.4-6.5a1 1 0 0 0 0-1.6L14.6 4.7A1 1 0 0 0 13 5.5v4.9L5.6 4.7A1 1 0 0 0 4 5.5z"/></svg>',
+  chev:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6l6 6-6 6M12 6l6 6-6 6"/></svg>',
+  undo:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+  pause:'<svg width="26" height="26" viewBox="0 0 24 24" fill="#fff"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>',
+  r10:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/></svg>',
+  f10:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></svg>',
+  tide:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 15c2.5-3 4.5-3 7 0s4.5 3 7 0"/><path d="M14 5l5 5-5 5"/><path d="M19 10H8"/></svg>',
+};
+
+/* Carátula simulada (degradado propio + ondas), igual que los marcadores de Marea */
+function poster(i, w, opts = {}) {
+  const f = SAGA.films[i], [hue, light] = f.h, hgt = Math.round(w * 1.5);
+  const bg = `radial-gradient(120% 70% at 20% 0%, hsl(${hue} 70% ${light + 12}%) 0%, transparent 60%),
+              linear-gradient(160deg, hsl(${hue} 55% ${light - 18}%) 0%, hsl(${(hue + 30) % 360} 45% 10%) 100%)`;
+  const w1 = `hsla(${hue},70%,80%,.30)`;
+  const waves = `<svg viewBox="0 0 100 40" preserveAspectRatio="none" style="position:absolute;left:0;right:0;top:44%;width:100%;height:26%">
+    <path d="M0 10 Q12 2 25 10 T50 10 T75 10 T100 10" fill="none" stroke="${w1}" stroke-width="2.2"/>
+    <path d="M0 22 Q12 14 25 22 T50 22 T75 22 T100 22" fill="none" stroke="${w1}" stroke-width="2.2"/>
+    <path d="M0 34 Q12 26 25 34 T50 34 T75 34 T100 34" fill="none" stroke="${w1}" stroke-width="2.2"/></svg>`;
+  const prog = opts.progress != null ? `<div class="bar"><span style="width:${opts.progress * 100}%"></span></div>` : '';
+  const title = opts.noTitle ? '' : `<div class="pt" style="font-size:${Math.max(10, w * .105)}px">${f.t}<span class="py">${f.y}</span></div>`;
+  return `<div class="poster ${f.av ? '' : 'na'}" style="width:${w}px;height:${hgt}px;background:${bg};border-radius:${opts.r ?? Math.round(w * .09)}px">${waves}${title}${prog}${opts.extra || ''}</div>`;
+}
+/* Fondo panorámico simulado de la saga */
+function backdrop(hue = 196, extra = '') {
+  return `background:
+    radial-gradient(90% 70% at 75% 20%, hsla(${hue + 160},80%,62%,.55) 0%, transparent 55%),
+    radial-gradient(80% 60% at 10% 80%, hsla(${hue},70%,40%,.65) 0%, transparent 60%),
+    linear-gradient(180deg, hsl(${hue} 45% 22%) 0%, hsl(${hue + 20} 50% 9%) 100%);${extra}`;
+}
+
+/* =====================================================================
+   MÉTRICAS DE SAGA (lo que calcularía el sistema real)
+   ===================================================================== */
+function metrics() {
+  const F = SAGA.films, av = F.map((f, i) => f.av ? i : -1).filter(i => i >= 0);
+  const watched = [...S.watched].filter(i => F[i].av);
+  const started = S.started && !S.watched.has(S.started.i) ? S.started : null;
+  const next = started ? started.i : av.find(i => !S.watched.has(i));
+  let remaining = 0;
+  for (const i of av) if (!S.watched.has(i)) remaining += F[i].min * (started && started.i === i ? 1 - started.pct : 1);
+  return {total: F.length, available: av.length, watched: watched.length, colPct: watched.length / F.length,
+    avPct: watched.length / av.length, next, started, remaining, done: watched.length === av.length};
+}
+function status(i) {
+  const f = SAGA.films[i];
+  if (!f.av) return 'na';
+  if (S.watched.has(i)) return 'visto';
+  if (S.started && S.started.i === i) return 'empezada';
+  return 'pendiente';
+}
+const STATUS_TXT = {na:'No disponible', visto:'Vista', empezada:'A medias', pendiente:'Pendiente'};
+function statusBadge(st) {
+  if (st === 'visto') return `<span class="badge" style="color:var(--lagoon)">${ICON.check}</span>`;
+  if (st === 'na') return `<span class="pill-na">${ICON.lock} NO DISPONIBLE</span>`;
+  return '';
+}
+function continueLabel(m) {
+  if (m.done) return 'Has visto todo lo disponible';
+  const f = SAGA.films[m.next];
+  return m.started ? `Continuar · ${f.t}` : (m.watched ? `Continuar saga · ${f.t}` : `Empezar saga · ${f.t}`);
+}
+
+/* =====================================================================
+   S0 — MAREA ACTUAL (estilo de hoy + nuevos elementos)
+   ===================================================================== */
+function sagaS0(m) {
+  const F = SAGA.films;
+  const rows = F.map((f, i) => {
+    const st = status(i);
+    const right = st === 'visto' ? `<span style="color:var(--lagoon);display:flex">${ICON.check}</span>`
+      : st === 'na' ? `<span class="muted" style="font-size:11.5px">No disponible</span>`
+      : `<span style="color:var(--foam);opacity:.8">›</span>`;
+    const sub = st === 'empezada' ? `<div class="progress" style="margin-top:7px;height:4px;width:120px"><span style="width:${S.started.pct * 100}%"></span></div>`
+      : `<div class="muted" style="font-size:12.5px;margin-top:2px">${f.y} · ${hm(f.min)}${st === 'visto' ? ' · Vista' : ''}</div>`;
+    return h`<button data-film="${i}" class="glass" style="display:flex;width:100%;text-align:left;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;margin-bottom:8px;${st === 'na' ? 'opacity:.62' : ''}">
+      <span style="width:22px;text-align:center;font-weight:700;color:#aab3bd">${i + 1}</span>
+      ${poster(i, 44, {noTitle: true, r: 7, progress: st === 'empezada' ? S.started.pct : null})}
+      <span style="flex:1;min-width:0"><b style="font-size:15px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${f.t}</b>${sub}</span>${right}</button>`;
+  }).join('');
+  return h`<div class="scroll"><div class="ambient" style="background:radial-gradient(90% 60% at 50% -5%, rgba(23,48,64,.95), transparent 70%)"></div>
+    <div style="position:relative;padding:58px 20px 40px">
+      <div style="display:flex;align-items:center;justify-content:space-between"><span class="back">${ICON.back}</span><span class="back">${ICON.heart}</span></div>
+      <div style="display:flex;gap:8px;justify-content:center;margin:18px 0 14px">${poster(0, 84, {noTitle: true})}${poster(2, 100, {noTitle: true, extra: ''})}${poster(3, 84, {noTitle: true})}</div>
+      <h3 style="text-align:center;font-size:27px;font-weight:800;letter-spacing:-.4px">${SAGA.name}</h3>
+      <p class="muted" style="text-align:center;font-size:14px;margin-top:4px">${m.total} películas · ${m.available} disponibles</p>
+      <div class="glass" style="border-radius:18px;padding:14px 16px;margin-top:16px">
+        <div style="display:flex;justify-content:space-between;font-size:13px"><span>Saga completa</span><b class="mono">${m.watched}/${m.total} · ${pct(m.colPct)}</b></div>
+        <div class="progress" style="margin:7px 0 12px"><span style="width:${m.colPct * 100}%"></span></div>
+        <div style="display:flex;justify-content:space-between;font-size:13px"><span>Disponibles</span><b class="mono">${m.watched}/${m.available} · ${pct(m.avPct)}</b></div>
+        <div class="progress lagoon" style="margin-top:7px"><span style="width:${m.avPct * 100}%"></span></div>
+        ${m.done ? '' : `<p class="muted" style="font-size:12px;margin-top:10px">Te quedan ${hm(m.remaining)} de lo disponible</p>`}
+      </div>
+      ${m.done ? `<div class="btn btn-ghost" style="width:100%;margin-top:14px">${ICON.check} Has visto todo lo disponible</div>`
+        : `<button class="btn btn-coral" data-continue style="width:100%;margin-top:14px">${ICON.play} ${continueLabel(m)}</button>`}
+      <div style="display:flex;gap:8px;margin:18px 0 12px"><span class="chip on">Orden recomendado</span><span class="chip">Por estreno</span></div>
+      ${rows}
+    </div></div>`;
+}
+function catalogS0(m) {
+  return catalogFrame(h`<div style="padding:0 20px"><div style="display:flex;justify-content:space-between;align-items:baseline"><h4 style="font-size:20px">Tus sagas</h4><span class="muted" style="font-size:13px">Ver todas ›</span></div>
+    <button data-open class="glass" style="display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:12px;border-radius:18px;margin-top:10px">
+      <span style="display:flex">${poster(0, 46, {noTitle: true, r: 7})}<span style="margin-left:-18px">${poster(2, 46, {noTitle: true, r: 7})}</span></span>
+      <span style="flex:1"><b style="font-size:15.5px">${SAGA.name}</b><span class="muted" style="display:block;font-size:12.5px;margin:2px 0 7px">${m.watched} de ${m.available} disponibles vistas</span>
+      <span class="progress" style="display:block;height:4px"><span style="width:${m.avPct * 100}%"></span></span></span><span>›</span></button></div>`);
+}
+
+/* =====================================================================
+   S1 — CINEMATOGRÁFICO PREMIUM
+   ===================================================================== */
+function sagaS1(m) {
+  const tiles = SAGA.films.map((f, i) => {
+    const st = status(i);
+    return `<button data-film="${i}" style="text-align:left">${poster(i, 104, {r: 12, progress: st === 'empezada' ? S.started.pct : null, extra: statusBadge(st)})}
+      <div style="font-size:11.5px;margin-top:6px;color:${st === 'na' ? '#6f7a85' : '#cfd6dc'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:104px">${f.t}</div></button>`;
+  }).join('');
+  return h`<div class="scroll">
+    <div style="height:400px;position:relative;${backdrop(205)}">
+      <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,15,20,.1) 0%,rgba(11,15,20,.15) 45%,var(--abyss) 100%)"></div>
+      <div style="position:absolute;top:58px;left:20px"><span class="back">${ICON.back}</span></div>
+      <div style="position:absolute;left:24px;right:24px;bottom:22px">
+        <div style="font-size:11px;letter-spacing:3px;color:rgba(242,239,232,.7);font-weight:600">COLECCIÓN</div>
+        <h3 style="font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:36px;line-height:1.05;margin-top:6px">${SAGA.name}</h3>
+        <div class="muted" style="font-size:13px;margin-top:8px">${SAGA.tagline} · ${m.available} disponibles</div>
+      </div></div>
+    <div style="padding:0 24px 40px">
+      <div style="display:flex;align-items:center;gap:12px"><div class="progress" style="flex:1;height:3px"><span style="width:${m.colPct * 100}%"></span></div>
+        <span class="mono" style="font-size:12px;color:#cfd6dc">${m.watched} de ${m.total}</span></div>
+      <div class="muted" style="font-size:11.5px;margin-top:6px">${pct(m.avPct)} de lo disponible${m.done ? '' : ' · quedan ' + hm(m.remaining)}</div>
+      <div style="display:flex;gap:10px;margin-top:18px">
+        ${m.done ? `<div class="btn btn-ghost" style="flex:1">${ICON.check} Saga vista</div>` : `<button data-continue class="btn btn-coral" style="flex:1;font-size:15px">${ICON.play} ${m.started ? 'Continuar' : m.watched ? 'Continuar saga' : 'Empezar saga'}</button>`}
+        <span class="btn btn-ghost" style="width:50px;padding:0">${ICON.heart}</span></div>
+      ${m.done ? '' : `<div class="muted" style="font-size:12.5px;margin-top:8px">Siguiente: <b style="color:var(--foam)">${SAGA.films[m.next].t}</b></div>`}
+      <div style="display:grid;grid-template-columns:repeat(3,104px);justify-content:space-between;row-gap:16px;margin-top:24px">${tiles}</div>
+    </div></div>`;
+}
+function catalogS1(m) {
+  return catalogFrame(h`<div style="padding:0 20px"><h4 style="font-size:20px;margin-bottom:10px">Colecciones</h4>
+    <button data-open style="display:block;width:100%;height:178px;border-radius:20px;position:relative;overflow:hidden;text-align:left;${backdrop(205)}">
+      <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(11,15,20,.85) 0%,rgba(11,15,20,.1) 75%)"></div>
+      <div style="position:absolute;left:18px;bottom:16px;right:18px"><div style="font-size:10px;letter-spacing:2.6px;opacity:.7">COLECCIÓN</div>
+        <div style="font-family:Georgia,serif;font-size:25px;margin:3px 0 10px">${SAGA.name}</div>
+        <div style="display:flex;gap:10px;align-items:center"><div class="progress" style="flex:1;height:3px"><span style="width:${m.colPct * 100}%"></span></div><span class="mono" style="font-size:12px">${m.watched}/${m.total}</span></div></div></button></div>`);
+}
+
+/* =====================================================================
+   S2 — CRONOLOGÍA INTELIGENTE
+   ===================================================================== */
+function sagaS2(m) {
+  const items = SAGA.films.map((f, i) => {
+    const st = status(i), isNext = !m.done && i === m.next;
+    const dot = st === 'visto' ? `background:var(--lagoon);color:#06302e` : isNext ? `background:var(--coral);color:var(--on-coral);box-shadow:0 0 0 6px rgba(255,138,92,.18)`
+      : st === 'na' ? `background:#0b0f14;border:2px dashed #3a4654;color:#55616d` : `background:#0b0f14;border:2px solid #3a4654;color:#aab3bd`;
+    const lineColor = st === 'visto' ? 'var(--lagoon)' : '#26313d';
+    const card = isNext ? h`<div class="glass" style="border-radius:18px;padding:12px;display:flex;gap:12px;border-color:rgba(255,138,92,.45);animation:rise .4s var(--ease)">
+        ${poster(i, 70, {noTitle: true, r: 9, progress: st === 'empezada' ? S.started.pct : null})}
+        <div style="flex:1"><div style="font-size:10.5px;letter-spacing:1.6px;color:var(--coral);font-weight:700">${st === 'empezada' ? 'CONTINÚA' : 'SIGUIENTE'}</div>
+          <b style="font-size:16px;display:block;margin-top:2px">${f.t}</b><div class="muted" style="font-size:12px;margin-top:2px">${hm(f.min)}${st === 'empezada' ? ' · quedan ' + hm(f.min * (1 - S.started.pct)) : ''}</div>
+          <button data-film="${i}" class="btn btn-coral" style="height:36px;font-size:13.5px;padding:0 14px;margin-top:9px">${ICON.play} ${st === 'empezada' ? 'Continuar' : 'Reproducir'}</button></div></div>`
+      : `<button data-film="${i}" style="display:flex;align-items:center;gap:10px;text-align:left;width:100%;${st === 'na' ? 'opacity:.55' : ''}">
+          ${poster(i, 38, {noTitle: true, r: 6})}<span><b style="font-size:14.5px">${f.t}</b><span class="muted" style="display:block;font-size:12px">${STATUS_TXT[st]}${st === 'na' ? ' en tu biblioteca' : ' · ' + hm(f.min)}</span></span></button>`;
+    return `<div style="display:grid;grid-template-columns:46px 30px 1fr;gap:8px;position:relative;padding-bottom:18px">
+      <div class="mono" style="font-size:12px;color:#8b96a1;padding-top:${isNext ? 14 : 10}px;text-align:right">${f.y}</div>
+      <div style="position:relative;display:flex;justify-content:center"><span style="position:absolute;top:0;bottom:-18px;width:2px;background:${i === SAGA.films.length - 1 ? 'transparent' : lineColor}"></span>
+        <span style="position:relative;margin-top:${isNext ? 12 : 8}px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:800;${dot}">${st === 'visto' ? ICON.check : i + 1}</span></div>
+      <div>${card}</div></div>`;
+  }).join('');
+  const stages = SAGA.films.map((f, i) => `<span style="flex:1;height:6px;border-radius:3px;background:${status(i) === 'visto' ? 'var(--lagoon)' : status(i) === 'empezada' ? 'linear-gradient(90deg,var(--coral) ' + S.started.pct * 100 + '%,#26313d 0)' : status(i) === 'na' ? 'repeating-linear-gradient(90deg,#26313d 0 4px,transparent 4px 7px)' : '#26313d'}"></span>`).join('');
+  return h`<div class="scroll"><div class="ambient" style="background:radial-gradient(80% 50% at 80% 0%,rgba(63,199,194,.22),transparent 70%)"></div>
+    <div style="position:relative;padding:58px 20px 40px"><span class="back">${ICON.back}</span>
+      <h3 style="font-size:28px;font-weight:800;letter-spacing:-.5px;margin-top:16px">${SAGA.name}</h3>
+      <p class="muted" style="font-size:13px;margin-top:4px">La historia en orden · ${m.available} de ${m.total} en tu biblioteca</p>
+      <div style="display:flex;gap:4px;margin:16px 0 6px">${stages}</div>
+      <div style="display:flex;justify-content:space-between;font-size:12px" class="mono"><span>${m.watched} de ${m.total} etapas · ${pct(m.colPct)}</span><span class="muted">${pct(m.avPct)} disponible</span></div>
+      ${m.done ? `<div class="btn btn-ghost" style="width:100%;margin-top:16px">${ICON.check} Has llegado al final disponible</div>` : `<div class="muted" style="font-size:12px;margin-top:4px">Te quedan ${hm(m.remaining)}</div>`}
+      <div style="margin-top:20px">${items}</div></div></div>`;
+}
+function catalogS2(m) {
+  const stages = SAGA.films.map((f, i) => `<span style="flex:1;height:5px;border-radius:3px;background:${status(i) === 'visto' ? 'var(--lagoon)' : status(i) === 'na' ? 'repeating-linear-gradient(90deg,#26313d 0 3px,transparent 3px 6px)' : '#26313d'}"></span>`).join('');
+  return catalogFrame(h`<div style="padding:0 20px"><h4 style="font-size:20px;margin-bottom:10px">Sagas en curso</h4>
+    <button data-open class="glass" style="display:block;width:100%;text-align:left;padding:14px;border-radius:18px">
+      <div style="display:flex;justify-content:space-between"><b style="font-size:16px">${SAGA.name}</b><span class="mono muted" style="font-size:12px">${SAGA.films[0].y}–${SAGA.films[7].y}</span></div>
+      <div style="display:flex;gap:3px;margin:12px 0 9px">${stages}</div>
+      <div style="font-size:12.5px">${m.done ? 'Todo lo disponible visto' : `Siguiente: <b>${SAGA.films[m.next].t}</b>`}</div></button></div>`);
+}
+
+/* =====================================================================
+   S3 — COLECCIÓN INMERSIVA
+   ===================================================================== */
+function sagaS3(m) {
+  const hero = m.done ? 7 : m.next, f = SAGA.films[hero];
+  const rail = (title, ids) => ids.length ? `<div style="margin-top:22px"><div style="font-size:16px;font-weight:700;padding:0 20px;margin-bottom:10px">${title}</div>
+    <div style="display:flex;gap:10px;overflow:auto;padding:0 20px;scrollbar-width:none">${ids.map(i => `<button data-film="${i}">${poster(i, 112, {r: 12, progress: status(i) === 'empezada' ? S.started.pct : null, extra: statusBadge(status(i))})}</button>`).join('')}</div></div>` : '';
+  const all = SAGA.films.map((_, i) => i);
+  return h`<div class="scroll">
+    <div style="height:520px;position:relative;overflow:hidden;${backdrop(f.h[0])}">
+      <div style="position:absolute;right:-30px;top:70px;transform:rotate(6deg);opacity:.9">${poster(hero, 210, {noTitle: true, r: 18})}</div>
+      <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,15,20,.0) 30%,rgba(11,15,20,.75) 70%,var(--abyss) 100%)"></div>
+      <div style="position:absolute;top:58px;left:20px;right:20px;display:flex;justify-content:space-between"><span class="back">${ICON.back}</span>
+        <span class="glass" style="border-radius:999px;padding:7px 12px;font-size:12px">${SAGA.name}</span></div>
+      <div style="position:absolute;left:20px;right:20px;bottom:20px">
+        <div style="font-size:11px;letter-spacing:2px;color:var(--coral);font-weight:700">${m.done ? 'SAGA VISTA' : m.started ? 'CONTINÚA DONDE LO DEJASTE' : 'SIGUIENTE EN LA SAGA'} · ${hero + 1}/${m.total}</div>
+        <h3 style="font-size:32px;font-weight:850;letter-spacing:-.6px;line-height:1.05;margin:6px 0 6px">${f.t}</h3>
+        <div class="muted" style="font-size:13px">${f.y} · ${hm(f.min)} · ${f.q.map(x => x[0]).join(' / ')}</div>
+        ${m.started && !m.done ? `<div style="display:flex;align-items:center;gap:10px;margin-top:10px"><div class="progress" style="flex:1;height:4px"><span style="width:${S.started.pct * 100}%"></span></div><span class="muted mono" style="font-size:12px">quedan ${hm(f.min * (1 - S.started.pct))}</span></div>` : ''}
+        <div style="display:flex;gap:10px;margin-top:14px">${m.done ? `<span class="btn btn-ghost" style="flex:1">${ICON.check} Has visto todo lo disponible</span>` : `<button data-continue class="btn btn-coral" style="flex:1">${ICON.play} ${m.started ? 'Continuar' : 'Reproducir'}</button>`}<button data-film="${hero}" class="btn btn-ghost" style="padding:0 16px">Ficha</button></div></div></div>
+    <div style="padding:6px 20px 0;display:flex;gap:18px">
+      <div><b class="mono" style="font-size:22px">${m.watched}<span class="muted" style="font-size:14px">/${m.total}</span></b><div class="muted" style="font-size:11.5px">vistas</div></div>
+      <div><b class="mono" style="font-size:22px">${Math.round(m.avPct * 100)}<span class="muted" style="font-size:14px"> %</span></b><div class="muted" style="font-size:11.5px">de lo disponible</div></div>
+      <div><b class="mono" style="font-size:22px">${m.done ? '—' : hm(m.remaining).replace(' min', '′')}</b><div class="muted" style="font-size:11.5px">por ver</div></div></div>
+    ${rail('Por ver', all.filter(i => ['pendiente', 'empezada'].includes(status(i))))}
+    ${rail('Vistas', all.filter(i => status(i) === 'visto'))}
+    ${rail('No están en tu biblioteca', all.filter(i => status(i) === 'na'))}
+    <div style="height:40px"></div></div>`;
+}
+function catalogS3(m) {
+  const f = SAGA.films[m.done ? 7 : m.next];
+  return catalogFrame(h`<div style="padding:0 20px"><h4 style="font-size:20px;margin-bottom:10px">Continúa tu saga</h4>
+    <button data-open style="display:block;width:100%;height:200px;border-radius:20px;position:relative;overflow:hidden;text-align:left;${backdrop(f.h[0])}">
+      <div style="position:absolute;right:14px;top:14px">${poster(m.done ? 7 : m.next, 92, {noTitle: true, r: 10})}</div>
+      <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(11,15,20,.92) 0%,rgba(11,15,20,.3) 70%)"></div>
+      <div style="position:absolute;left:16px;bottom:16px;right:130px"><div class="muted" style="font-size:11px">${SAGA.name} · ${m.next + 1}/${m.total}</div>
+        <div style="font-size:20px;font-weight:800;margin:3px 0 10px">${f.t}</div>
+        <span class="btn btn-coral" style="height:34px;font-size:13px;padding:0 14px">${ICON.play} Continuar</span></div></button></div>`);
+}
+
+/* =====================================================================
+   S4 — MAREA SIGNATURE (la marea que sube)
+   ===================================================================== */
+function tideGauge(m, size = 150) {
+  const lvl = m.avPct, col = m.colPct, y = 100 - lvl * 100;
+  return `<div style="width:${size}px;height:${size}px;border-radius:50%;position:relative;overflow:hidden;background:#0d1620;box-shadow:inset 0 0 0 2px rgba(63,199,194,.25),0 20px 50px rgba(0,0,0,.4)">
+    <svg viewBox="0 0 200 200" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%">
+      <defs><linearGradient id="tg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF8A5C"/><stop offset="1" stop-color="#1E8F8B"/></linearGradient></defs>
+      <g class="tide-move"><path d="M0 ${y * 2} Q25 ${y * 2 - 8} 50 ${y * 2} T100 ${y * 2} T150 ${y * 2} T200 ${y * 2} T250 ${y * 2} T300 ${y * 2} T350 ${y * 2} T400 ${y * 2} V200 H0 Z" fill="url(#tg)" opacity=".92"/></g>
+    </svg>
+    <svg viewBox="0 0 100 100" style="position:absolute;inset:6px;width:calc(100% - 12px);height:calc(100% - 12px)"><circle cx="50" cy="50" r="48" fill="none" stroke="rgba(242,239,232,.12)" stroke-width="2"/>
+      <circle cx="50" cy="50" r="48" fill="none" stroke="#F2EFE8" stroke-width="2" stroke-dasharray="${col * 301.6} 301.6" transform="rotate(-90 50 50)" stroke-linecap="round"/></svg>
+    <div style="position:absolute;inset:0;display:grid;place-items:center;text-align:center"><div><b class="mono" style="font-size:${size * .23}px;font-weight:800">${Math.round(lvl * 100)}%</b><div style="font-size:${size * .075}px;opacity:.85;margin-top:-2px">disponible</div></div></div></div>`;
+}
+function sagaS4(m) {
+  const cards = SAGA.films.map((f, i) => {
+    const st = status(i), isNext = !m.done && i === m.next;
+    const notch = `<svg viewBox="0 0 120 10" preserveAspectRatio="none" style="position:absolute;left:0;right:0;top:-1px;width:100%;height:9px"><path d="M0 0 H120 V3 Q105 10 90 3 T60 3 T30 3 T0 3 Z" fill="${isNext ? 'var(--coral)' : st === 'visto' ? 'var(--lagoon)' : st === 'na' ? '#222c37' : '#2b3744'}"/></svg>`;
+    return `<button data-film="${i}" style="position:relative;text-align:left;border-radius:18px;padding:12px 12px 12px;background:${isNext ? 'linear-gradient(160deg,rgba(255,138,92,.16),rgba(18,25,34,.9))' : '#111922'};border:1px solid ${isNext ? 'rgba(255,138,92,.5)' : '#1b2531'};overflow:hidden;${st === 'na' ? 'opacity:.6' : ''}">
+      ${notch}<div style="display:flex;gap:11px;align-items:center;margin-top:3px">${poster(i, 52, {noTitle: true, r: 8, progress: st === 'empezada' ? S.started.pct : null})}
+      <div style="min-width:0;flex:1"><div class="mono" style="font-size:11px;color:${isNext ? 'var(--coral)' : '#7f8a95'};font-weight:700">${String(i + 1).padStart(2, '0')} · ${f.y}</div>
+        <b style="font-size:14.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${f.t}</b>
+        <div style="font-size:12px;color:${st === 'visto' ? 'var(--lagoon)' : '#8b96a1'};display:flex;gap:5px;align-items:center">${st === 'visto' ? ICON.check : st === 'na' ? ICON.lock : ''}${st === 'empezada' ? 'Quedan ' + hm(f.min * (1 - S.started.pct)) : STATUS_TXT[st]}</div></div></div></button>`;
+  }).join('');
+  return h`<div class="scroll"><div class="ambient" style="height:620px;background:radial-gradient(70% 45% at 50% 18%,rgba(63,199,194,.22),transparent 70%),radial-gradient(60% 40% at 50% 40%,rgba(255,138,92,.12),transparent 70%)"></div>
+    <div style="position:relative;padding:58px 20px 40px">
+      <div style="display:flex;justify-content:space-between"><span class="back">${ICON.back}</span><span class="back">${ICON.heart}</span></div>
+      <div style="display:flex;justify-content:center;margin-top:8px">${tideGauge(m)}</div>
+      <h3 style="text-align:center;font-size:26px;font-weight:850;letter-spacing:-.5px;margin-top:16px">${SAGA.name}</h3>
+      <div style="display:flex;justify-content:center;gap:14px;margin-top:8px;font-size:12.5px" class="mono">
+        <span><b>${m.watched}</b><span class="muted">/${m.total} saga · ${pct(m.colPct)}</span></span><span style="color:#3a4654">|</span><span><b>${m.watched}</b><span class="muted">/${m.available} disponibles</span></span></div>
+      ${m.done ? `<div class="btn btn-ghost" style="width:100%;margin-top:18px">${ICON.wave} Pleamar: todo lo disponible visto</div>`
+        : `<button data-continue class="btn" style="width:100%;margin-top:18px;height:56px;border-radius:20px;background:linear-gradient(100deg,var(--coral) 0%,#ff9e74 55%,var(--lagoon) 140%);color:var(--on-coral);justify-content:space-between;padding:0 8px 0 20px">
+          <span style="display:flex;flex-direction:column;align-items:flex-start;line-height:1.15"><span style="font-size:11px;font-weight:700;opacity:.7">${m.started ? 'SIGUE LA MAREA' : m.watched ? 'SIGUIENTE OLA' : 'EMPIEZA LA SAGA'}</span><span style="font-size:15.5px">${SAGA.films[m.next].t}</span></span>
+          <span style="width:42px;height:42px;border-radius:14px;background:rgba(36,16,10,.12);display:grid;place-items:center">${ICON.tide}</span></button>
+          <div class="muted" style="text-align:center;font-size:12px;margin-top:8px">Te quedan ${hm(m.remaining)} de marea</div>`}
+      <div style="display:grid;gap:9px;margin-top:20px">${cards}</div></div></div>
+    <style>.tide-move{animation:tide 5s linear infinite}@keyframes tide{from{transform:translateX(0)}to{transform:translateX(-100px)}}</style>`;
+}
+function catalogS4(m) {
+  return catalogFrame(h`<div style="padding:0 20px"><h4 style="font-size:20px;margin-bottom:10px">Tus sagas</h4>
+    <button data-open style="display:flex;width:100%;text-align:left;gap:14px;align-items:center;padding:14px;border-radius:22px;background:linear-gradient(150deg,rgba(63,199,194,.14),#101820 60%);border:1px solid rgba(63,199,194,.25)">
+      ${tideGauge(m, 74)}<span style="flex:1"><b style="font-size:16px">${SAGA.name}</b><span class="muted" style="display:block;font-size:12.5px;margin:3px 0 8px">${m.watched}/${m.available} disponibles · ${m.watched}/${m.total} saga</span>
+      ${m.done ? '' : `<span style="font-size:12.5px;color:var(--coral);font-weight:700">Siguiente ola: ${SAGA.films[m.next].t} ›</span>`}</span></button></div>`);
+}
+
+/* Inicio simulado: la tarjeta de saga dentro del catálogo principal */
+function catalogFrame(card) {
+  const rail = [0, 2, 3, 5].map(i => `<div>${poster(i, 104, {r: 12})}</div>`).join('');
+  return h`<div class="scroll"><div class="ambient" style="background:radial-gradient(90% 60% at 30% -10%,rgba(23,48,64,.9),transparent 70%)"></div>
+    <div style="position:relative;padding:58px 0 30px">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:0 20px"><h3 style="font-size:30px;font-weight:850;letter-spacing:-.6px">Inicio</h3><span class="back" style="background:var(--surface2)">🔍</span></div>
+      <div style="margin:16px 20px 22px;height:180px;border-radius:22px;position:relative;overflow:hidden;${backdrop(18)}">
+        <div style="position:absolute;inset:0;background:linear-gradient(0deg,rgba(11,15,20,.85),transparent 60%)"></div>
+        <div style="position:absolute;left:16px;bottom:14px"><div class="muted" style="font-size:11px">Bajamar · destacado</div><b style="font-size:20px">Faro norte</b></div></div>
+      ${card}
+      <div style="padding:24px 20px 0"><h4 style="font-size:20px;margin-bottom:10px">Películas</h4><div style="display:flex;gap:10px;overflow:hidden">${rail}</div></div>
+    </div>
+    <div style="position:absolute;left:16px;right:16px;bottom:22px;height:64px;border-radius:24px;display:flex;justify-content:space-around;align-items:center;font-size:11px" class="glass">
+      <span style="color:var(--coral)">● Inicio</span><span class="muted">Catálogo</span><span style="width:46px;height:46px;border-radius:50%;background:var(--coral);display:grid;place-items:center;color:var(--on-coral)">${ICON.play}</span><span class="muted">Buscar</span><span class="muted">Ajustes</span></div></div>`;
+}
+
+/* Hoja de película (común): progreso por identidad + pastillas Q1 existentes */
+function filmSheet(i) {
+  const f = SAGA.films[i], st = status(i);
+  if (!f.av) {
+    return h`<div class="sheet-wrap" data-close><div class="sheet" onclick="event.stopPropagation()"><div class="grab"></div>
+      <div style="display:flex;gap:14px">${poster(i, 90, {noTitle: true})}<div><div class="muted" style="font-size:12px">${SAGA.name} · ${i + 1}/${SAGA.films.length}</div><b style="font-size:20px">${f.t}</b>
+        <div class="muted" style="font-size:13px;margin-top:4px">${f.y} · ${hm(f.min)}</div></div></div>
+      <div class="toggle" style="margin-top:16px">${ICON.lock}<span>No está en tu biblioteca. No hay nada que reproducir ni se descarga nada automáticamente.</span></div>
+      <div class="row-actions"><button data-mark="${i}" class="toggle" style="flex:1;justify-content:center">${S.watched.has(i) ? ICON.check + ' Vista (la viste fuera)' : 'Marcar como vista'}</button></div></div></div>`;
+  }
+  const sel = S.quality[i] ?? 0;
+  const left = st === 'empezada' ? f.min * (1 - S.started.pct) : null;
+  return h`<div class="sheet-wrap" data-close><div class="sheet" onclick="event.stopPropagation()"><div class="grab"></div>
+    <div style="display:flex;gap:14px">${poster(i, 90, {noTitle: true, progress: st === 'empezada' ? S.started.pct : null})}
+      <div style="flex:1"><div class="muted" style="font-size:12px">${SAGA.name} · ${i + 1}/${SAGA.films.length}</div><b style="font-size:20px;line-height:1.15;display:block">${f.t}</b>
+      <div class="muted" style="font-size:13px;margin-top:4px">${f.y} · ${hm(f.min)} · ${STATUS_TXT[st]}</div>
+      ${left != null ? `<div style="font-size:12.5px;margin-top:8px;color:#ffc2a8">Te quedaste en ${clock(f.min * 60 * S.started.pct)} · quedan ${hm(left)}</div>` : ''}</div></div>
+    <button class="btn btn-coral" style="width:100%;margin-top:16px">${ICON.play} ${st === 'empezada' ? 'Continuar' : st === 'visto' ? 'Volver a ver' : 'Reproducir'}</button>
+    ${f.q.length > 1 ? `<div class="qp">${f.q.map((x, k) => `<button data-q="${i}:${k}" class="${k === sel ? 'on' : ''}"><b>${x[0]}</b><small>${x[1]}</small></button>`).join('')}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12.5px"><span class="muted">Dual: castellano + original · 5.1</span><span style="color:var(--coral)">Ver todas (${f.q.length}) ›</span></div>`
+      : `<div class="glass" style="border-radius:16px;padding:12px 14px;margin-top:12px;font-size:13px"><b style="font-size:16px">${f.q[0][0]}</b> <span class="muted"> · Castellano · 5.1 · ${f.q[0][1]}</span></div>`}
+    ${st === 'empezada' ? `<p class="muted" style="font-size:11.5px;margin-top:10px">El progreso va con la película, no con el archivo: si cambias a otra calidad del mismo montaje, sigue donde lo dejaste.</p>` : ''}
+    <div class="row-actions"><button data-mark="${i}" class="toggle" style="flex:1;justify-content:center">${S.watched.has(i) ? 'Marcar como pendiente' : ICON.check + ' Marcar como vista'}</button></div></div></div>`;
+}
+
+const SAGA_RENDER = {S0: [sagaS0, catalogS0], S1: [sagaS1, catalogS1], S2: [sagaS2, catalogS2], S3: [sagaS3, catalogS3], S4: [sagaS4, catalogS4]};
+function sagaScreen(id, state) {
+  const prev = {w: S.watched, s: S.started, sh: S.sheet, st: S.sagaState};
+  if (state) { S.sagaState = state; loadSagaState(); }
+  const m = metrics(), [full, card] = SAGA_RENDER[id];
+  let inner = S.sagaState === 'catalogo' ? card(m) : full(m);
+  if (S.sheet != null && S.sagaState !== 'catalogo') inner += filmSheet(S.sheet);
+  if (state) { S.watched = prev.w; S.started = prev.s; S.sheet = prev.sh; S.sagaState = prev.st; }
+  return h`<div class="phone"><div class="screen" data-screen>${inner}<div class="island"></div>
+    <div class="status"><span>9:41</span><i>●●● 100</i></div><div class="home-ind"></div></div></div>`;
+}
+
+/* =====================================================================
+   REPRODUCTOR — escena simulada + capas de cada propuesta
+   ===================================================================== */
+function scene(light) {
+  return light
+    ? `<div class="scene" style="background:linear-gradient(180deg,#bfe3f2 0%,#f5e6cc 55%,#f2d3a4 100%)"><div class="sun" style="width:120px;height:120px;right:18%;top:12%;background:radial-gradient(#fffbe8,#ffe7a8 60%,transparent 70%)"></div>
+      <svg class="ridge" viewBox="0 0 800 160" preserveAspectRatio="none" style="height:42%"><path d="M0 80 Q120 40 240 78 T480 70 T800 60 V160 H0Z" fill="#e9c995"/><path d="M0 120 Q160 95 320 118 T640 112 T800 108 V160 H0Z" fill="#7cc4c9"/></svg><div class="scene-tag">ESCENA CLARA · SIMULADA</div></div>`
+    : `<div class="scene" style="background:linear-gradient(180deg,#050a12 0%,#0c1a2a 55%,#102232 100%)"><div class="sun" style="width:70px;height:70px;right:22%;top:14%;background:radial-gradient(#e8eef5,#9fb3c7 55%,transparent 70%);opacity:.8"></div>
+      <svg class="ridge" viewBox="0 0 800 160" preserveAspectRatio="none" style="height:46%"><path d="M0 70 Q120 40 240 72 T480 64 T800 56 V160 H0Z" fill="#0a1520"/><path d="M0 115 Q160 92 320 112 T640 106 T800 100 V160 H0Z" fill="#0f2a3a"/></svg>
+      <div style="position:absolute;left:30%;top:22%;width:8px;height:60px;background:#d8dde3;opacity:.6"></div><div style="position:absolute;left:calc(30% - 40px);top:18%;width:90px;height:20px;border-radius:50%;background:radial-gradient(rgba(255,240,200,.65),transparent 70%)"></div>
+      <div class="scene-tag">ESCENA OSCURA · SIMULADA</div></div>`;
+}
+const inIntro = (t) => t >= EP.intro[0] && t < EP.intro[1] - 1;
+function playerLayers(id, st) {
+  const tv = st.tv, sc = tv ? 1.25 : 1;
+  const showSkip = st.forceSkip ?? (inIntro(st.t) && !st.undo);
+  const showBanner = st.forceBanner ?? (st.t < st.bannerUntil || st.controls);
+  const showNext = st.forceNext ?? (st.t >= EP.credits && !st.nextCancelled);
+  const remainIntro = Math.max(0, EP.intro[1] - st.t), introP = Math.min(1, Math.max(0, (st.t - EP.intro[0]) / (EP.intro[1] - EP.intro[0])));
+  const nextLeft = st.nextLeft ?? 15;
+  const sub = SUBS.find(s => st.t >= s[0] && st.t < s[1]);
+  const subBottom = st.controls ? 118 : 30;
+  // Regla: los botones nunca tapan subtítulos ni controles. Suben sobre la
+  // barra cuando hay controles y sobre la línea de subtítulos cuando la hay.
+  const btnBottom = st.controls ? (st.subs && sub ? 164 : 124) : (st.subs && sub ? subBottom + 46 : 34);
+  const D = DESIGNS[id];
+  return h`
+    ${st.subs && sub ? `<div class="subs" style="bottom:${subBottom}px;font-size:${19 * sc}px">${sub[2]}</div>` : ''}
+    ${showBanner ? D.banner(st, sc) : ''}
+    ${showSkip ? D.skip({...st, remainIntro, introP, btnBottom, sc}) : ''}
+    ${st.undo ? D.undo({...st, btnBottom, sc}) : ''}
+    ${showNext ? D.next({...st, nextLeft, sc, btnBottom}) : ''}`;
+}
+function controlsLayer(st) {
+  const p = st.t / EP.dur;
+  return h`<div class="ctrl-top ${st.controls ? '' : 'hide'}"><span style="display:flex">${ICON.back}</span><div><b style="font-size:15px">${EP.series}</b><div style="font-size:12px;opacity:.8">T${EP.season} · E${EP.ep} · ${EP.title}</div></div></div>
+    <div class="ctrl-mid ${st.controls ? '' : 'hide'}"><span>${ICON.r10}</span><span style="width:66px;height:66px">${ICON.pause}</span><span>${ICON.f10}</span></div>
+    <div class="ctrl-bottom ${st.controls ? '' : 'hide'}"><div class="ttimes"><span>${clock(st.t)}</span><span>-${clock(EP.dur - st.t)}</span></div>
+      <div class="scrub"><span class="seg-intro" style="left:${EP.intro[0] / EP.dur * 100}%;width:${(EP.intro[1] - EP.intro[0]) / EP.dur * 100}%"></span><span class="done" style="width:${p * 100}%"></span><span class="knob" style="left:${p * 100}%"></span></div></div>`;
+}
+function playerFrame(id, st) {
+  const body = `${scene(st.light)}<div class="vignette"></div>${controlsLayer(st)}${playerLayers(id, st)}`;
+  return st.tv ? `<div class="tv"><div class="screen" data-screen>${body}</div></div>`
+    : `<div class="phone land"><div class="screen" data-screen>${body}<div class="island"></div></div></div>`;
+}
+
+/* ---- Diseños de las capas: banner · saltar intro · deshacer · siguiente ---- */
+const epLine = `T${EP.season} · E${EP.ep} · ${EP.title}`;
+const DESIGNS = {
+  /* P0 — tal cual está hoy en Marea (colores y radios reales) + saltar/deshacer a juego */
+  P0: {
+    banner: (st, sc) => `<div style="position:absolute;left:54px;top:${st.controls ? 76 : 18}px;transform:scale(${sc});transform-origin:left top;max-width:470px;background:#121820e6;border:1px solid #FF8A5C55;border-radius:9px;padding:9px 14px;animation:fade .22s">
+      <div style="font-size:11px;color:rgba(255,255,255,.7)">Estás viendo</div><div style="font-size:14px;font-weight:600;margin-top:3px">${EP.series} · ${EP.season}x0${EP.ep} · ${EP.title}</div></div>`,
+    skip: (o) => `<button data-skip class="${o.focus ? 'focus-ring' : ''}" style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc * (o.pressed ? .95 : 1)});transform-origin:right bottom;background:#1B2330d9;border-radius:12px;padding:10px 16px;display:flex;gap:8px;align-items:center;color:var(--coral);font-weight:600;font-size:14px;animation:fade .22s">${ICON.skip} Saltar intro</button>`,
+    undo: (o) => `<div style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc});transform-origin:right bottom;background:#1B2330d9;border-radius:12px;padding:10px 6px 10px 14px;display:flex;gap:10px;align-items:center;font-size:13.5px;animation:fade .22s"><span>Intro saltada</span><button data-undo style="color:var(--coral);font-weight:700;display:flex;gap:6px;align-items:center;padding:0 8px">${ICON.undo} Deshacer</button></div>`,
+    next: (o) => `<div style="position:absolute;right:20px;bottom:${o.controls ? 112 : 24}px;width:370px;transform:scale(${o.sc});transform-origin:right bottom;background:#1A2430f2;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:14px 18px;animation:fade .25s">
+      <div style="display:flex;font-size:12px;font-weight:600;color:rgba(255,255,255,.6);letter-spacing:.4px"><span style="flex:1">A continuación</span><span class="mono" style="color:rgba(255,255,255,.45);font-weight:400">Empieza en ${o.nextLeft} s</span></div>
+      <div class="progress" style="height:3px;margin:8px 0;background:rgba(255,255,255,.12)"><span style="width:${o.nextLeft / 15 * 100}%;background:var(--coral)"></span></div>
+      <div style="font-size:14.5px;font-weight:600">${EP.season}x0${EP.next.ep} · ${EP.next.title}</div>
+      <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:12px"><button data-cancel style="color:var(--coral);font-weight:600;font-size:14px;padding:8px 12px">Cancelar</button>
+        <button data-playnext class="${o.focus ? 'focus-ring' : ''}" style="background:var(--coral);color:var(--on-coral);border-radius:999px;padding:9px 16px;font-weight:700;font-size:14px;display:flex;gap:6px;align-items:center">${ICON.skip} Siguiente capítulo</button></div></div>`,
+  },
+  /* P1 — Cinematográfico (concepto Palantir 3, sin copiarlo) */
+  P1: {
+    // Con controles visibles el título ya está arriba: este rótulo no se repite.
+    banner: (st, sc) => st.controls ? '' : `<div style="position:absolute;left:54px;bottom:${st.subs ? 96 : 40}px;transform:scale(${sc});transform-origin:left bottom;animation:rise .5s var(--ease)">
+      <div style="font-size:10.5px;letter-spacing:3px;color:rgba(242,239,232,.7);font-weight:700">ESTÁS VIENDO</div>
+      <div style="font-size:30px;font-weight:850;letter-spacing:-.5px;line-height:1.05;margin-top:4px;text-shadow:0 2px 16px rgba(0,0,0,.6)">${EP.series}</div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;text-shadow:0 1px 8px #000"><span style="border:1px solid rgba(242,239,232,.5);border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700">T${EP.season} E${EP.ep}</span>${EP.title}</div></div>`,
+    skip: (o) => `<button data-skip class="${o.focus ? 'focus-ring' : ''}" style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc * (o.pressed ? .96 : 1)});transform-origin:right bottom;background:rgba(8,11,15,.72);border:1px solid rgba(242,239,232,.22);border-radius:10px;padding:12px 18px 12px 16px;display:flex;gap:12px;align-items:center;font-weight:700;font-size:13px;letter-spacing:2.2px;box-shadow:0 10px 30px rgba(0,0,0,.5);animation:slidein .45s var(--ease)">
+      <span style="color:var(--coral);display:flex">${ICON.chev}</span>SALTAR INTRO<span style="width:1px;height:18px;background:rgba(242,239,232,.2)"></span><span class="mono" style="font-weight:500;letter-spacing:0;opacity:.6;font-size:12px">${clock(o.remainIntro)}</span></button>
+      <style>@keyframes slidein{from{transform:translateX(30px) scale(${o.sc});opacity:0}to{transform:scale(${o.sc});opacity:1}}</style>`,
+    undo: (o) => `<div style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc});transform-origin:right bottom;background:rgba(8,11,15,.72);border:1px solid rgba(242,239,232,.22);border-radius:10px;padding:11px 8px 11px 16px;display:flex;gap:12px;align-items:center;font-size:12px;letter-spacing:1.6px;font-weight:700;animation:fade .3s">
+      <span style="color:var(--lagoon)">${ICON.check}</span>INTRO SALTADA<button data-undo style="display:flex;gap:6px;align-items:center;padding:4px 10px;border-radius:6px;background:rgba(242,239,232,.1);letter-spacing:.5px">${ICON.undo} Volver</button></div>`,
+    next: (o) => `<div style="position:absolute;right:54px;bottom:${o.btnBottom}px;width:420px;transform:scale(${o.sc});transform-origin:right bottom;display:flex;gap:14px;background:rgba(8,11,15,.82);border:1px solid rgba(242,239,232,.18);border-radius:12px;padding:12px;animation:slidein .45s var(--ease)">
+      <div style="width:150px;height:86px;border-radius:8px;position:relative;overflow:hidden;flex:none;${backdrop(200)}"><div style="position:absolute;inset:0;display:grid;place-items:center;font-size:40px;font-weight:850" class="mono">${o.nextLeft}</div></div>
+      <div style="flex:1;min-width:0"><div style="font-size:10.5px;letter-spacing:2.4px;color:var(--coral);font-weight:700">SIGUIENTE · E${EP.next.ep}</div><div style="font-size:16px;font-weight:750;margin:3px 0 10px">${EP.next.title}</div>
+        <div style="display:flex;gap:8px"><button data-playnext class="${o.focus ? 'focus-ring' : ''}" style="background:var(--foam);color:#0b0f14;border-radius:6px;padding:7px 12px;font-weight:800;font-size:12px;letter-spacing:1.2px">REPRODUCIR</button><button data-cancel style="border:1px solid rgba(242,239,232,.3);border-radius:6px;padding:7px 12px;font-size:12px;letter-spacing:1.2px;font-weight:700">CANCELAR</button></div></div></div>`,
+  },
+  /* P2 — Cristal premium */
+  P2: {
+    banner: (st, sc) => `<div style="position:absolute;left:54px;top:${st.controls ? 76 : 18}px;transform:scale(${sc});transform-origin:left top;display:flex;gap:12px;align-items:center;padding:8px 16px 8px 8px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(22px) saturate(1.6);-webkit-backdrop-filter:blur(22px) saturate(1.6);animation:rise .4s var(--ease)">
+      <span style="width:36px;height:36px;border-radius:50%;${backdrop(196)};display:grid;place-items:center;font-size:11px;font-weight:800">${EP.season}·${EP.ep}</span>
+      <span><span style="font-size:11px;opacity:.75;display:block">Estás viendo</span><b style="font-size:14px">${EP.series} — ${EP.title}</b></span></div>`,
+    skip: (o) => `<button data-skip class="${o.focus ? 'focus-ring' : ''}" style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc * (o.pressed ? .95 : 1)});transform-origin:right bottom;padding:11px 20px 11px 16px;border-radius:999px;display:flex;gap:9px;align-items:center;font-weight:600;font-size:14.5px;background:rgba(255,255,255,${o.light ? .30 : .14});border:1px solid rgba(255,255,255,.32);box-shadow:0 8px 28px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.25);backdrop-filter:blur(24px) saturate(1.7);-webkit-backdrop-filter:blur(24px) saturate(1.7);color:${o.light ? '#0b0f14' : '#fff'};animation:glassin .5s var(--ease)">${ICON.chev} Saltar intro</button>
+      <style>@keyframes glassin{from{opacity:0;filter:blur(6px);transform:scale(${o.sc * .92})}to{opacity:1;filter:none;transform:scale(${o.sc})}}</style>`,
+    undo: (o) => `<div style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc});transform-origin:right bottom;padding:6px 6px 6px 16px;border-radius:999px;display:flex;gap:10px;align-items:center;font-size:13.5px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);color:${o.light ? '#0b0f14' : '#fff'}">Intro saltada<button data-undo style="padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.22);display:flex;gap:6px;align-items:center;font-weight:600">${ICON.undo} Deshacer</button></div>`,
+    next: (o) => { const C = 2 * Math.PI * 17; return `<div style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc});transform-origin:right bottom;display:flex;gap:14px;align-items:center;padding:10px 10px 10px 18px;border-radius:24px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.26);backdrop-filter:blur(26px) saturate(1.6);-webkit-backdrop-filter:blur(26px) saturate(1.6);animation:rise .4s var(--ease);color:${o.light ? '#0b0f14' : '#fff'}">
+      <span><span style="font-size:11.5px;opacity:.75;display:block">Siguiente · E${EP.next.ep}</span><b style="font-size:15px">${EP.next.title}</b></span>
+      <button data-cancel style="padding:9px 12px;border-radius:999px;font-size:13px;opacity:.85">Ahora no</button>
+      <button data-playnext class="${o.focus ? 'focus-ring' : ''}" style="position:relative;width:46px;height:46px;border-radius:50%;background:var(--foam);color:#0b0f14;display:grid;place-items:center">
+        <svg width="46" height="46" style="position:absolute;inset:0" viewBox="0 0 46 46"><circle cx="23" cy="23" r="17" fill="none" stroke="rgba(11,15,20,.15)" stroke-width="3"/><circle cx="23" cy="23" r="17" fill="none" stroke="var(--coral)" stroke-width="3" stroke-linecap="round" stroke-dasharray="${C * o.nextLeft / 15} ${C}" transform="rotate(-90 23 23)"/></svg>
+        <b class="mono" style="font-size:14px">${o.nextLeft}</b></button></div>`; },
+  },
+  /* P3 — Progreso dinámico (el indicador nunca salta solo) */
+  P3: {
+    banner: (st, sc) => `<div style="position:absolute;left:54px;top:${st.controls ? 76 : 18}px;transform:scale(${sc});transform-origin:left top;width:300px;background:rgba(11,15,20,.78);border-radius:14px;padding:10px 14px 12px;animation:fade .3s">
+      <div style="display:flex;justify-content:space-between;font-size:11px;opacity:.7"><span>Estás viendo</span><span class="mono">${Math.round(st.t / EP.dur * 100)} %</span></div><b style="font-size:14.5px;display:block;margin:3px 0 8px">${EP.series} · ${EP.season}x0${EP.ep} ${EP.title}</b>
+      <div class="progress" style="height:3px"><span style="width:${st.t / EP.dur * 100}%"></span></div></div>`,
+    skip: (o) => `<button data-skip class="${o.focus ? 'focus-ring' : ''}" style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc * (o.pressed ? .95 : 1)});transform-origin:right bottom;overflow:hidden;border-radius:14px;background:rgba(11,15,20,.8);border:1px solid rgba(255,138,92,.45);padding:0;animation:fade .3s">
+      <span style="position:absolute;left:0;top:0;bottom:0;width:${(1 - o.introP) * 100}%;background:rgba(255,138,92,.22);transition:width 1s linear"></span>
+      <span style="position:relative;display:flex;gap:10px;align-items:center;padding:11px 16px;font-weight:700;font-size:14px">${ICON.skip} Saltar intro <span class="mono" style="font-weight:500;opacity:.7;font-size:12.5px">quedan ${Math.round(o.remainIntro)} s</span></span></button>`,
+    undo: (o) => `<div style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc});transform-origin:right bottom;border-radius:14px;background:rgba(11,15,20,.8);border:1px solid rgba(63,199,194,.45);display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;font-size:13.5px;overflow:hidden;position:absolute">
+      <span style="position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--lagoon);transform-origin:left;animation:shrink 6s linear forwards"></span><span style="color:var(--lagoon);display:flex">${ICON.check}</span>Saltada<button data-undo style="padding:6px 10px;border-radius:9px;background:rgba(255,255,255,.08);display:flex;gap:6px;align-items:center;font-weight:600">${ICON.undo} Deshacer</button></div>
+      <style>@keyframes shrink{from{transform:scaleX(1)}to{transform:scaleX(0)}}</style>`,
+    next: (o) => `<div style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc});transform-origin:right bottom;width:360px;background:rgba(11,15,20,.86);border-radius:16px;padding:14px;animation:fade .3s">
+      <div style="display:flex;gap:12px;align-items:center"><div style="width:96px;height:56px;border-radius:8px;flex:none;${backdrop(214)}"></div><div><div style="font-size:11.5px;opacity:.7">Siguiente · ${EP.season}x0${EP.next.ep}</div><b style="font-size:15px">${EP.next.title}</b><div class="muted" style="font-size:11.5px">${EP.next.min} min</div></div></div>
+      <div style="display:flex;gap:8px;margin-top:12px"><button data-cancel style="flex:none;padding:0 14px;height:42px;border-radius:12px;background:rgba(255,255,255,.08);font-weight:600;font-size:13.5px">Cancelar</button>
+        <button data-playnext class="${o.focus ? 'focus-ring' : ''}" style="flex:1;height:42px;border-radius:12px;position:relative;overflow:hidden;background:rgba(255,138,92,.35);color:var(--on-coral);font-weight:800;font-size:14px">
+          <span style="position:absolute;left:0;top:0;bottom:0;width:${(1 - o.nextLeft / 15) * 100}%;background:var(--coral);transition:width 1s linear"></span><span style="position:relative;display:flex;gap:8px;justify-content:center;align-items:center;color:${o.nextLeft > 8 ? '#fff' : 'var(--on-coral)'}">${ICON.skip} Siguiente en ${o.nextLeft} s</span></button></div></div>`,
+  },
+  /* P4 — Marea Signature */
+  P4: {
+    banner: (st, sc) => `<div style="position:absolute;left:54px;top:${st.controls ? 76 : 18}px;transform:scale(${sc});transform-origin:left top;display:flex;gap:12px;align-items:center;animation:rise .45s var(--ease)">
+      <span style="width:4px;align-self:stretch;border-radius:2px;background:linear-gradient(var(--coral),var(--lagoon))"></span>
+      <span style="text-shadow:0 1px 10px rgba(0,0,0,.7)"><span style="display:flex;gap:6px;align-items:center;font-size:11px;color:var(--lagoon);font-weight:700;letter-spacing:1.4px">${ICON.wave} ESTÁS VIENDO</span>
+        <b style="font-size:19px;display:block;margin-top:2px">${EP.series}</b><span style="font-size:13px;opacity:.85">Temporada ${EP.season}, capítulo ${EP.ep} · ${EP.title}</span></span></div>`,
+    skip: (o) => `<button data-skip class="mw ${o.focus ? 'focus-ring' : ''}" style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc * (o.pressed ? .95 : 1)});transform-origin:right bottom;border-radius:18px 18px 18px 6px;padding:2px;background:linear-gradient(110deg,var(--coral),var(--lagoon));animation:mwin .55s var(--ease)">
+      <span style="display:flex;gap:10px;align-items:center;border-radius:16px 16px 16px 5px;background:rgba(11,15,20,.88);padding:10px 18px 10px 12px;font-weight:700;font-size:14.5px;position:relative;overflow:hidden">
+        <span style="width:30px;height:30px;border-radius:10px;background:rgba(255,138,92,.16);color:var(--coral);display:grid;place-items:center">${ICON.tide}</span>Saltar intro
+        <span class="mw-shine" style="position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(63,199,194,.18) 50%,transparent 70%);transform:translateX(-100%)"></span></span></button>
+      <style>@keyframes mwin{0%{opacity:0;transform:translateY(16px) scale(${o.sc})}60%{opacity:1}100%{transform:scale(${o.sc})}}.mw-shine{animation:shine 2.8s 0.6s ease-in-out infinite}@keyframes shine{to{transform:translateX(100%)}}</style>`,
+    undo: (o) => `<div style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc});transform-origin:right bottom;border-radius:18px 18px 18px 6px;background:rgba(11,15,20,.88);border:1px solid rgba(63,199,194,.4);display:flex;gap:10px;align-items:center;padding:7px 7px 7px 14px;font-size:13.5px;overflow:hidden;animation:fade .3s;position:absolute">
+      <svg viewBox="0 0 200 20" preserveAspectRatio="none" style="position:absolute;left:0;bottom:0;width:100%;height:10px;animation:wash .9s var(--ease) forwards"><path d="M0 10 Q25 0 50 10 T100 10 T150 10 T200 10 V20 H0Z" fill="rgba(63,199,194,.35)"/></svg>
+      <span style="color:var(--lagoon);display:flex;position:relative">${ICON.wave}</span><span style="position:relative">Intro saltada</span><button data-undo style="position:relative;padding:6px 12px;border-radius:12px;background:rgba(255,138,92,.14);color:var(--coral);display:flex;gap:6px;align-items:center;font-weight:700">${ICON.undo} Deshacer</button></div>
+      <style>@keyframes wash{from{transform:translateX(-100%)}to{transform:none}}</style>`,
+    next: (o) => `<div style="position:absolute;right:54px;bottom:${o.btnBottom}px;transform:scale(${o.sc});transform-origin:right bottom;width:380px;border-radius:22px 22px 22px 8px;padding:2px;background:linear-gradient(120deg,rgba(255,138,92,.7),rgba(63,199,194,.7));animation:mwin .55s var(--ease)">
+      <div style="border-radius:20px 20px 20px 7px;background:rgba(11,15,20,.92);padding:12px;display:flex;gap:12px">
+        <div style="width:84px;height:84px;border-radius:16px;position:relative;overflow:hidden;flex:none;background:#0d1620">
+          <div style="position:absolute;left:0;right:0;bottom:0;height:${(1 - o.nextLeft / 15) * 100}%;background:linear-gradient(var(--coral),var(--lagoon-deep));transition:height 1s linear"></div>
+          <svg viewBox="0 0 100 12" preserveAspectRatio="none" style="position:absolute;left:0;width:100%;height:10px;bottom:calc(${(1 - o.nextLeft / 15) * 100}% - 5px)"><path d="M0 6 Q12 0 25 6 T50 6 T75 6 T100 6 V12 H0Z" fill="var(--coral)"/></svg>
+          <b class="mono" style="position:absolute;inset:0;display:grid;place-items:center;font-size:30px">${o.nextLeft}</b></div>
+        <div style="flex:1;min-width:0"><div style="font-size:11px;color:var(--lagoon);font-weight:700;letter-spacing:1.2px">LA SIGUIENTE OLA · E${EP.next.ep}</div><b style="font-size:16px;display:block;margin:2px 0 10px">${EP.next.title}</b>
+          <div style="display:flex;gap:8px"><button data-playnext class="${o.focus ? 'focus-ring' : ''}" style="flex:1;height:38px;border-radius:12px;background:var(--coral);color:var(--on-coral);font-weight:800;font-size:13.5px;display:flex;gap:6px;align-items:center;justify-content:center">${ICON.skip} Ver ya</button>
+          <button data-cancel style="height:38px;padding:0 12px;border-radius:12px;background:rgba(255,255,255,.08);font-weight:600;font-size:13px">Quedarme</button></div></div></div></div>`,
+  },
+};
+
+/* =====================================================================
+   SIMULACIÓN DE REPRODUCCIÓN
+   ===================================================================== */
+let timer = null;
+function tick() {
+  if (!S.playing) return;
+  S.t = Math.min(EP.dur, S.t + S.speed * 0.25);
+  if (S.undoUntil && S.t > S.undoUntil) { S.undoUntil = 0; S.skippedFrom = null; }
+  if (S.t >= EP.credits && !S.nextCancelled) { S.nextCount = Math.max(0, S.nextCount - 0.25); if (S.nextCount <= 0) { S.t = 20; S.bannerUntil = 26; S.nextCount = 15; S.nextCancelled = false; } }
+  renderStage();
+}
+function setPlaying(p) { S.playing = p; clearInterval(timer); if (p) timer = setInterval(tick, 250); renderSide(); }
+function jump(t) { S.t = t; S.undoUntil = 0; S.skippedFrom = null; if (t < EP.credits) { S.nextCount = 15; S.nextCancelled = false; } renderAll(); }
+function playerState(over = {}) {
+  return {t: S.t, light: S.light, subs: S.subs, controls: S.controls, tv: S.tv, pressed: S.pressed, focus: S.tv,
+    bannerUntil: S.bannerUntil, undo: !!S.undoUntil, nextCancelled: S.nextCancelled, nextLeft: Math.ceil(S.nextCount), ...over};
+}
+
+/* =====================================================================
+   TABLA COMPARATIVA (estimaciones de diseño, no medidas de la app)
+   ===================================================================== */
+const CMP = {
+  sagas: [
+    ['S0', 4, 5, 1, 5, 5, 5, 'Mínimo cambio, aspecto familiar; menos impacto visual.'],
+    ['S1', 5, 4, 2, 4, 4, 4, 'Muy elegante; necesita buenas imágenes de fondo (TMDB).'],
+    ['S2', 4, 4, 3, 5, 4, 4, 'La más clara para sagas largas; ocupa más altura.'],
+    ['S3', 5, 4, 3, 3, 4, 4, 'Muy vistosa; más imágenes grandes = más memoria.'],
+    ['S4', 5, 4, 3, 4, 4, 5, 'La más reconocible de Marea; la «marea» necesita texto accesible.'],
+  ],
+  player: [
+    ['P0', 3, 5, 1, 5, 4, 5, 'Coherente con hoy; menos personalidad.'],
+    ['P1', 4, 5, 2, 5, 5, 4, 'Máximo contraste en escenas claras; muy legible.'],
+    ['P2', 5, 4, 3, 3, 3, 4, 'El desenfoque cuesta GPU (y en tele webOS no siempre va).'],
+    ['P3', 4, 5, 2, 5, 4, 4, 'Muy informativo; hay que dejar claro que no salta solo.'],
+    ['P4', 5, 4, 3, 4, 4, 5, 'Identidad propia; microanimaciones con moderación.'],
+  ],
+};
+const dots = (n) => `<span class="dots">${'●'.repeat(n)}<i>${'●'.repeat(5 - n)}</i></span>`;
+function compareTable() {
+  const rows = CMP[S.area].map(r => `<tr><td><b>${r[0]}</b> ${PROPS[S.area].find(p => p.id === r[0]).name}</td><td>${dots(r[1])}</td><td>${dots(r[2])}</td><td>${dots(6 - r[3])}<div class="muted" style="font-size:11px">${['', 'baja', 'media-baja', 'media', 'alta', 'muy alta'][r[3]]}</div></td><td>${dots(r[4])}</td><td>${dots(r[5])}</td><td>${dots(r[6])}</td><td class="muted">${r[7]}</td></tr>`).join('');
+  const reco = S.area === 'sagas'
+    ? '<b>Mi recomendación (tú decides):</b> la estructura de <b>S0</b> (tu diseño actual, la lista y los chips de orden que ya tienes) con el <b>indicador de marea de S4</b> en la cabecera y en la tarjeta del catálogo, y la <b>línea de etapas de S2</b> como barra de progreso. Es el cambio más pequeño sobre lo que ya te gusta y da a las sagas un sello propio.'
+    : '<b>Mi recomendación (tú decides):</b> <b>P4</b> para «Saltar intro» y «Deshacer» (identidad Marea), la <b>cuenta atrás de P3</b> dentro del botón «Siguiente capítulo» (se entiende sin leer) y el <b>«Estás viendo» de P1</b> (grande y legible, desaparece a los 6 s). P2 lo descartaría para la tele: el desenfoque es caro en webOS.';
+  return `<h3 style="font-size:17px;margin-top:34px">Comparativa · ${S.area === 'sagas' ? 'Sagas' : 'Reproductor'}</h3>
+    <p class="muted" style="font-size:12.5px;margin-top:4px">Valoraciones de diseño estimadas por mí (5 = mejor; en complejidad, más puntos = más fácil). No son medidas de la app.</p>
+    <table class="cmp"><tr><th>Propuesta</th><th>Calidad visual</th><th>Facilidad de uso</th><th>Facilidad de hacerlo</th><th>Rendimiento</th><th>Accesibilidad</th><th>Encaje con Marea</th><th>Nota</th></tr>${rows}</table><div class="reco">${reco}</div>`;
+}
+
+/* =====================================================================
+   RENDER
+   ===================================================================== */
+function renderSide() {
+  const side = document.getElementById('side'); if (!side) return;
+  const list = PROPS[S.area].map(p => `<button class="prop ${p.id === S.prop ? 'on' : ''}" data-prop="${p.id}"><span class="code">${p.id}</span><span><b>${p.name}</b><small>${p.desc}</small></span></button>`).join('');
+  const states = S.area === 'sagas'
+    ? `<div class="label">Estado de la saga</div><div class="chips">${Object.entries(SAGA_STATES).map(([k, v]) => `<button class="chip ${k === S.sagaState ? 'on' : ''}" data-sstate="${k}">${v.label}</button>`).join('')}</div>
+       <p class="note">Toca una película para abrir su ficha (progreso, calidad Q1, marcar vista o pendiente). Las no disponibles no tienen botón de reproducir.</p>`
+    : `<div class="label">Simulación</div><div class="sim">
+        <button data-act="play">${S.playing ? '❚❚ Pausa' : '▶ Reproducir'}</button><button data-act="speed">Velocidad ×${S.speed}</button>
+        <button data-act="j-cold">Escena previa</button><button data-act="j-intro">Empieza la intro</button>
+        <button data-act="j-mid">Mitad de la intro</button><button data-act="j-credits">Créditos finales</button>
+        <button data-act="banner">Ver «Estás viendo»</button><button data-act="press">Simular pulsación</button></div>
+       <div class="time mono">${clock(S.t)} / ${clock(EP.dur)} · intro ${clock(EP.intro[0])}–${clock(EP.intro[1])} (escena previa antes)</div>
+       <div class="label">Condiciones</div><div class="chips">
+        <button class="chip ${!S.light ? 'on' : ''}" data-tog="dark">Escena oscura</button><button class="chip ${S.light ? 'on' : ''}" data-tog="light">Escena clara</button>
+        <button class="chip ${S.subs ? 'on' : ''}" data-tog="subs">Subtítulos</button><button class="chip ${S.controls ? 'on' : ''}" data-tog="controls">Controles visibles</button>
+        <button class="chip ${S.tv ? 'on' : ''}" data-tog="tv">Tele (mando)</button></div>
+       <p class="note">El botón solo aparece dentro de la intro detectada con confianza alta y nunca salta solo. Al pulsarlo, «Deshacer» vuelve al punto anterior durante 6 s. En la tele, el foco del mando va al botón.</p>`;
+  side.innerHTML = `<div class="brand"><span class="brand-mark">${ICON.wave}</span><h1>Marea · propuestas</h1></div>
+    <p class="sub">Fase 2 · prototipos visuales. Datos y escenas simulados; nada toca tu biblioteca.</p>
+    <div class="seg"><button class="${S.area === 'sagas' ? 'on' : ''}" data-area="sagas">Sagas</button><button class="${S.area === 'player' ? 'on' : ''}" data-area="player">Reproductor</button></div>
+    <div class="seg"><button class="${!S.compare ? 'on' : ''}" data-cmp="0">Una propuesta</button><button class="${S.compare ? 'on' : ''}" data-cmp="1">Comparar todas</button></div>
+    <div class="label">Propuestas</div><div class="props">${list}</div>${states}`;
+}
+function renderStage() {
+  const stage = document.getElementById('stage');
+  const p = PROPS[S.area].find(x => x.id === S.prop) || PROPS[S.area][0];
+  let body;
+  if (S.shot) { body = board(p.id); stage.innerHTML = `<div class="stage-head"><div><h2>${p.id} · ${p.name}</h2><p>${p.desc}</p></div></div>${body}`; return; }
+  if (S.compare) {
+    const scale = S.area === 'sagas' ? .62 : .5;
+    body = `<div class="compare" style="grid-template-columns:repeat(auto-fill,minmax(${S.area === 'sagas' ? 250 : 430}px,1fr))">${PROPS[S.area].map(x => `<div class="cell"><h4>${x.id} · ${x.name}</h4>
+      <div style="width:${(S.area === 'sagas' ? 390 : (S.tv ? 960 : 844)) * scale}px;height:${(S.area === 'sagas' ? 844 : (S.tv ? 562 : 390)) * scale}px"><div class="scaler" style="transform:scale(${scale})">${S.area === 'sagas' ? sagaScreen(x.id) : playerFrame(x.id, playerState())}</div></div></div>`).join('')}</div>`;
+  } else {
+    body = `<div class="stage-body">${S.area === 'sagas' ? sagaScreen(p.id) : playerFrame(p.id, playerState())}</div>`;
+  }
+  stage.innerHTML = `<div class="stage-head"><div><h2>${p.id} · ${p.name}</h2><p>${S.compare ? 'Todas las propuestas en el mismo estado, lado a lado.' : p.desc}</p></div></div>${body}${compareTable()}`;
+}
+/* Lámina estática para las capturas PNG */
+function board(id) {
+  if (id.startsWith('S')) {
+    return `<div class="board">${['catalogo', 'nuevo', 'parcial', 'completa', 'ficha'].map(k => `<div><div class="cap"><b>${SAGA_STATES[k].label}</b></div>${sagaScreen(id, k)}</div>`).join('')}
+      <div><div class="cap"><b>Película no disponible</b></div>${(() => { const keep = S.sheet; S.sagaState = 'parcial'; loadSagaState(); S.sheet = 4; const out = sagaScreen(id); S.sheet = keep; return out; })()}</div></div>`;
+  }
+  const mid = (EP.intro[0] + EP.intro[1]) / 2;
+  const cells = [
+    ['«Estás viendo» al empezar · oscura + subtítulos', {t: 14, forceBanner: true, subs: true}],
+    ['Aparición de «Saltar intro» · escena oscura', {t: EP.intro[0] + 1, subs: false}],
+    ['Pulsación · escena clara + subtítulos', {t: mid, light: true, pressed: true, subs: true}],
+    ['Confirmación + Deshacer', {t: EP.intro[1] + 8, undo: true, subs: true}],
+    ['Controles visibles (el botón sube)', {t: mid, controls: true, light: true}],
+    ['Siguiente capítulo · cuenta atrás', {t: EP.credits + 4, nextLeft: 11, subs: false}],
+    ['Tele · foco del mando', {t: mid, tv: true, focus: true}],
+  ];
+  return `<div class="board">${cells.map(([cap, o]) => {
+    const st = {...playerState({controls: false, tv: false, pressed: false, light: false, subs: true, undo: false, nextCancelled: false, bannerUntil: 0, focus: false}), ...o};
+    return `<div><div class="cap"><b>${cap}</b></div>${playerFrame(id, st)}</div>`; }).join('')}</div>`;
+}
+function renderAll() { renderSide(); renderStage(); }
+
+/* =====================================================================
+   EVENTOS
+   ===================================================================== */
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-area],[data-prop],[data-sstate],[data-cmp],[data-film],[data-continue],[data-open],[data-close],[data-mark],[data-q],[data-act],[data-tog],[data-skip],[data-undo],[data-cancel],[data-playnext]');
+  if (!t) return;
+  const d = t.dataset;
+  if (d.area) { S.area = d.area; S.prop = S.area === 'sagas' ? 'S0' : 'P0'; setPlaying(false); }
+  else if (d.prop) { S.prop = d.prop; }
+  else if (d.sstate) { S.sagaState = d.sstate; loadSagaState(); }
+  else if (d.cmp) { S.compare = d.cmp === '1'; }
+  else if (d.open !== undefined) { S.sagaState = 'parcial'; loadSagaState(); }
+  else if (d.film !== undefined) { S.sheet = +d.film; }
+  else if (d.continue !== undefined) { S.sheet = metrics().next; }
+  else if (d.mark !== undefined) { const i = +d.mark; S.watched.has(i) ? S.watched.delete(i) : (S.watched.add(i), S.started && S.started.i === i && (S.started = null)); }
+  else if (d.q) { const [i, k] = d.q.split(':').map(Number); S.quality[i] = k; }
+  else if (d.close !== undefined) { if (e.target === t) S.sheet = null; else return; }
+  else if (d.act) {
+    const a = d.act;
+    if (a === 'play') { setPlaying(!S.playing); return renderStage(); }
+    if (a === 'speed') { S.speed = S.speed === 1 ? 4 : S.speed === 4 ? 8 : 1; }
+    if (a === 'j-cold') jump(18);
+    if (a === 'j-intro') jump(EP.intro[0] - 3);
+    if (a === 'j-mid') jump((EP.intro[0] + EP.intro[1]) / 2);
+    if (a === 'j-credits') jump(EP.credits - 3);
+    if (a === 'banner') { S.bannerUntil = S.t + 6; }
+    if (a === 'press') { S.pressed = true; renderStage(); setTimeout(() => { S.pressed = false; renderStage(); }, 260); return; }
+  }
+  else if (d.tog) { if (d.tog === 'dark') S.light = false; else if (d.tog === 'light') S.light = true; else S[d.tog] = !S[d.tog]; }
+  else if (d.skip !== undefined) { S.pressed = true; renderStage(); setTimeout(() => { S.pressed = false; S.skippedFrom = S.t; S.t = EP.intro[1]; S.undoUntil = S.t + 6; renderAll(); }, 160); return; }
+  else if (d.undo !== undefined) { S.t = S.skippedFrom ?? EP.intro[0]; S.skippedFrom = null; S.undoUntil = 0; S.t = Math.max(EP.intro[0], S.t - 0.01); S.bannerUntil = 0; }
+  else if (d.cancel !== undefined) { S.nextCancelled = true; }
+  else if (d.playnext !== undefined) { S.t = 20; S.bannerUntil = 26; S.nextCount = 15; S.nextCancelled = false; }
+  renderAll();
+});
+/* Mando de la tele: Intro/espacio pulsa el botón enfocado */
+document.addEventListener('keydown', (e) => {
+  if (S.area !== 'player' || !S.tv) return;
+  if (e.key === 'Enter' || e.key === ' ') { const b = document.querySelector('[data-skip],[data-playnext]'); if (b) { e.preventDefault(); b.click(); } }
+});
+renderAll();
+if (!S.shot && S.area === 'player') setPlaying(false);
+</script>
+</body>
+</html>

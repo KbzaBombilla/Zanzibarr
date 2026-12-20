@@ -1,8 +1,37 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:collection';
+import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import '../metadata/metadata_service.dart';
 import '../theme/marea_theme.dart';
+
+/// Resolve candidates in bounded batches; never replace usable art with failures.
+Future<List<MapEntry<String, T>>> prepareWelcomePosterGroup<T>(
+  List<String> candidates, Future<T?> Function(String) prepare, {
+  List<MapEntry<String, T>>? previous,
+}) async {
+  final prior = previous ?? <MapEntry<String, T>>[];
+  final result = <MapEntry<String, T>>[];
+  final unique = candidates.toSet().toList();
+  for (var start = 0; start < math.min(unique.length, 12) && result.length < 5; start += 3) {
+    final batch = unique.skip(start).take(3);
+    final loaded = await Future.wait(batch.map((url) async {
+      try {
+        final value = await prepare(url);
+        return value == null ? null : MapEntry(url, value);
+      } catch (_) { return null; }
+    }));
+    result.addAll(loaded.whereType<MapEntry<String, T>>().take(5 - result.length));
+  }
+  if (result.isEmpty) return prior;
+  for (final entry in prior) {
+    if (result.length >= 5) break;
+    if (!result.any((item) => item.key == entry.key)) result.add(entry);
+  }
+  return result;
+}
+
 
 /// Public TMDB artwork only. It never uses the private local library.
 class WelcomePosters extends StatefulWidget {
@@ -15,7 +44,12 @@ class WelcomePosters extends StatefulWidget {
 
 class _WelcomePostersState extends State<WelcomePosters> {
   final _random = math.Random();
-  List<String> _pool = const [], _visible = const [];
+  final _client = http.Client();
+  final _ready = LinkedHashMap<String, ImageProvider>();
+  final _retryAfter = <String, DateTime>{};
+  List<String> _pool = const [];
+  List<MapEntry<String, ImageProvider>> _visible = const [];
+  bool _loading = false;
   Timer? _timer;
   int _revision = 0;
 
@@ -24,7 +58,7 @@ class _WelcomePostersState extends State<WelcomePosters> {
     super.initState();
     unawaited(_load());
     _timer=Timer.periodic(const Duration(seconds: 9), (_) {
-      if (mounted && !MediaQuery.disableAnimationsOf(context) && TickerMode.of(context)) _shuffle();
+      if (mounted && !MediaQuery.disableAnimationsOf(context) && TickerMode.of(context)) unawaited(_shuffle());
     });
   }
 
@@ -33,38 +67,109 @@ class _WelcomePostersState extends State<WelcomePosters> {
       final result=await (widget.load ?? MetadataService.shared.welcomePosterUrls)();
       if (!mounted) return;
       _pool=result.toSet().toList();
-      _shuffle();
+      await _shuffle();
     } catch (_) {}
   }
 
-  void _shuffle() {
-    if (_pool.isEmpty) return;
-    final options=List<String>.of(_pool)..shuffle(_random);
-    // Randomise without immediately repeating the previous group where possible.
-    final unique=[...options.where((x)=>!_visible.contains(x)),...options.where(_visible.contains)];
-    setState(() { _visible=unique.take(5).toList(); _revision++; });
+  // Download and decode before changing the displayed group. Retaining the
+  // compressed bytes avoids a second network request if Flutter evicts a frame.
+  Future<ImageProvider?> _prepare(String url) async {
+    if (!mounted) return null;
+    final cached = _ready.remove(url);
+    if (cached != null) {
+      _ready[url] = cached;
+      return cached;
+    }
+    final retry = _retryAfter[url];
+    if (retry != null && retry.isAfter(DateTime.now())) return null;
+    try {
+      final uri = Uri.parse(url);
+      if (uri.scheme != 'https' || uri.host != 'image.tmdb.org' ||
+          !uri.path.startsWith('/t/p/w342/') || uri.hasQuery ||
+          uri.userInfo.isNotEmpty || uri.hasFragment) return null;
+      final response = await _client.get(uri).timeout(const Duration(seconds: 8));
+      if (!mounted) return null;
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty ||
+          response.bodyBytes.length > 2 * 1024 * 1024 ||
+          !(response.headers['content-type'] ?? '').startsWith('image/')) {
+        throw const FormatException('Invalid poster response');
+      }
+      final provider = ResizeImage.resizeIfNeeded(
+        342, null, MemoryImage(response.bodyBytes),
+      );
+      var failed = false;
+      await precacheImage(provider, context, onError: (_, _) {
+        failed = true;
+      }).timeout(const Duration(seconds: 5));
+      if (!mounted) return null;
+      if (failed) throw const FormatException('Invalid poster image');
+      _retryAfter.remove(url);
+      _ready[url] = provider;
+      while (_ready.length > 16) {
+        _ready.remove(_ready.keys.first);
+      }
+      return provider;
+    } catch (_) {
+      if (mounted) {
+        _retryAfter[url] = DateTime.now().add(const Duration(minutes: 2));
+      }
+      return null;
+    }
+  }
+
+  Future<void> _shuffle() async {
+    if (_loading || _pool.isEmpty || !mounted) return;
+    _loading = true;
+    try {
+      final options = List<String>.of(_pool)..shuffle(_random);
+      final previous = _visible.map((entry) => entry.key).toSet();
+      final ordered = [
+        ...options.where((url) => !previous.contains(url)),
+        ...options.where(previous.contains),
+      ];
+      final next = await prepareWelcomePosterGroup<ImageProvider>(
+        ordered, _prepare, previous: _visible,
+      );
+      if (!mounted || next.isEmpty) return;
+      if (next.length == _visible.length &&
+          List.generate(next.length, (i) => next[i].key == _visible[i].key).every((same) => same)) {
+        return;
+      }
+      setState(() {
+        _visible = next;
+        _revision++;
+      });
+    } finally {
+      _loading = false;
+    }
   }
 
   @override
-  void dispose() { _timer?.cancel(); super.dispose(); }
-
-  Widget _placeholder(int i) => ColoredBox(
-    color: i.isEven ? MareaColors.deepGlow : MareaColors.surface2,
-    child: const Center(child: MareaMark(size: 38)),
-  );
+  void dispose() {
+    _timer?.cancel();
+    _client.close();
+    _ready.clear();
+    super.dispose();
+  }
 
   Widget _poster(int index, double width, double height) {
-    final url=index<_visible.length?_visible[index]:null;
+    final entry = _visible.isEmpty ? null : _visible[index % _visible.length];
     return Transform.rotate(
       angle: -.15,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
-        child: SizedBox(width: width,height: height,
-          child: url==null?_placeholder(index):Image.network(
-            url, fit: BoxFit.cover, cacheWidth: 342,
-            errorBuilder: (_,_,_)=>_placeholder(index),
-            frameBuilder: (context,child,frame,sync) => frame!=null||sync?child:_placeholder(index),
-          )),
+        child: SizedBox(width: width, height: height,
+          child: ColoredBox(
+            color: MareaColors.surface2,
+            child: entry == null ? null : Image(
+              key: ValueKey(entry.key),
+              image: entry.value,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => const SizedBox.expand(),
+            ),
+          ),
+        ),
       ),
     );
   }

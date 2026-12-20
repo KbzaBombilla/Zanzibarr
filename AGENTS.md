@@ -562,6 +562,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 
 - **2026-12-20 — Marea build 41:** public TMDB movie/TV poster mosaic on login, randomly rotates every nine seconds, private library not accessed before authentication. Seasonal snow/lights auto Dec 1–Jan 6 or manual, no overlay on player routes, respects reduce-motion. Fixed a timing-sensitive DV test by waiting for actual state with a bounded timeout (no decoder change). Metadata and seasonal regression tests in CI.
 
+- **2026-12-20 — Marea build 42:** prefetch and decode public login posters before rotation, skip unavailable art, keep last valid art on failed refresh, bound memory and retry cooldown. Tests added to iOS CI; physical iPhone validation pending.
+
 ## 10. Onboarding order for a fresh agent
 
 1. This file.

@@ -33,6 +33,7 @@ import '../catalog/castilian_trailer.dart';
 import 'version_info.dart';
 import 'quality_pills.dart';
 import 'version_picker.dart';
+import 'saga_discovery_screen.dart';
 
 /// "NZB kitaplığım": kitaplık klasöründeki (ve Windows/Linux'ta eklenen
 /// klasörlerdeki) NZB'leri afiş ızgarası olarak gösterir; dokununca oynatır.
@@ -481,6 +482,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             ),
           ),
           const SizedBox(height: 8),
+          if (_destination == 0)
+            OutlinedButton.icon(onPressed: () => _openSagaDiscovery(),
+              icon: const Icon(Icons.collections_bookmark_outlined),
+              label: Text(_label('Sagas y rankings', 'Sagas and rankings'))),
           _quickFilters(),
           DropdownButton<_LibrarySort>(
             isExpanded: true,
@@ -1117,6 +1122,30 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     );
   }
 
+  Future<void> _openSagaDiscovery([int tab = 0]) async {
+    final entries = <DiscoveryEntry>[];
+    for (final versions in _movieGroups().values) {
+      final item = versions.first;
+      final data = _resolved[_movieKey(item)];
+      final id = item.tmdbId ?? int.tryParse(data?.tmdbId ?? '');
+      if (id == null || id <= 0) continue;
+      entries.add(DiscoveryEntry(id: id, title: data?.title ?? item.title,
+        metadata: data, year: data?.year ?? item.year,
+        open: () => _openMovie(item, versions)));
+    }
+    for (final series in _seriesGroups()) {
+      final data = _resolved[_seriesKey(series)];
+      final id = series.tmdbId ?? int.tryParse(data?.tmdbId ?? '');
+      if (id == null || id <= 0) continue;
+      entries.add(DiscoveryEntry(id: -id, title: data?.title ?? _seriesTitle(series),
+        metadata: data, year: data?.year, open: () => _openSeries(series)));
+    }
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => SagaDiscoveryScreen(entries: entries,
+        initialTab: tab, spanish: _spanish, indexing: _indexing),
+    ));
+  }
+
   Future<void> _openNewArrivals() async {
     final movies = _movieGroups().values.where((versions) =>
         versions.any((e) => (_arrivals[e.nzbPath] ?? 0) > 0)).toList()
@@ -1669,6 +1698,21 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               child: MareaWaveDivider(),
             ),
           ],
+          if (movies.isNotEmpty || series.isNotEmpty)
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_label('Explorar tu catálogo', 'Explore your library'),
+                  style: theme.textTheme.titleLarge),
+                const SizedBox(height: 8),
+                for (final (tab, icon, es, en) in [
+                  (0, Icons.collections_bookmark_outlined, 'Sagas en orden', 'Sagas in order'),
+                  (1, Icons.trending_up, 'Tendencias del mes · TMDB', 'Monthly trends · TMDB'),
+                  (2, Icons.star_outline, 'Mejores de todos los tiempos', 'All-time favourites'),
+                ]) ListTile(contentPadding: EdgeInsets.zero, leading: Icon(icon),
+                  title: Text(_label(es,en)), trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openSagaDiscovery(tab)),
+              ],
+            )),
           if (_arrivals.values.any((t) => t > 0))
             _HomeRail(
               title: _label('Novedades', 'New arrivals'),

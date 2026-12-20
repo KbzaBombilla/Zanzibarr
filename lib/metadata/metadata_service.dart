@@ -97,6 +97,9 @@ class MetadataSettingsStore {
 class MediaMetadata {
   const MediaMetadata({
     this.tmdbId,
+    this.collectionId,
+    this.collectionName,
+    this.releaseDate,
     this.imdbId,
     this.title,
     this.overview,
@@ -116,6 +119,9 @@ class MediaMetadata {
   });
 
   final String? tmdbId;
+  final int? collectionId;
+  final String? collectionName;
+  final String? releaseDate;
   final String? imdbId;
 
   /// TMDB'nin seçili dildeki adı.
@@ -177,6 +183,9 @@ class MediaMetadata {
   }) {
     return MediaMetadata(
       tmdbId: tmdbId,
+      collectionId: collectionId,
+      collectionName: collectionName,
+      releaseDate: releaseDate,
       imdbId: imdbId ?? this.imdbId,
       title: title ?? this.title,
       overview: overview ?? this.overview,
@@ -203,6 +212,7 @@ class MediaMetadata {
     String language = 'en-US',
   }) {
     final external = json['external_ids'];
+    final collection = json['belongs_to_collection'];
     final genresJson = json['genres'];
     final genres = <String>[
       if (genresJson is List)
@@ -218,6 +228,9 @@ class MediaMetadata {
     final rating = _toDouble(json['vote_average']);
     return MediaMetadata(
       tmdbId: json['id']?.toString(),
+      collectionId: collection is Map ? _toInt(collection['id']) : null,
+      collectionName: collection is Map ? _nonEmpty(collection['name']) : null,
+      releaseDate: _nonEmpty(json['release_date'] ?? json['first_air_date']),
       imdbId: external is Map && external['imdb_id'] is String
           ? external['imdb_id'] as String
           : null,
@@ -241,6 +254,9 @@ class MediaMetadata {
 
   Map<String, Object?> toJson() => {
     'tmdbId': tmdbId,
+    'collectionId': collectionId,
+    'collectionName': collectionName,
+    'releaseDate': releaseDate,
     'imdbId': imdbId,
     'title': title,
     'overview': overview,
@@ -266,6 +282,9 @@ class MediaMetadata {
     final cast = map['cast'];
     return MediaMetadata(
       tmdbId: map['tmdbId']?.toString(),
+      collectionId: _toInt(map['collectionId']),
+      collectionName: _nonEmpty(map['collectionName']),
+      releaseDate: _nonEmpty(map['releaseDate']),
       imdbId: map['imdbId']?.toString(),
       title: _nonEmpty(map['title']),
       overview: _nonEmpty(map['overview']),

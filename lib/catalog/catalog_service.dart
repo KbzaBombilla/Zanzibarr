@@ -432,6 +432,22 @@ class CatalogService {
     mediaTypeHint: mediaType == 'all' ? null : mediaType,
   );
 
+  /// Public weekly movie ranks, sampled once per day by Marea's monthly
+  /// estimate. TMDB does not publish monthly playback counts.
+  Future<List<int>> trendingMovieIds({required String language}) async {
+    await ensureReady();
+    if (!_settings.isActive) return const [];
+    final ids = <int>{};
+    for (var page = 1; page <= 5; page++) {
+      final entries = await _list('trending/movie/week',
+        language: language, mediaTypeHint: 'movie',
+        query: {'page': '$page'});
+      if (entries.isEmpty) break;
+      ids.addAll(entries.map((item) => item.tmdbId));
+    }
+    return ids.toList();
+  }
+
   /// Popüler filmler (katalog "Filmler" sekmesi).
   Future<List<CatalogTitle>> popularMovies({required String language}) =>
       _list('movie/popular', language: language, mediaTypeHint: 'movie');

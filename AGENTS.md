@@ -566,6 +566,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 
 - **2026-12-20 — Marea build 43:** accent-insensitive title matching (retains ñ), verified 2026 pickpocket movie alias, retry legacy cached misses without clearing successful metadata. Regression tests added; device validation pending.
 
+- **2026-12-20 — Marea build 44:** library-only saga discovery with curated suggested/release order, collection IDs from TMDB metadata and a public-ID catalog seed; estimated monthly trend ranks (daily observations of TMDB weekly charts, not viewing totals), all-time library ratings with >=500 votes. Mobile home and TV catalogue entry points; regressions pending CI/device validation.
+
 ## 10. Onboarding order for a fresh agent
 
 1. This file.

@@ -34,6 +34,7 @@ void main() {
   final remoteHost = TvRemoteHost(navigatorKey);
   runApp(
     ZanzibarrBootstrap(
+      requireAccount: true,
       uiPreferences: uiPreferences,
       debugNzbPath: debugNzb?.isNotEmpty == true ? debugNzb : null,
       navigatorKey: navigatorKey,

@@ -44,6 +44,7 @@ Future<void> main() async {
   final debugNzb = Platform.environment['ZANZIBARR_DEBUG_NZB'];
   runApp(
     ZanzibarrBootstrap(
+      requireAccount: true,
       uiPreferences: UiPreferencesController(UiPreferencesStore()),
       debugNzbPath: debugNzb?.isNotEmpty == true ? debugNzb : null,
     ),

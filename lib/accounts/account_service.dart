@@ -224,6 +224,16 @@ class AccountService {
         method: 'POST', token: session.token, data: {'name': name.trim()});
   }
 
+  /// Forget only the session that was actually rejected; a newer login
+  /// must not be erased by an outdated server response.
+  Future<void> forgetLocalSession(AccountSession rejected) async {
+    final current = await session();
+    if (current?.sessionId != rejected.sessionId || current?.endpoint != rejected.endpoint) return;
+    await _storage.delete(key: _key);
+    await _storage.delete(key: _profileKey);
+    changes.value++;
+  }
+
   Future<void> revoke(AccountSession session, String id) async {
     if (!_idPattern.hasMatch(id)) throw const FormatException('Invalid device');
     try {
@@ -234,9 +244,7 @@ class AccountService {
       if (id != session.sessionId || error.status != 401) rethrow;
     }
     if (id == session.sessionId) {
-      await _storage.delete(key: _key);
-      await _storage.delete(key: _profileKey);
-      changes.value++;
+      await forgetLocalSession(session);
     }
   }
 }

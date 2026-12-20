@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'catalog/catalog_screen.dart';
 import 'accounts/account_service.dart';
+import 'accounts/account_gate.dart';
 import 'accounts/profile_sync.dart';
 import 'l10n/app_localizations.dart';
 import 'library/local_library_screen.dart';
@@ -91,9 +92,11 @@ class ZanzibarrBootstrap extends StatefulWidget {
     this.uiPreferences,
     this.debugNzbPath,
     this.navigatorKey,
+    this.requireAccount = false,
   });
 
   final Future<void> Function()? initialize;
+  final bool requireAccount;
   final UiPreferencesController? uiPreferences;
 
   /// Lets services outside the widget tree (the TV remote receiver) show
@@ -149,6 +152,7 @@ class _ZanzibarrBootstrapState extends State<ZanzibarrBootstrap> {
         return ZanzibarrApp(
           uiPreferences: widget.uiPreferences,
           navigatorKey: widget.navigatorKey,
+          requireAccount: widget.requireAccount,
           home: widget.debugNzbPath != null
               ? PlayerLauncher.create(nzbPath: widget.debugNzbPath!)
               : null,
@@ -169,7 +173,9 @@ class _ZanzibarrBootstrapState extends State<ZanzibarrBootstrap> {
 }
 
 class ZanzibarrApp extends StatelessWidget {
-  const ZanzibarrApp({super.key, this.home, this.uiPreferences, this.navigatorKey});
+  const ZanzibarrApp({super.key, this.home, this.uiPreferences, this.navigatorKey, this.requireAccount = false});
+
+  final bool requireAccount;
 
   final GlobalKey<NavigatorState>? navigatorKey;
 
@@ -202,7 +208,9 @@ class ZanzibarrApp extends StatelessWidget {
         builder: MareaTv.enabled
             ? (context, child) => MareaTvScale(nativeVideoAware: true, child: child!)
             : null,
-        home: home ?? HomeScreen(uiPreferences: controller),
+        home: home ?? (requireAccount
+            ? AccountGate(tv: MareaTv.enabled, child: HomeScreen(uiPreferences: controller))
+            : HomeScreen(uiPreferences: controller)),
       ),
     );
   }

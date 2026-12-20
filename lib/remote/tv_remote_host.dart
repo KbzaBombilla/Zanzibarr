@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../player/player_launcher.dart';
+import '../accounts/account_gate.dart';
 import '../theme/marea_theme.dart';
 import 'remote_receiver.dart';
 
@@ -125,6 +126,7 @@ class TvRemoteHost implements RemoteReceiverHost {
 
   @override
   Future<void> openPlayer(String nzbPath, {String? entryKey}) async {
+    if (!AccountGate.accessGranted) throw StateError('Sign in to Marea TV first');
     final navigator = navigatorKey.currentState;
     if (navigator == null) throw StateError('app not ready');
     // One player at a time: close whatever is open (player, settings,

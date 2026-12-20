@@ -281,6 +281,51 @@ void main() {
       service.dispose();
     });
 
+    test('movie filenames without accents match localized titles', () async {
+      final service = _service(
+        const MetadataSettings(tmdbApiKey: 'KEY'),
+        MockClient((request) async {
+          if (request.url.path == '/3/search/movie') {
+            return _json({'results': [
+              {'id': 42, 'title': 'La última canción', 'release_date': '2010-01-01'},
+            ]});
+          }
+          expect(request.url.path, '/3/movie/42');
+          return _json({'id': 42, 'title': 'La última canción', 'poster_path': '/poster.jpg'});
+        }),
+      );
+      final result = await service.lookup(
+        releaseTitle: 'La ultima cancion (2010) [1080p].mkv',
+        language: 'es',
+      );
+      expect(result?.tmdbId, '42');
+      expect(result?.posterPath, '/poster.jpg');
+      service.dispose();
+    });
+
+    test('verified 2026 pickpocket alias uses the movie ID directly', () async {
+      final service = _service(
+        const MetadataSettings(tmdbApiKey: 'KEY'),
+        MockClient((request) async {
+          expect(request.url.path, '/3/movie/1458099');
+          return _json({
+            'id': 1458099,
+            'title': 'The Only Living Pickpocket in New York',
+            'poster_path': '/poster.jpg',
+            'overview': 'Example synopsis',
+          });
+        }),
+      );
+      final result = await service.lookup(
+        releaseTitle: 'El unico carterista vivo de Nueva York (2026) [4K 2160p][Esp].mkv',
+        language: 'es',
+      );
+      expect(result?.tmdbId, '1458099');
+      expect(result?.posterPath, '/poster.jpg');
+      expect(result?.overview, 'Example synopsis');
+      service.dispose();
+    });
+
     test('TV title matches the original name even when localized and punctuated', () async {
       final requests = <Uri>[];
       final service = _service(

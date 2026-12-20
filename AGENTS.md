@@ -564,6 +564,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 
 - **2026-12-20 — Marea build 42:** prefetch and decode public login posters before rotation, skip unavailable art, keep last valid art on failed refresh, bound memory and retry cooldown. Tests added to iOS CI; physical iPhone validation pending.
 
+- **2026-12-20 — Marea build 43:** accent-insensitive title matching (retains ñ), verified 2026 pickpocket movie alias, retry legacy cached misses without clearing successful metadata. Regression tests added; device validation pending.
+
 ## 10. Onboarding order for a fresh agent
 
 1. This file.

@@ -30,6 +30,7 @@ import '../up_next_overlay.dart';
 import '../library_episode_run.dart';
 import '../../library/local_library.dart';
 import '../../theme/marea_tv.dart';
+import '../../tv_focus.dart';
 import 'tv_audio_tracks.dart';
 import 'tv_platform.dart';
 import '../display_title.dart';
@@ -143,6 +144,8 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   void initState() {
     super.initState();
     RemotePlaybackHub.instance.attach(_remote);
+    FocusManager.instance.addListener(_recoverKeyboardFocus);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _recoverKeyboardFocus());
     if (_nativeViewport) {
       // Changing the navigator layout during a child build is illegal.
       // Acquire the unscaled viewport before creating the native video view.
@@ -577,12 +580,16 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     if (saveHistory) await _saveHistory();
     await _stopSession();
     await _disposeController();
-    if (mounted) await Navigator.of(context).maybePop();
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _togglePlay() async {
     final controller = _controller;
     if (controller == null || !_ready) return;
+    // Show controls immediately, even while the platform pause call runs.
+    _revealControls();
     if (controller.value.isPlaying) {
       await controller.pause();
     } else {
@@ -855,14 +862,26 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     _controlsTimer?.cancel();
     if (mounted) setState(() => _controlsVisible = true);
     if (_playing) {
-      _controlsTimer = Timer(const Duration(seconds: 4), () {
-        if (mounted) setState(() => _controlsVisible = false);
-      });
+      _controlsTimer = Timer(const Duration(seconds: 4), hideControls);
+    }
+  }
+
+  void _recoverKeyboardFocus() {
+    if (!mounted || _disposing || _error != null ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        _keyboardFocusNode.context == null || _keyboardFocusNode.hasFocus) {
+      return;
+    }
+    if (_hasUpNext && !_subtitlePanelVisible && _upNextFocusNode.context != null) {
+      _upNextFocusNode.requestFocus();
+    } else {
+      _keyboardFocusNode.requestFocus();
     }
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_recoverKeyboardFocus);
     RemotePlaybackHub.instance.detach(_remote);
     final release = _releaseNativeViewport;
     _releaseNativeViewport = null;
@@ -904,7 +923,13 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   @override
   void hideControls() {
     _controlsTimer?.cancel();
-    if (mounted) setState(() => _controlsVisible = false);
+    if (!mounted || _disposing) return;
+    // Return focus BEFORE the focused controls are removed from the tree.
+    if (ModalRoute.of(context)?.isCurrent == true && !_hasUpNext &&
+        !_subtitlePanelVisible) {
+      _keyboardFocusNode.requestFocus();
+    }
+    setState(() => _controlsVisible = false);
   }
 
   @override
@@ -956,15 +981,38 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   @override
   void focusPlayButton() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _playButtonFocusNode.requestFocus();
+      if (mounted && !_disposing && _ready && !_hasUpNext &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _playButtonFocusNode.requestFocus();
+      }
     });
+  }
+
+  void _handleBack() {
+    if (_disposing) return;
+    if (_subtitlePanelVisible) {
+      dismissSubtitleControls();
+      _keyboardFocusNode.requestFocus();
+    } else if (_hasUpNext) {
+      _dismissUpNext();
+    } else if (_controlsVisible && _playing) {
+      hideControls();
+    } else {
+      unawaited(_close());
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: _error != null ? _scaledChrome(_buildErrorView()) : _buildPlayerView(),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBack();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: _error != null ? _scaledChrome(_buildErrorView()) : _buildPlayerView(),
+      ),
     );
   }
 
@@ -1012,15 +1060,27 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
 
   // If native focus returns to the player root, recover the card on a
   // navigation press instead of seeking, changing volume or toggling play.
-  KeyEventResult _handleUpNextKey(FocusNode node, KeyEvent event) {
-    if (!_hasUpNext || _subtitlePanelVisible ||
-        (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+  KeyEventResult _handleRemoteKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack) {
-      if (event is KeyDownEvent) _dismissUpNext();
+    if (isTvBackKey(key)) {
+      if (event is KeyDownEvent) _handleBack();
       return KeyEventResult.handled;
+    }
+    if (!_hasUpNext || _subtitlePanelVisible) {
+      // On LG the volume keys are system-controlled: using Up/Down as
+      // volume shortcuts from the video root left no way to expose controls.
+      if (_ready && !_subtitlePanelVisible &&
+          (node.hasPrimaryFocus || !_controlsVisible) &&
+          (key == LogicalKeyboardKey.arrowUp ||
+           key == LogicalKeyboardKey.arrowDown)) {
+        _revealControls();
+        focusPlayButton();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
     }
     if (key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.arrowDown ||
@@ -1042,7 +1102,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     return PlayerKeyboardControls(
       handler: this,
       focusNode: _keyboardFocusNode,
-      onKeyEvent: _handleUpNextKey,
+      onKeyEvent: _handleRemoteKey,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -1050,7 +1110,18 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
             Center(
               child: AspectRatio(
                 aspectRatio: controller.value.aspectRatio,
-                child: VideoPlayer(controller),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    _revealControls();
+                    if (_hasUpNext) {
+                      _upNextFocusNode.requestFocus();
+                    } else {
+                      focusPlayButton();
+                    }
+                  },
+                  child: VideoPlayer(controller),
+                ),
               ),
             ),
           _scaledChrome(Stack(

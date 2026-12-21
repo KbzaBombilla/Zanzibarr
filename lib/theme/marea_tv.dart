@@ -66,6 +66,7 @@ class MareaTvScale extends StatelessWidget {
         child: MediaQuery(
           data: media.copyWith(
             size: logical,
+            navigationMode: NavigationMode.directional,
             devicePixelRatio: media.devicePixelRatio * effectiveScale,
             padding: media.padding / effectiveScale,
             viewPadding: media.viewPadding / effectiveScale,

@@ -12,6 +12,7 @@ import 'package:zanzibarr/settings/settings_screen.dart';
 import 'package:zanzibarr/src/rust/api/easynews.dart' show EasynewsConfigDto;
 import 'package:zanzibarr/src/rust/api/search.dart';
 import 'package:zanzibarr/update/update_service.dart';
+import 'package:zanzibarr/tv_focus.dart';
 
 import 'l10n_test_helper.dart';
 
@@ -201,6 +202,45 @@ Future<void> _dpadUp(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('TV Back returns through routes and OK activates focused controls',
+      (tester) async {
+    final navigator = GlobalKey<NavigatorState>();
+    var activated = false;
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: navigator,
+      builder: (_, child) =>
+          TvRemoteNavigation(navigatorKey: navigator, child: child!),
+      home: Scaffold(
+        body: TextButton(
+          autofocus: true,
+          onPressed: () => activated = true,
+          child: const Text('Home'),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    expect(activated, isTrue);
+    navigator.currentState!.push<void>(MaterialPageRoute(
+      builder: (_) => const Scaffold(body: Text('Catalog')),
+    ));
+    await tester.pumpAndSettle();
+    navigator.currentState!.push<void>(MaterialPageRoute(
+      builder: (_) => const Scaffold(body: Text('Details')),
+    ));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.browserBack,
+        physicalKey: PhysicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Details'), findsNothing);
+    expect(find.text('Catalog'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.goBack,
+        physicalKey: PhysicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Home'), findsOneWidget);
+    expect(navigator.currentState!.canPop(), isFalse);
+  });
+
   group('Ayarlar ekranı D-pad gezintisi', () {
     testWidgets(
       'açılışta odak dil seçicide başlar ve yukarı geri düğmesine çıkar',

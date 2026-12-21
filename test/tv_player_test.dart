@@ -173,6 +173,25 @@ void main() {
       expect(MareaTv.nativeVideoOwners.value, 0);
     });
 
+    testWidgets('webOS restores hidden controls and OK pauses playback',
+        (tester) async {
+      await pumpPlayer(tester, entryKey: 'direct:e1', platform: TvPlatform.webos);
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.byIcon(Icons.pause_rounded), findsNothing);
+      final before = video.pauseCalls;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(video.pauseCalls, before + 1);
+      expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
     testWidgets('opens the native stream and applies saved audio language', (
       tester,
     ) async {
@@ -486,6 +505,7 @@ class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
   int volumeCalls = 0;
   int mixCalls = 0;
   int playCalls = 0;
+  int pauseCalls = 0;
   Duration position = Duration.zero;
   final selectedAudioTrackIds = <int, String>{};
   final seekTargets = <Duration>[];
@@ -529,7 +549,10 @@ class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
   }
 
   @override
-  Future<void> pause(int playerId) async => _emitPlaying(playerId, false);
+  Future<void> pause(int playerId) async {
+    pauseCalls++;
+    _emitPlaying(playerId, false);
+  }
 
   void _emitPlaying(int playerId, bool playing) {
     _events[playerId]?.add(

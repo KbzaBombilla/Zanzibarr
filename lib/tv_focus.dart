@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -299,4 +301,66 @@ class _TvDpadTextFieldState extends State<TvDpadTextField> {
       child: field,
     );
   }
+}
+
+/// Native Back can arrive under several logical keys. Handle it before
+/// the platform exits, while keeping system Back at the app's root.
+bool isTvBackKey(LogicalKeyboardKey key) =>
+    key == LogicalKeyboardKey.goBack ||
+    key == LogicalKeyboardKey.browserBack ||
+    key == LogicalKeyboardKey.escape;
+
+class TvRemoteNavigation extends StatefulWidget {
+  const TvRemoteNavigation({super.key, required this.child, this.navigatorKey});
+  final Widget child;
+  final GlobalKey<NavigatorState>? navigatorKey;
+
+  @override
+  State<TvRemoteNavigation> createState() => _TvRemoteNavigationState();
+}
+
+class _TvRemoteNavigationState extends State<TvRemoteNavigation> {
+  bool _backHeld = false;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addEarlyKeyEventHandler(_back);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_back);
+    super.dispose();
+  }
+
+  KeyEventResult _back(KeyEvent event) {
+    if (!isTvBackKey(event.logicalKey)) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) {
+      final handled = _backHeld;
+      _backHeld = false;
+      return handled ? KeyEventResult.handled : KeyEventResult.ignored;
+    }
+    if (event is KeyRepeatEvent) {
+      return _backHeld ? KeyEventResult.handled : KeyEventResult.ignored;
+    }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final focused = FocusManager.instance.primaryFocus?.context;
+    final navigator = widget.navigatorKey?.currentState ??
+        (focused == null ? null : Navigator.maybeOf(focused));
+    _backHeld = navigator?.canPop() ?? false;
+    if (!_backHeld) return KeyEventResult.ignored;
+    // maybePop honors dialogs and the player's PopScope, including cancel.
+    unawaited(navigator!.maybePop());
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => Shortcuts(
+    shortcuts: const <ShortcutActivator, Intent>{
+      SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+      SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
+    },
+    child: widget.child,
+  );
 }

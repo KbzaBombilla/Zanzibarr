@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-21)
 
+**2026-12-21 — Marea build 48 (TV):** explicitly focus the home catalog when it mounts, set directional navigation, route native Back aliases through the navigator before default system handling, retain player focus when controls hide, and reveal controls with Up/Down or OK. Local TV focus and navigation tests use fake playback; CI and owner LG validation pending.
+
 **2026-12-21 — Marea build 47:** resolve missing saga artwork/titles for every exact positive movie ID, not only the first 16, and render each result immediately. Use shared persistent metadata cache with language-specific collection summaries separate from full records, three bounded by-ID workers, localized image fallback and incomplete collection repair. Retry unresolved artwork; opening a saga does not change library availability or watching progress. Synthetic regression cases cover 38 movies, incremental results, collection gaps, retries, language and disk cache. CI and device validation pending.
 
 **2026-12-21 — Marea build 46 (TV-only):** up-next card explicitly owns D-pad focus on native TV; Left/Right choose Cancel/Next, Down reaches Clear queue when present, Up or OK recovers focus from the player root, and Back cancels the offer. Focused actions have visible outlines. TV countdown is 30 seconds from actual EOF; mobile timing and existing credit guard remain unchanged. Added fake native-player regressions for focus recovery, remote cancellation/advance and countdown. CI and physical LG validation pending.
@@ -283,6 +285,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Build 48: owner reports remote navigation unavailable until Settings, invisible playback controls, and Back exiting the app. Dart focus and routing fixes added; verify real LG input delivery and hardware behavior (no physical TV available).
+
 - Build 47: the owner saw missing movie names and artwork after row 16 in Marvel. Fixed the hard 16-missing-ID limit and serial loading; real TMDB/device validation pending. Posters still depend on the image CDN when not in Flutter's image memory cache. No credentials or real video transfers used.
 
 - Build 46: verify remote button focus and OK/Back on physical LG, including countdown and return to normal controls after cancel. The local executor has no Flutter/Rust tools; CI is required.
@@ -354,6 +358,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Validate build 48 on LG: cold launch D-pad, return from catalog/details/settings, reveal and pause after timeout, and Back within the player and at app root.
 
 - Validate build 47 saga metadata loading and cache reuse on iOS and LG, including large curated sagas and previously partial TMDB collections.
 
@@ -615,6 +621,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-21 — Marea build 46:** prioritize native TV up-next focus, explicitly recover from player root, add visible focus and 30-second TV-only timer. Regression coverage uses fake backends, no real media or account tests. No release publication.
 
 - **2026-12-21 — Marea build 47:** remove saga metadata lookup cap, load progressively using bounded exact-ID requests and persistent localized summaries, retry incomplete artwork and preserve availability. Added mock and disk-cache regression tests to CI; no live provider validation.
+
+- **2026-12-21 — Marea build 48:** TV-only remote focus and Back handling, controls focus recovery and fake player/route regression tests. No release publication; LG hardware verification pending.
 
 ## 10. Onboarding order for a fresh agent
 

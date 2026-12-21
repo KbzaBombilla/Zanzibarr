@@ -207,7 +207,10 @@ class ZanzibarrApp extends StatelessWidget {
         darkTheme: MareaTheme.dark(),
         // TV: scale Flutter UI, but keep the native webOS video viewport at 1x.
         builder: MareaTv.enabled
-            ? (context, child) => MareaTvScale(nativeVideoAware: true, child: child!)
+            ? (context, child) => TvRemoteNavigation(
+                navigatorKey: navigatorKey,
+                child: MareaTvScale(nativeVideoAware: true, child: child!),
+              )
             : null,
         home: home ?? (requireAccount
             ? AccountGate(tv: MareaTv.enabled, child: HomeScreen(uiPreferences: controller))
@@ -351,6 +354,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   bool _pickingFile = false;
   bool _openingIndexer = false;
+  final _tvCatalogFocus = FocusNode(debugLabel: 'TV home catalog');
   late final PlaybackHistoryStore _historyStore =
       widget.historyStore ?? PlaybackHistoryStore();
   late final UpdateService _updateService =
@@ -360,6 +364,13 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.tvLayout ?? isNativeTvBuild()) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ModalRoute.of(context)?.isCurrent != false) {
+          _tvCatalogFocus.requestFocus();
+        }
+      });
+    }
     _loadHistory();
     AccountService.changes.addListener(_onProfileChanged);
     ProfileSync.shared.changes.addListener(_onProfileChanged);
@@ -375,6 +386,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _profileTimer?.cancel();
+    _tvCatalogFocus.dispose();
     AccountService.changes.removeListener(_onProfileChanged);
     ProfileSync.shared.changes.removeListener(_onProfileChanged);
     super.dispose();
@@ -661,6 +673,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (widget.tvLayout ?? isNativeTvBuild()) {
       return HolidayOverlay(child: _TvHome(
+        catalogFocus: _tvCatalogFocus,
         history: _history,
         busyIndexer: _openingIndexer,
         busyFile: _pickingFile,
@@ -817,6 +830,7 @@ Route<T> _fadeRoute<T>(Widget page, {bool opaque = true}) =>
 /// coral halo, the tide tint of what you were watching behind it.
 class _TvHome extends StatelessWidget {
   const _TvHome({
+    required this.catalogFocus,
     required this.history,
     required this.busyIndexer,
     required this.busyFile,
@@ -831,6 +845,7 @@ class _TvHome extends StatelessWidget {
   });
 
   final List<PlaybackHistoryEntry> history;
+  final FocusNode catalogFocus;
   final bool busyIndexer;
   final bool busyFile;
   final VoidCallback onCatalog;
@@ -876,6 +891,7 @@ class _TvHome extends StatelessWidget {
       _TvActionTile(
         primary: true,
         autofocus: true,
+        focusNode: catalogFocus,
         icon: cloudCatalog ? Icons.cloud_outlined : Icons.local_movies_rounded,
         title: cloudCatalog ? (es ? 'Biblioteca Cloud' : 'Cloud library') : l10n.catalogCardTitle,
         subtitle: cloudCatalog
@@ -1074,6 +1090,7 @@ class _TvActionTile extends StatelessWidget {
     required this.onPressed,
     this.primary = false,
     this.autofocus = false,
+    this.focusNode,
     this.busy = false,
   });
 
@@ -1083,6 +1100,7 @@ class _TvActionTile extends StatelessWidget {
   final VoidCallback onPressed;
   final bool primary;
   final bool autofocus;
+  final FocusNode? focusNode;
   final bool busy;
 
   @override
@@ -1111,6 +1129,7 @@ class _TvActionTile extends StatelessWidget {
               : null,
           child: InkWell(
             autofocus: autofocus,
+            focusNode: focusNode,
             onTap: busy ? null : onPressed,
             child: Padding(
               padding: const EdgeInsets.all(32),

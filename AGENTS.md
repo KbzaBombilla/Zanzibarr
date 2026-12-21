@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-21)
 
+**2026-12-21 — Marea build 46 (TV-only):** up-next card explicitly owns D-pad focus on native TV; Left/Right choose Cancel/Next, Down reaches Clear queue when present, Up or OK recovers focus from the player root, and Back cancels the offer. Focused actions have visible outlines. TV countdown is 30 seconds from actual EOF; mobile timing and existing credit guard remain unchanged. Added fake native-player regressions for focus recovery, remote cancellation/advance and countdown. CI and physical LG validation pending.
+
 **2026-12-21 — `dev/sagas-smart-intro` — owner-reported regression fixes (development only):** movie sagas now normalize positive movie IDs, deduplicate identical member sets, prefer curated ordering, and hide broader overlapping franchises when they add no available films. Series-only/empty cards are excluded. Explicit plausible closing-credit markers allow manual next; automatic countdown requires actual EOF, TV uses EOF only. Legacy toolbar titles hidden in the Marea screens; custom Now Watching banner retained, playback controls and engine badges kept. Regression tests added; 86 targeted Flutter tests passed on CI 50709587148, analyzer reported only 66 informational style lints (7 in touched files addressed in follow-up). No analyzer errors/warnings; device validation pending.
 
 
@@ -279,6 +281,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Build 46: verify remote button focus and OK/Back on physical LG, including countdown and return to normal controls after cancel. The local executor has no Flutter/Rust tools; CI is required.
+
 - 2026-12-21: owner reported premature next episode, duplicate/empty sagas and double playback titles. Fixed in development; verify on device with real credits metadata, TV EOF and existing catalog. No percentage fallback for up-next.
 
 
@@ -346,6 +350,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Validate build 46 TV-only up-next remote navigation and 30-second EOF countdown on CI and the owner's LG.
 
 - Validate the 2026-12-21 fixes on the development branch before integrating or packaging a definitive version.
 
@@ -599,6 +605,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-20 — `dev/sagas-smart-intro`:** phase 1–2 audit and 10 proposals (`design-preview/`), owner chose the recommended mix; phase 3 implemented movie identity progress, saga progress UI, high-confidence per-episode intro with undo, restyled up-next/now-watching, two rollback switches. 19 new tests (+6 opt-in renders); analyze clean; Flutter 556 pass / 13 pre-existing failures; cargo 352 pass. Not pushed, no build triggered.
 
 - **2026-12-21 — Marea development regression pass:** normalize movie-only sagas, deduplicate by membership, hide redundant expanded franchises, gate automatic next on EOF and remove legacy player title in both backends. New regression tests; no release or IPA packaging. Physical tests pending.
+
+- **2026-12-21 — Marea build 46:** prioritize native TV up-next focus, explicitly recover from player root, add visible focus and 30-second TV-only timer. Regression coverage uses fake backends, no real media or account tests. No release publication.
 
 ## 10. Onboarding order for a fresh agent
 

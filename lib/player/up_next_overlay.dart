@@ -71,6 +71,7 @@ class UpNextOverlay extends StatefulWidget {
     this.countdown = upNextCountdown,
     this.countdownEnabled = true,
     this.waitingForEnd = false,
+    this.remoteNextFocusNode,
   });
 
   final String entryName;
@@ -81,6 +82,8 @@ class UpNextOverlay extends StatefulWidget {
   final bool countdownEnabled;
   /// During verified credits this card is manual-only; EOF starts the timer.
   final bool waitingForEnd;
+  /// Native TV owns this node so the player can recover focus from its root.
+  final FocusNode? remoteNextFocusNode;
 
   @override
   State<UpNextOverlay> createState() => _UpNextOverlayState();
@@ -91,11 +94,21 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
   Timer? _timer;
   bool _finished = false;
   bool _foreground = true;
+  final _cancelFocus = FocusNode(debugLabel: 'Up next cancel');
+  final _clearFocus = FocusNode(debugLabel: 'Up next clear queue');
+  bool get _remote => widget.remoteNextFocusNode != null;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (_remote) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_finished && ModalRoute.of(context)?.isCurrent != false) {
+          widget.remoteNextFocusNode!.requestFocus();
+        }
+      });
+    }
     final state = WidgetsBinding.instance.lifecycleState;
     _foreground = state == null || state == AppLifecycleState.resumed;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -117,6 +130,8 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _cancelFocus.dispose();
+    _clearFocus.dispose();
     super.dispose();
   }
 
@@ -148,6 +163,42 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
     if (event.logicalKey == LogicalKeyboardKey.escape ||
         event.logicalKey == LogicalKeyboardKey.goBack) {
       _cancel();
+      return KeyEventResult.handled;
+    }
+    if (_remote) {
+      final key = event.logicalKey;
+      final next = widget.remoteNextFocusNode!;
+      if (key == LogicalKeyboardKey.arrowLeft) {
+        _cancelFocus.requestFocus();
+      } else if (key == LogicalKeyboardKey.arrowRight) {
+        next.requestFocus();
+      } else if (key == LogicalKeyboardKey.arrowUp) {
+        if (!_cancelFocus.hasFocus) next.requestFocus();
+      } else if (key == LogicalKeyboardKey.arrowDown) {
+        if (widget.onClearQueue != null) {
+          _clearFocus.requestFocus();
+        } else {
+          next.requestFocus();
+        }
+      } else if (key == LogicalKeyboardKey.select ||
+          key == LogicalKeyboardKey.enter ||
+          key == LogicalKeyboardKey.numpadEnter ||
+          key == LogicalKeyboardKey.space ||
+          key == LogicalKeyboardKey.gameButtonA) {
+        if (event is KeyDownEvent) {
+          if (_cancelFocus.hasFocus) {
+            _cancel();
+          } else if (_clearFocus.hasFocus) {
+            _clearQueue();
+          } else if (next.hasFocus) {
+            _play();
+          } else {
+            next.requestFocus();
+          }
+        }
+      } else {
+        return KeyEventResult.ignored;
+      }
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -224,6 +275,7 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
                       children: [
                         TextButton(
                           onPressed: _cancel,
+                          focusNode: _remote ? _cancelFocus : null,
                           style: TextButton.styleFrom(
                             foregroundColor: foreground,
                             backgroundColor: Colors.white.withValues(alpha: 0.08),
@@ -231,13 +283,14 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12)),
-                          ),
+                          ).copyWith(side: _remote ? _remoteFocusBorder : null),
                           child: Text(spanish ? 'Cancelar' : l10n.upNextFinish),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: _CountdownButton(
                             fill: elapsed,
+                            focusNode: widget.remoteNextFocusNode,
                             onPressed: _play,
                             label: spanish ? 'Siguiente capítulo' : l10n.upNextPlayNow,
                           ),
@@ -249,8 +302,10 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: _clearQueue,
+                          focusNode: _remote ? _clearFocus : null,
                           style: TextButton.styleFrom(
-                              foregroundColor: foreground.withValues(alpha: 0.7)),
+                              foregroundColor: foreground.withValues(alpha: 0.7))
+                              .copyWith(side: _remote ? _remoteFocusBorder : null),
                           child: Text(l10n.upNextClearQueue),
                         ),
                       ),
@@ -265,23 +320,31 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
   }
 }
 
+final _remoteFocusBorder = WidgetStateProperty.resolveWith<BorderSide?>(
+  (states) => states.contains(WidgetState.focused)
+      ? const BorderSide(color: Colors.white, width: 3)
+      : BorderSide.none,
+);
+
 /// Coral button that fills from left to right as the countdown runs.
 class _CountdownButton extends StatelessWidget {
   const _CountdownButton({required this.fill, required this.onPressed,
-      required this.label});
+      required this.label, this.focusNode});
   final double fill;
   final VoidCallback onPressed;
   final String label;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(12);
-    return Material(
+    final button = Material(
       color: MareaColors.coral.withValues(alpha: 0.35),
       borderRadius: radius,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        autofocus: true,
+        focusNode: focusNode,
+        autofocus: focusNode == null,
         onTap: onPressed,
         focusColor: Colors.white24,
         child: SizedBox(
@@ -301,6 +364,22 @@ class _CountdownButton extends StatelessWidget {
             ]),
           ),
         ),
+      ),
+    );
+    if (focusNode == null) return button;
+    return AnimatedBuilder(
+      animation: focusNode!,
+      child: button,
+      builder: (context, child) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(
+            color: focusNode!.hasFocus ? Colors.white : Colors.transparent,
+            width: 3,
+          ),
+        ),
+        child: child,
       ),
     );
   }

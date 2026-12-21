@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
@@ -95,6 +96,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
 
   final _keyboardFocusNode = FocusNode(debugLabel: 'TV player keyboard root');
   final _playButtonFocusNode = FocusNode(debugLabel: 'TV play button');
+  final _upNextFocusNode = FocusNode(debugLabel: 'TV next episode');
 
   VideoPlayerController? _controller;
   StreamInfo? _info;
@@ -488,6 +490,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       _upNext = null;
       _libraryUpNext = null;
     });
+    _keyboardFocusNode.requestFocus();
     // Capture the current entry and queue its watched/history write before
     // opening the next stream. A slow keychain must not stall playback.
     _historyTimer?.cancel();
@@ -870,6 +873,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     _historyTimer?.cancel();
     _keyboardFocusNode.dispose();
     _playButtonFocusNode.dispose();
+    _upNextFocusNode.dispose();
     unawaited(_stopSession());
     unawaited(_disposeController());
     super.dispose();
@@ -1006,11 +1010,39 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     );
   }
 
+  // If native focus returns to the player root, recover the card on a
+  // navigation press instead of seeking, changing volume or toggling play.
+  KeyEventResult _handleUpNextKey(FocusNode node, KeyEvent event) {
+    if (!_hasUpNext || _subtitlePanelVisible ||
+        (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack) {
+      if (event is KeyDownEvent) _dismissUpNext();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.gameButtonA) {
+      _upNextFocusNode.requestFocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   Widget _buildPlayerView() {
     final controller = _controller;
     return PlayerKeyboardControls(
       handler: this,
       focusNode: _keyboardFocusNode,
+      onKeyEvent: _handleUpNextKey,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -1059,32 +1091,35 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
                     backgroundColor: Colors.black54,
                   ),
                 ),
-              TvPlayerControls(
-                visible: _controlsVisible,
-                ready: _ready,
-                playing: _playing,
-                buffering: _buffering,
-                filename: _shownTitle,
-                showLegacyTitle: false,
-                playbackBadge: widget.platform.playerBadge,
-                status: _ready ? '$_status · ${widget.platform.playerBadge}' : _status,
-                position: _position,
-                duration: _duration,
-                rate: _rate,
-                volume: _volume,
-                volumeSupported: widget.platform.supportsInAppVolume,
-                audioTracks: _audioTracks,
-                subtitleEnabled: _subtitleEnabled,
-                playButtonFocusNode: _playButtonFocusNode,
-                onClose: () => unawaited(_close()),
-                onTogglePlay: () => unawaited(_togglePlay()),
-                onSeek: (target) => unawaited(_controller?.seekTo(target)),
-                onSeekRelative: (offset) => unawaited(_seekRelative(offset)),
-                onRate: (value) => unawaited(_setRate(value)),
-                onVolume: (value) => unawaited(_setVolume(value)),
-                onAudioTrack: (id) => unawaited(_selectAudioTrack(id)),
-                onToggleSubtitles: () => unawaited(_toggleSubtitles()),
-                onSearchSubtitles: () => unawaited(_openSubtitleSearch()),
+              ExcludeFocus(
+                excluding: _hasUpNext && !_subtitlePanelVisible,
+                child: TvPlayerControls(
+                  visible: _controlsVisible,
+                  ready: _ready,
+                  playing: _playing,
+                  buffering: _buffering,
+                  filename: _shownTitle,
+                  showLegacyTitle: false,
+                  playbackBadge: widget.platform.playerBadge,
+                  status: _ready ? '$_status · ${widget.platform.playerBadge}' : _status,
+                  position: _position,
+                  duration: _duration,
+                  rate: _rate,
+                  volume: _volume,
+                  volumeSupported: widget.platform.supportsInAppVolume,
+                  audioTracks: _audioTracks,
+                  subtitleEnabled: _subtitleEnabled,
+                  playButtonFocusNode: _playButtonFocusNode,
+                  onClose: () => unawaited(_close()),
+                  onTogglePlay: () => unawaited(_togglePlay()),
+                  onSeek: (target) => unawaited(_controller?.seekTo(target)),
+                  onSeekRelative: (offset) => unawaited(_seekRelative(offset)),
+                  onRate: (value) => unawaited(_setRate(value)),
+                  onVolume: (value) => unawaited(_setVolume(value)),
+                  onAudioTrack: (id) => unawaited(_selectAudioTrack(id)),
+                  onToggleSubtitles: () => unawaited(_toggleSubtitles()),
+                  onSearchSubtitles: () => unawaited(_openSubtitleSearch()),
+                ),
               ),
               if (_ready && !_subtitlePanelVisible && !_hasUpNext && _displayTitle != null)
                 NowWatchingBanner(
@@ -1102,6 +1137,8 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
               if (_hasUpNext && !_subtitlePanelVisible)
                 UpNextOverlay(
                   countdownEnabled: _completionHandled,
+                  countdown: const Duration(seconds: 30),
+                  remoteNextFocusNode: _upNextFocusNode,
                   entryName: _libraryUpNext ?? nowWatchingTitle(playbackTitleFromName(_upNext!.name,
                       languageCode: Localizations.localeOf(context).languageCode),
                       languageCode: Localizations.localeOf(context).languageCode),

@@ -58,6 +58,7 @@ class PlayerKeyboardControls extends StatelessWidget {
     required this.handler,
     required this.child,
     this.focusNode,
+    this.onKeyEvent,
   });
 
   final PlayerKeyboardHandler handler;
@@ -66,13 +67,19 @@ class PlayerKeyboardControls extends StatelessWidget {
   /// Dışarıdan verilen odak düğümü; TV modunda kontroller gizlenirken odak
   /// buraya geri çekilir (yoksa kumanda tuşları hiçbir düğüme ulaşmaz).
   final FocusNode? focusNode;
+  /// Optional overlay priority before global playback shortcuts.
+  final FocusOnKeyEventCallback? onKeyEvent;
 
   @override
   Widget build(BuildContext context) {
     return Focus(
       focusNode: focusNode,
       autofocus: true,
-      onKeyEvent: (node, event) => handlePlayerKeyEvent(node, event, handler),
+      onKeyEvent: (node, event) {
+        final result = onKeyEvent?.call(node, event);
+        if (result != null && result != KeyEventResult.ignored) return result;
+        return handlePlayerKeyEvent(node, event, handler);
+      },
       onFocusChange: (focused) {
         if (!focused) handler.endFastScan();
       },

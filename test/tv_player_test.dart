@@ -9,6 +9,8 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 import 'package:zanzibarr/player/media_preferences.dart';
 import 'package:zanzibarr/player/playback_history.dart';
 import 'package:zanzibarr/player/player_launcher.dart';
+import 'package:zanzibarr/player/player_keyboard_controls.dart';
+import 'package:zanzibarr/player/up_next_overlay.dart';
 import 'package:zanzibarr/player/tv/tv_audio_tracks.dart';
 import 'package:zanzibarr/player/tv/tv_platform.dart';
 import 'package:zanzibarr/player/tv/tv_player_controls.dart';
@@ -242,7 +244,7 @@ void main() {
     );
 
     testWidgets('native TV never offers next on percentage alone; cancellation survives EOF', (tester) async {
-      await pumpPlayer(tester, entryKey: 'direct:e1');
+      await pumpPlayer(tester, entryKey: 'direct:e1', platform: TvPlatform.webos);
       expect(find.text('Şimdi oynat'), findsNothing);
       video.position = const Duration(seconds: 59);
       for (var i = 0; i < 12; i++) {
@@ -254,10 +256,40 @@ void main() {
       video.complete(1);
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Şimdi oynat'), findsOneWidget);
-      await tester.tap(find.text('Bölümü bitir'));
-      await tester.pump(const Duration(seconds: 20));
+      // Simulate native webOS returning keyboard focus to the player root.
+      final root = tester.widget<PlayerKeyboardControls>(
+        find.byType(PlayerKeyboardControls),
+      ).focusNode!;
+      root.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      final overlay = tester.widget<UpNextOverlay>(find.byType(UpNextOverlay));
+      expect(overlay.remoteNextFocusNode!.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(overlay.remoteNextFocusNode!.hasFocus, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump(const Duration(seconds: 31));
       expect(find.text('Şimdi oynat'), findsNothing);
       expect(stream.beganKeys, ['direct:e1']);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('native TV waits thirty full seconds after EOF', (tester) async {
+      await pumpPlayer(tester, entryKey: 'direct:e1');
+      video.complete(1);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('30 sn içinde başlıyor'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 29));
+      expect(stream.beganKeys, ['direct:e1']);
+      expect(find.text('1 sn içinde başlıyor'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(stream.beganKeys, ['direct:e1', 'direct:e2']);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 2));
     });
@@ -299,7 +331,12 @@ void main() {
       }
       expect(find.text('Şimdi oynat'), findsOneWidget);
 
-      await tester.tap(find.text('Şimdi oynat'));
+      // Navigate away from the default action and back, then use the remote OK.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
       for (var i = 0; i < 40; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }

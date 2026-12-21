@@ -384,6 +384,11 @@ class PlayerScreenState extends State<PlayerScreen>
   @override
   Future<void> resumeForBackground() async {
     _backgroundPauseRequested = false;
+    if (_nextEof) {
+      _resumeWhenForeground = false;
+      _checkEpisodeEnd();
+      return;
+    }
     if (!_resumeWhenForeground || !_playbackReady) return;
     _resumeWhenForeground = false;
     try {
@@ -568,7 +573,7 @@ class PlayerScreenState extends State<PlayerScreen>
       languageCode: language,
     );
     if (quick.isNotEmpty && (_displayTitle == null || streamName != null)) {
-      setState(() => _displayTitle = quick);
+      _setDisplayTitle(quick);
     }
     final title = await resolvePlaybackTitle(
       widget.nzbPath,
@@ -579,7 +584,18 @@ class PlayerScreenState extends State<PlayerScreen>
         title.isEmpty || title == _displayTitle) {
       return;
     }
+    _setDisplayTitle(title);
+  }
+
+  void _setDisplayTitle(String title) {
     setState(() => _displayTitle = title);
+    if (widget.tabProfile != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_disposing && _displayTitle == title) {
+          PlaybackTitleChanged(title).dispatch(context);
+        }
+      });
+    }
   }
 
   @override
@@ -1092,7 +1108,7 @@ class PlayerScreenState extends State<PlayerScreen>
 
   void _checkEpisodeEnd() {
     if (!mounted || _disposing || !_playbackReady || _startupFailed ||
-        _nextAdvancing || _casting || _isPictureInPicture || _scrubbing ||
+        _nextAdvancing || _backgroundPauseRequested || _casting || _isPictureInPicture || _scrubbing ||
         _canvasEditing || _subtitleControlsVisible) {
       return;
     }
@@ -4318,7 +4334,7 @@ class PlayerScreenState extends State<PlayerScreen>
                     filename: _shownTitle,
                     showLegacyTitle: false,
                     status: _status,
-                    engineBadge: _engineStatus,
+                    engineBadge: widget.tabProfile != null ? null : _engineStatus,
                     position: _position,
                     duration: _duration,
                     rate: _rate,
@@ -4401,9 +4417,10 @@ class PlayerScreenState extends State<PlayerScreen>
                   // "Sıradaki bölüm" kartı kontrollerden bağımsızdır: bölüm
                   // sonunda kalan son kare üzerinde kendi odak zincirini
                   // kurar (D-pad gezintisi + Geri ile iptal).
-                  if (_hasUpNext && !_casting && !_isPictureInPicture && !_canvasEditing && !_subtitleControlsVisible)
+                  if (_hasUpNext && !_backgroundPauseRequested && !_casting && !_isPictureInPicture && !_canvasEditing && !_subtitleControlsVisible)
                     UpNextOverlay(
-                      countdownEnabled: _nextEof && !_scrubbing,
+                      countdown: widget.tabProfile != null ? desktopUpNextCountdown : upNextCountdown,
+                      countdownEnabled: _nextEof && !_scrubbing && !_backgroundPauseRequested,
                       waitingForEnd: !_nextEof,
                       entryName: _libraryUpNext ?? nowWatchingTitle(playbackTitleFromName(_upNext!.name,
                           languageCode: Localizations.localeOf(context).languageCode),

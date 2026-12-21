@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-21)
 
+**2026-12-21 — desktop player follow-up:** previous desktop run 50911167499: Windows portable artifact 17485753630, 20 regression tests and targeted analysis successful (informational lints remain); Apple Silicon job cancelled without an assigned runner. Desktop tab rail now uses human titles, single-tab label avoids duplication of the existing Marea banner, metadata changes notify the tab host, and technical badge is omitted from desktop playback chrome. Reuse shared intro, credits and next-episode overlays; desktop EOF countdown 30 seconds; inactive tabs must not advance. New player regressions and explicit arm64 macOS cross-compile on the available macos-26-intel host pending. No signing or distribution approval.
+
 **2026-12-21 — desktop corrections:** first-run Windows/macOS locale defaults to Spanish; saved locale respected and login offers explicit Spanish/English selection. Desktop account gate exposes existing six-digit account pairing with name Marea Desktop or email login; credentials remain separate via the authorized LAN setup screen. Empty catalog prominently offers phone setup. Fix diagnostic ListTile Material assertion and stabilize selected version by path. CI run 50908530021 Windows succeeded; desktop regression failed, macOS queued. New tests and desktop CI pending.
 
 **2026-12-21 — desktop development branch (not merged):** opt-in Windows/macOS catalog home with sidebar, cinematic hero, real grouped-quality grid and wide detail pane; reuses the existing account gate, Cloud/local library, favorites, saga discovery, history and player. A short-lived setup-only LAN receiver reuses the approved encrypted TV setup to receive the active provider and read-only Cloud access, after sign-in. No secrets in account sync; no remote playback/import endpoint in desktop setup. CI and native verification pending.
@@ -289,6 +291,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Desktop player: verify actual Windows/macOS single/multiple tabs, title resolution, mouse/keyboard controls and EOF transition with authorized local/catalog media. macos-26 runner cancelled without steps twice; cross-build arm64 on Intel proves compile only, not runtime or keychain entitlements. Signed/notarized distribution remains out of scope.
+
 - Desktop login and Spanish defaults: physical iPhone-to-Windows verification pending. Existing iPhone account menu is still named Link TV; it can authorize the same device code.
 
 - Desktop branch: verify resizing, mock quality playback and secure setup, real Windows firewall and macOS Keychain signing. Unsigned macOS builds are not distribution packages; never strip entitlements or claim a signed installer.
@@ -366,6 +370,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Desktop player: run added tab, clean-title, intro, controls and EOF regressions, verify arm64 executable architecture and Windows artifact, then physical Apple Silicon/Windows testing.
 
 - Retest desktop account code and catalog navigation with fake providers, then owner tests real iPhone pairing and read-only Cloud setup.
 
@@ -639,6 +645,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-21 — Desktop branch:** design A+B+C, explicit setup-only phone transfer via existing secure protocol, tests for desktop catalog and receiver endpoint restrictions. Not merged or released; validation pending.
 
 - **2026-12-21 — Desktop follow-up:** repair sidebar Material assertion, desktop login pairing and first-run Spanish locale, use stable selection path, expose empty catalog setup action. No change to iOS or TV branches. CI pending.
+
+- **2026-12-21 — Desktop player:** remove raw release names from workspace tabs, use existing Marea now-watching surface, keep technical diagnostics internal, add 30-second EOF-only desktop countdown and prevent hidden-tab transitions. Retry macOS via Intel host targeting arm64 explicitly; unsigned development compile only. New CI pending.
 
 ## 10. Onboarding order for a fresh agent
 

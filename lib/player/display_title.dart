@@ -32,10 +32,10 @@ String playbackTitleFromName(String raw, {String languageCode = 'es'}) {
     // A stray "%" in a release name: keep it as it is.
   }
   name = name.replaceAll(
-    RegExp(r'\.(nzb|mkv|mp4|m4v|avi|ts|m2ts|webm|mov)$', caseSensitive: false),
+    RegExp(r'(?:\.(?:nzb|mkv|mp4|m4v|avi|ts|m2ts|webm|mov))+$', caseSensitive: false),
     '',
   );
-  if (name.isEmpty) return '';
+  if (name.isEmpty || RegExp(r'^[a-f0-9]{16,}$', caseSensitive: false).hasMatch(name)) return '';
   final parsed = parseLibraryRelease(name);
   if (parsed.season != null && parsed.episode != null) {
     return formatPlaybackTitle(

@@ -9,6 +9,7 @@ import '../src/rust/api/streaming.dart';
 
 /// Bölüm sonunda otomatik geçişten önce beklenen süre.
 const upNextCountdown = Duration(seconds: 15);
+const desktopUpNextCountdown = Duration(seconds: 30);
 
 // Only explicit closing-credit chapter labels can offer a manual advance.
 // An unlabeled chapter or a percentage of duration is not evidence of credits.

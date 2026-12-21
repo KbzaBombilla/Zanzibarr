@@ -77,6 +77,26 @@ void main() {
   });
 
   group('UpNextOverlay', () {
+    testWidgets('desktop 30-second countdown starts only after EOF', (tester) async {
+      var played = false;
+      Widget card(bool eof) => _host(UpNextOverlay(
+        entryName: 'Episode 2',
+        countdown: desktopUpNextCountdown,
+        countdownEnabled: eof,
+        waitingForEnd: !eof,
+        onPlayNow: () => played = true,
+        onCancel: () {},
+      ));
+      await tester.pumpWithL10n(card(false));
+      await tester.pump(const Duration(seconds: 45));
+      expect(played, isFalse);
+      await tester.pumpWithL10n(card(true));
+      await tester.pump(const Duration(seconds: 29));
+      expect(played, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      expect(played, isTrue);
+    });
+
     testWidgets('başlığı, bölüm adını ve kalan süreyi gösterir', (
       tester,
     ) async {

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../search/search_screen.dart';
 import '../settings/provider_settings.dart';
+import 'display_title.dart';
 import 'playback_tab_controller.dart';
 import 'playback_tab_profile.dart';
 import 'player_launcher.dart';
@@ -184,7 +185,7 @@ class PlaybackTabsScreenState extends State<PlaybackTabsScreen> {
           nzbPath: nzbPath,
           entryKey: entryKey,
           profile: profile,
-          title: widget.titleBuilder?.call(nzbPath) ?? _basename(nzbPath),
+          title: widget.titleBuilder?.call(nzbPath) ?? _initialTitle(nzbPath),
         ),
       );
       _selectedIndex = _tabs.length - 1;
@@ -202,13 +203,15 @@ class PlaybackTabsScreenState extends State<PlaybackTabsScreen> {
         nzbPath: nzbPath,
         entryKey: entryKey,
         profile: profile,
-        title: widget.titleBuilder?.call(nzbPath) ?? _basename(nzbPath),
+        title: widget.titleBuilder?.call(nzbPath) ?? _initialTitle(nzbPath),
       ),
     );
   }
 
-  static String _basename(String path) =>
-      path.split(RegExp(r'[\\/]')).where((part) => part.isNotEmpty).last;
+  static String _initialTitle(String path) {
+    final title = playbackTitleFromName(path);
+    return title.isEmpty ? 'Marea' : title;
+  }
 
   void _pauseTab(int index) {
     if (index < 0 || index >= _tabs.length) return;
@@ -266,33 +269,44 @@ class PlaybackTabsScreenState extends State<PlaybackTabsScreen> {
 
   Widget _playerFor(_PlaybackTab tab) {
     final builder = widget.playerBuilder;
-    if (builder != null) {
-      return builder(
+    final player = builder != null ? builder(
         key: tab.key,
         nzbPath: tab.nzbPath,
         initialEntryKey: tab.entryKey,
         profile: tab.profile,
         onRequestClose: () => closeTab(tab.id),
-      );
-    }
-    return PlayerLauncher.create(
+      ) : PlayerLauncher.create(
       key: tab.key,
       nzbPath: tab.nzbPath,
       initialEntryKey: tab.entryKey,
       tabProfile: tab.profile,
       onRequestClose: () => closeTab(tab.id),
     );
+    return NotificationListener<PlaybackTitleChanged>(
+      key: ValueKey(tab.id),
+      onNotification: (notification) {
+        final title = notification.title.trim();
+        if (mounted && _tabs.contains(tab) && title.isNotEmpty && tab.title != title) {
+          setState(() => tab.title = title);
+        }
+        return true;
+      },
+      child: player,
+    );
   }
 
   Widget _tabButton(_PlaybackTab tab, bool selected) {
     final player = tab.key.currentState;
     if (player case final PlaybackTabController controller) {
+      // The title notification updates the tab after metadata resolves.
+      // A controller can also provide the current title when switching tabs.
       tab.title = controller.displayName;
     }
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(right: 4),
       child: Material(
+        key: ValueKey('playback-tab-${tab.id}'),
         color: selected
             ? scheme.primary.withValues(alpha: 0.18)
             : scheme.onSurface.withValues(alpha: 0.05),
@@ -306,9 +320,15 @@ class PlaybackTabsScreenState extends State<PlaybackTabsScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                Icon(Icons.movie_outlined, size: 15,
+                    color: selected ? scheme.primary : scheme.onSurfaceVariant),
+                const SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    tab.title,
+                    _tabs.length == 1
+                        ? (Localizations.localeOf(context).languageCode == 'es'
+                            ? 'Reproducción' : 'Playback')
+                        : tab.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

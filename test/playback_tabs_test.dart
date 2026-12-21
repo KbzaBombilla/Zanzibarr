@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/player/playback_tab_profile.dart';
+import 'package:zanzibarr/player/playback_tab_controller.dart';
 import 'package:zanzibarr/player/playback_tabs.dart';
 
 import 'l10n_test_helper.dart';
@@ -126,9 +127,33 @@ void main() {
     workspace.addTab('/tmp/c.nzb', profile: _profile(2));
     await tester.pump();
 
-    expect(find.text('a.nzb'), findsOneWidget);
+    expect(find.byKey(const ValueKey('playback-tab-1')), findsOneWidget);
     expect(find.widgetWithText(_FakePlayer, 'b.nzb'), findsOneWidget);
     expect(find.text('c.nzb'), findsNothing);
     expect(disposed, isEmpty);
   });
+  testWidgets('only human titles appear in the desktop tab rail', (tester) async {
+    final disposed = <String>[];
+    await tester.pumpWithL10n(PlaybackTabsScreen(
+      initialNzbPath: '/tmp/Faro.Norte.2022.2160p.WEB-DL.mkv.nzb',
+      profile: _profile(),
+      playerBuilder: _fakeBuilder(disposed),
+    ));
+    final first = find.byKey(const ValueKey('playback-tab-1'));
+    expect(find.descendant(of: first, matching: find.text('Playback')), findsOneWidget);
+    expect(find.descendant(of: first, matching: find.textContaining('.mkv')), findsNothing);
+    final state = tester.state<PlaybackTabsScreenState>(find.byType(PlaybackTabsScreen));
+    state.addTab('/tmp/Mareas.Vivas.S01E03.1080p.nzb', profile: _profile());
+    await tester.pump();
+    expect(find.descendant(of: first, matching: find.text('Faro Norte')), findsOneWidget);
+    final second = find.byKey(const ValueKey('playback-tab-2'));
+    expect(find.descendant(of: second, matching: find.text('Mareas Vivas · T1 · E3')), findsOneWidget);
+    const PlaybackTitleChanged('Marea renovada · T1 · E3')
+        .dispatch(tester.element(find.widgetWithText(_FakePlayer, 'Mareas.Vivas.S01E03.1080p.nzb')));
+    await tester.pump();
+    expect(find.descendant(of: second, matching: find.text('Marea renovada · T1 · E3')), findsOneWidget);
+    expect(find.descendant(of: second, matching: find.textContaining('.nzb')), findsNothing);
+    expect(disposed, isEmpty);
+  });
+
 }

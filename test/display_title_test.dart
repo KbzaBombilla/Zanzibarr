@@ -27,6 +27,11 @@ void main() {
       );
     });
 
+    test('drops stacked extensions and hides opaque hash names', () {
+      expect(playbackTitleFromName('Faro.Norte.2022.2160p.mkv.nzb'), 'Faro Norte');
+      expect(playbackTitleFromName('1234567890abcdefabcdef1234567890.mkv'), isEmpty);
+    });
+
     test('episodes become "Serie · T1 · E3"', () {
       expect(
         playbackTitleFromName('Mareas.Vivas.S01E03.1080p.WEB.x265-GRP.mkv'),

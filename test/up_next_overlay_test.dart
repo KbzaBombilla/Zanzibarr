@@ -26,15 +26,19 @@ void main() {
       expect(isEndCreditsTitle('Opening Credits'), isFalse);
       expect(isEndCreditsTitle('Post-Credits Scene'), isFalse);
       expect(isEndCreditsTitle('Chapter 12'), isFalse);
+      expect(isEndCreditsTitle('Ending'), isFalse);
+      expect(isEndCreditsTitle('Credits'), isFalse);
+      expect(isEndCreditsTitle('End Credits and final scene'), isFalse);
     });
-    test('uses embedded marker or falls back to 97 percent', () {
+    test('uses only plausible explicit markers; never estimates credits by percent', () {
       const marker = Duration(minutes: 38);
       expect(episodeEndThreshold(duration, creditsStart: marker), marker);
       expect(reachedEpisodeEnd(const Duration(minutes: 37), duration, creditsStart: marker), isFalse);
       expect(reachedEpisodeEnd(marker, duration, creditsStart: marker), isTrue);
-      expect(episodeEndThreshold(duration), const Duration(seconds: 2328));
-      expect(episodeEndThreshold(duration, creditsStart: const Duration(minutes: 2)),
-          const Duration(seconds: 2328));
+      expect(episodeEndThreshold(duration), isNull);
+      expect(reachedEpisodeEnd(const Duration(seconds: 2399), duration), isFalse);
+      expect(episodeEndThreshold(duration, creditsStart: const Duration(minutes: 2)), isNull);
+      expect(episodeEndThreshold(duration, creditsStart: const Duration(minutes: 32)), isNull);
       expect(episodeEndThreshold(Duration.zero), isNull);
     });
   });
@@ -186,6 +190,21 @@ void main() {
       await tester.pump(const Duration(seconds: 20));
       expect(played, isFalse);
       expect(find.text('15 sn içinde başlıyor'), findsOneWidget);
+    });
+
+    testWidgets('verified credits allow manual advance but never auto advance before EOF', (tester) async {
+      var played = false;
+      await tester.pumpWithL10n(_host(UpNextOverlay(
+        entryName: 'e02.mkv',
+        onPlayNow: () => played = true,
+        onCancel: () {},
+        waitingForEnd: true,
+      )));
+      await tester.pump(const Duration(seconds: 30));
+      expect(played, isFalse);
+      await tester.tap(find.text('Şimdi oynat'));
+      await tester.pump();
+      expect(played, isTrue);
     });
 
     testWidgets('Esc kartı kapatır (geri sayım iptal)', (tester) async {

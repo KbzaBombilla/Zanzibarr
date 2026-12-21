@@ -65,6 +65,7 @@ class GyuniPlayerChrome extends StatelessWidget {
     this.onOpenBrowser,
     this.onOpenExternalPlayer,
     this.engineBadge,
+    this.showLegacyTitle = true,
     this.onLoadExternalAudio,
     this.onLoadExternalSubtitle,
     this.playButtonFocusNode,
@@ -98,6 +99,7 @@ class GyuniPlayerChrome extends StatelessWidget {
   final String filename;
   final String status;
   final String? engineBadge;
+  final bool showLegacyTitle;
   final Duration position;
   final Duration duration;
   final double rate;
@@ -239,6 +241,7 @@ class GyuniPlayerChrome extends StatelessWidget {
                       children: [
                         _TopToolbar(
                           filename: filename,
+                          showLegacyTitle: showLegacyTitle,
                           engineBadge: engineBadge,
                           ready: ready,
                           canvasActive: canvasActive,
@@ -396,6 +399,7 @@ class _PeriodicPlaybackInfo extends StatelessWidget {
 class _TopToolbar extends StatelessWidget {
   const _TopToolbar({
     required this.filename,
+    required this.showLegacyTitle,
     required this.engineBadge,
     required this.ready,
     required this.canvasActive,
@@ -418,6 +422,7 @@ class _TopToolbar extends StatelessWidget {
 
   final String filename;
   final String? engineBadge;
+  final bool showLegacyTitle;
   final bool ready;
   final bool canvasActive;
   final bool subtitleControlsActive;
@@ -447,8 +452,8 @@ class _TopToolbar extends StatelessWidget {
         bottom: false,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final showFilename = constraints.maxWidth >= 520;
-            final showEngine = constraints.maxWidth >= 980;
+            final showFilename = showLegacyTitle && constraints.maxWidth >= 520;
+            final showEngine = constraints.maxWidth >= 980 && engineBadge != null;
             return Row(
               children: [
                 _ToolbarGroup(
@@ -460,13 +465,13 @@ class _TopToolbar extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (showFilename) ...[
+                if (showFilename || showEngine) ...[
                   const SizedBox(width: 9),
                   Expanded(
                     child: _ToolbarGroup(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       children: [
-                        Flexible(
+                        if (showFilename) Flexible(
                           child: Text(
                             filename,
                             maxLines: 1,
@@ -480,7 +485,7 @@ class _TopToolbar extends StatelessWidget {
                         ),
                         if (showEngine)
                           if (engineBadge case final badge?) ...[
-                            const SizedBox(width: 9),
+                            if (showFilename) const SizedBox(width: 9),
                             Flexible(
                               child: Text(
                                 badge,

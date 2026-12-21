@@ -10,6 +10,7 @@ import 'l10n_test_helper.dart';
 Widget _buildChrome({
   bool playing = true,
   bool buffering = false,
+  bool showLegacyTitle = true,
   double volume = 80,
   VoidCallback? onVideoTap,
   ValueChanged<int>? onDoubleTapSeek,
@@ -37,6 +38,7 @@ Widget _buildChrome({
           buffering: buffering,
           periodicInfoVisible: false,
           filename: 'ornek.mkv',
+          showLegacyTitle: showLegacyTitle,
           status: 'Hazır',
           position: const Duration(seconds: 30),
           duration: const Duration(minutes: 90),
@@ -84,6 +86,13 @@ Future<void> _doubleTapAt(WidgetTester tester, Offset location) async {
 }
 
 void main() {
+  testWidgets('Marea hides the old title but keeps playback controls', (tester) async {
+    await tester.pumpWidget(_buildChrome(showLegacyTitle: false, playing: false));
+    expect(find.text('ornek.mkv'), findsNothing);
+    expect(find.byTooltip('Oynatıcıyı kapat'), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+  });
+
   testWidgets('oynat düğmesi yalnız alt çubukta bir kez bulunur', (
     tester,
   ) async {

@@ -443,7 +443,8 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
 
   void _checkEpisodeEnd() {
     if (!mounted || _disposing || !_ready || _nextAdvancing) return;
-    final nearEnd = _completionHandled || reachedEpisodeEnd(_position, _duration);
+    // Native TV has no reliable chapter metadata: wait for actual EOF.
+    final nearEnd = _completionHandled;
     if (!nearEnd) {
       if (_hasUpNext) {
         setState(() {
@@ -1060,6 +1061,8 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
                 playing: _playing,
                 buffering: _buffering,
                 filename: _shownTitle,
+                showLegacyTitle: false,
+                playbackBadge: widget.platform.playerBadge,
                 status: _ready ? '$_status · ${widget.platform.playerBadge}' : _status,
                 position: _position,
                 duration: _duration,
@@ -1094,7 +1097,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
               if (_subtitlePanelVisible) _buildSubtitlePanel(),
               if (_hasUpNext && !_subtitlePanelVisible)
                 UpNextOverlay(
-                  countdownEnabled: _completionHandled || (_playing && !_buffering),
+                  countdownEnabled: _completionHandled,
                   entryName: _libraryUpNext ?? nowWatchingTitle(playbackTitleFromName(_upNext!.name,
                       languageCode: Localizations.localeOf(context).languageCode),
                       languageCode: Localizations.localeOf(context).languageCode),

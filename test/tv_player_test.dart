@@ -241,25 +241,28 @@ void main() {
       },
     );
 
-    testWidgets('credits prompt appears before EOF and cancellation survives EOF', (tester) async {
+    testWidgets('native TV never offers next on percentage alone; cancellation survives EOF', (tester) async {
       await pumpPlayer(tester, entryKey: 'direct:e1');
       expect(find.text('Şimdi oynat'), findsNothing);
       video.position = const Duration(seconds: 59);
       for (var i = 0; i < 12; i++) {
         await tester.pump(const Duration(milliseconds: 80));
       }
-      expect(find.text('Şimdi oynat'), findsOneWidget);
-      await tester.tap(find.text('Bölümü bitir'));
-      await tester.pump();
+      expect(find.text('Şimdi oynat'), findsNothing);
+      await tester.pump(const Duration(seconds: 20));
+      expect(stream.beganKeys, ['direct:e1']);
       video.complete(1);
       await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Şimdi oynat'), findsOneWidget);
+      await tester.tap(find.text('Bölümü bitir'));
+      await tester.pump(const Duration(seconds: 20));
       expect(find.text('Şimdi oynat'), findsNothing);
       expect(stream.beganKeys, ['direct:e1']);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 2));
     });
 
-    testWidgets('credit advance does not wait for a slow watched write', (tester) async {
+    testWidgets('EOF advance does not wait for a slow watched write', (tester) async {
       await pumpPlayer(tester, entryKey: 'direct:e1');
       final gate = Completer<void>();
       watched.writeGate = gate;
@@ -267,6 +270,9 @@ void main() {
       for (var i = 0; i < 12; i++) {
         await tester.pump(const Duration(milliseconds: 80));
       }
+      expect(find.text('Şimdi oynat'), findsNothing);
+      video.complete(1);
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Şimdi oynat'), findsOneWidget);
       await tester.tap(find.text('Şimdi oynat'));
       video.position = Duration.zero;
@@ -321,7 +327,9 @@ void main() {
           playing: false,
           buffering: false,
           filename: 'demo.mkv',
-          status: 'ready',
+          status: 'ready demo.mkv',
+          showLegacyTitle: false,
+          playbackBadge: 'webOS',
           position: const Duration(seconds: 3),
           duration: const Duration(seconds: 20),
           rate: 1,
@@ -343,6 +351,8 @@ void main() {
       ),
     );
     expect(find.byIcon(Icons.volume_up_rounded), findsNothing);
+    expect(find.textContaining('demo.mkv'), findsNothing);
+    expect(find.text('webOS'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.play_arrow_rounded));
     await tester.tap(find.byIcon(Icons.subtitles_outlined));
     expect(playCount, 1);

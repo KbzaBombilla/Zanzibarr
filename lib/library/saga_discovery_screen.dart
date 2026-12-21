@@ -108,7 +108,7 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
       merged.add(SagaDefinition(row.key,names[row.key]!, 'estreno', ids, ids));
     }
     final available = _entries.keys.toSet();
-    return merged.where((saga) => saga.available(available).length >= 2).toList();
+    return normalizeMovieSagas(merged, available);
   }
 
   Widget _poster(DiscoveryEntry entry, {double width = 48}) => SizedBox(
@@ -159,8 +159,8 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
                     ChoiceChip(label: Text(_t('Por estreno', 'Release order')),
                       selected: releaseOrder, onSelected: (_) => setPageState(() => releaseOrder = true)),
                   ]),
-                  Text(_t('Orden orientativo por título; las series pueden tener cruces entre episodios.',
-                    'Suggested title order; episode crossovers may require interleaving.')),
+                  Text(_t('Orden orientativo de las películas.',
+                    'Suggested movie order.')),
                 ],
               ])),
             for (var i = 0; i < ids.length; i++) _item(_entries[ids[i]]!, i+1),

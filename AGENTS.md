@@ -102,7 +102,10 @@ Release pipeline (v1.4+):
 
 Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open NZB directly at startup), `ZANZIBARR_DEBUG_PROBE=1` (dump video params + audio tracks to stdout).
 
-## 6. Current state (updated 2026-12-20)
+## 6. Current state (updated 2026-12-21)
+
+**2026-12-21 — `dev/sagas-smart-intro` — owner-reported regression fixes (development only):** movie sagas now normalize positive movie IDs, deduplicate identical member sets, prefer curated ordering, and hide broader overlapping franchises when they add no available films. Series-only/empty cards are excluded. Explicit plausible closing-credit markers allow manual next; automatic countdown requires actual EOF, TV uses EOF only. Legacy toolbar titles hidden in the Marea screens; custom Now Watching banner retained, playback controls and engine badges kept. Regression tests added; device validation pending.
+
 
 **2026-12-20 — branch `dev/sagas-smart-intro` (not merged, not pushed; owner approved the recommended combination S0+S4+S2 / P4+P3+P1 from `design-preview/`):**
 - Movie progress by TMDB identity `tmdb:<id>` (`lib/library/movie_progress.dart`, key `marea.movie_progress.v1`, per profile via `ProfilePlaybackStorage`): 1080p/4K share it; resume crosses copies only when durations match (±90 s or 1.5 %); seen = finished or ≥92 %; manual «vista/pendiente» wins. Per-file history untouched.
@@ -276,6 +279,9 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- 2026-12-21: owner reported premature next episode, duplicate/empty sagas and double playback titles. Fixed in development; verify on device with real credits metadata, TV EOF and existing catalog. No percentage fallback for up-next.
+
+
 - `dev/sagas-smart-intro`: with smart intro on, a season mark alone no longer shows «Saltar intro» on other episodes (by design: cold opens). Users must mark each episode or rely on matching chapters until passive fingerprinting exists. Audio fingerprinting needs libmpv `ao=pcm` on iOS — not verified. Clippy (Rust 1.100) reports 2 `chunks_exact_to_as_chunks` errors in existing Rust code, unrelated to this branch. 13 Flutter tests fail on Windows before and after this branch (shell/signing scripts, unbuilt Rust lib, 2 quality tests from c955794).
 
 - Marea quality filtering is presentation-only; cloud objects and playback history are intentionally retained. Physical device verification is pending.
@@ -340,6 +346,9 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Validate the 2026-12-21 fixes on the development branch before integrating or packaging a definitive version.
+
 
 - `dev/sagas-smart-intro`: owner review of real renders (`design_previews/marea_25/`), then a test build on request; next intro phase = passive fingerprint of already-downloaded audio (no extra data), confidence calibrated on owner-authorised material.
 
@@ -588,6 +597,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-20 — Marea build 45:** collapse quality choices by recognized resolution, choose strongest Castilian/dual copy, hide unrecognized variants when a known option exists, and remove alternative-copy lists. Unknown-only titles retain one playable fallback; no R2 deletion or playback history changes. Regression tests updated; CI/device validation pending.
 
 - **2026-12-20 — `dev/sagas-smart-intro`:** phase 1–2 audit and 10 proposals (`design-preview/`), owner chose the recommended mix; phase 3 implemented movie identity progress, saga progress UI, high-confidence per-episode intro with undo, restyled up-next/now-watching, two rollback switches. 19 new tests (+6 opt-in renders); analyze clean; Flutter 556 pass / 13 pre-existing failures; cargo 352 pass. Not pushed, no build triggered.
+
+- **2026-12-21 — Marea development regression pass:** normalize movie-only sagas, deduplicate by membership, hide redundant expanded franchises, gate automatic next on EOF and remove legacy player title in both backends. New regression tests; no release or IPA packaging. Physical tests pending.
 
 ## 10. Onboarding order for a fresh agent
 

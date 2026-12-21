@@ -10,22 +10,23 @@ import '../src/rust/api/streaming.dart';
 /// Bölüm sonunda otomatik geçişten önce beklenen süre.
 const upNextCountdown = Duration(seconds: 15);
 
-// Only explicit end-credit labels near the end are trusted. Generic chapter
-// numbers, opening titles and post-credit scenes are not credit markers.
+// Only explicit closing-credit chapter labels can offer a manual advance.
+// An unlabeled chapter or a percentage of duration is not evidence of credits.
 bool isEndCreditsTitle(String title) {
   final normalized = title.toLowerCase().trim();
-  if (RegExp(r'\b(opening|intro|post|after|mid|inicio|apertura|escena)\b')
-      .hasMatch(normalized)) return false;
-  return RegExp(r'\b(end credits?|closing credits?|final credits?|credits?|cr[eé]ditos(?: finales)?|ending|outro)\b')
+  return RegExp(r'^(?:\d+\s*[-.:]\s*)?(?:end credits?|closing credits?|final credits?|cr[eé]ditos finales|t[ií]tulos? de cr[eé]dito finales)$')
       .hasMatch(normalized);
 }
 
 Duration? episodeEndThreshold(Duration duration, {Duration? creditsStart}) {
-  if (duration < const Duration(minutes: 1)) return null;
-  if (creditsStart != null &&
-      creditsStart.inMilliseconds >= duration.inMilliseconds * 0.75 &&
-      creditsStart < duration) return creditsStart;
-  return Duration(milliseconds: (duration.inMilliseconds * 0.97).ceil());
+  if (duration < const Duration(minutes: 1) || creditsStart == null) return null;
+  final remaining = duration - creditsStart;
+  // Reject suspiciously early markers. No threshold at all without evidence.
+  if (creditsStart.inMilliseconds < duration.inMilliseconds * 0.90 ||
+      remaining <= Duration.zero || remaining > const Duration(minutes: 3)) {
+    return null;
+  }
+  return creditsStart;
 }
 
 bool reachedEpisodeEnd(Duration position, Duration duration, {Duration? creditsStart}) {
@@ -69,6 +70,7 @@ class UpNextOverlay extends StatefulWidget {
     this.onClearQueue,
     this.countdown = upNextCountdown,
     this.countdownEnabled = true,
+    this.waitingForEnd = false,
   });
 
   final String entryName;
@@ -77,6 +79,8 @@ class UpNextOverlay extends StatefulWidget {
   final VoidCallback? onClearQueue;
   final Duration countdown;
   final bool countdownEnabled;
+  /// During verified credits this card is manual-only; EOF starts the timer.
+  final bool waitingForEnd;
 
   @override
   State<UpNextOverlay> createState() => _UpNextOverlayState();
@@ -95,7 +99,7 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
     final state = WidgetsBinding.instance.lifecycleState;
     _foreground = state == null || state == AppLifecycleState.resumed;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || !_foreground || !widget.countdownEnabled || _remaining <= 0 ||
+      if (!mounted || !_foreground || !widget.countdownEnabled || widget.waitingForEnd || _remaining <= 0 ||
           ModalRoute.of(context)?.isCurrent == false) return;
       setState(() => _remaining--);
       if (_remaining <= 0) _play();
@@ -191,7 +195,9 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
                           ),
                         ),
                         Text(
-                          spanish ? 'Empieza en $_remaining s' : l10n.upNextStarting(_remaining),
+                          widget.waitingForEnd
+                              ? (spanish ? 'Al terminar el capítulo' : 'After the episode ends')
+                              : (spanish ? 'Empieza en $_remaining s' : l10n.upNextStarting(_remaining)),
                           style: TextStyle(
                             color: foreground.withValues(alpha: 0.5),
                             fontSize: 12,

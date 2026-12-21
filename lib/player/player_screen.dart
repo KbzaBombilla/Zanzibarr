@@ -1044,7 +1044,7 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   // Read only the demuxer's existing chapter metadata. No extra stream or
-  // content scan is started. Unknown/unnamed chapters use the percentage.
+  // content scan is started. Unknown/unnamed chapters wait for actual EOF.
   Future<void> _readCreditsMarker() async {
     final generation = _bufferGeneration;
     final markers = <Duration>[];
@@ -1120,7 +1120,10 @@ class PlayerScreenState extends State<PlayerScreen>
   void _onCompleted(bool completed) {
     if (!mounted || _disposing || _startupFailed || !_playbackReady || _nextAdvancing) return;
     if (!completed) {
-      _nextEof = false;
+      if (_nextEof) {
+        setState(() => _nextEof = false);
+        _checkEpisodeEnd();
+      }
       return;
     }
     if (!_nextEof) unawaited(_saveHistoryPosition(finished: true));
@@ -4305,8 +4308,9 @@ class PlayerScreenState extends State<PlayerScreen>
                     buffering: _buffering,
                     volume: _volume,
                     periodicInfoVisible: _periodicInfoVisible,
-                    // The chrome only ever shows the human title.
+                    // The custom NowWatchingBanner is the only playback title.
                     filename: _shownTitle,
+                    showLegacyTitle: false,
                     status: _status,
                     engineBadge: _engineStatus,
                     position: _position,
@@ -4393,7 +4397,8 @@ class PlayerScreenState extends State<PlayerScreen>
                   // kurar (D-pad gezintisi + Geri ile iptal).
                   if (_hasUpNext && !_casting && !_isPictureInPicture && !_canvasEditing && !_subtitleControlsVisible)
                     UpNextOverlay(
-                      countdownEnabled: _nextEof || (_playing && !_buffering && !_scrubbing),
+                      countdownEnabled: _nextEof && !_scrubbing,
+                      waitingForEnd: !_nextEof,
                       entryName: _libraryUpNext ?? nowWatchingTitle(playbackTitleFromName(_upNext!.name,
                           languageCode: Localizations.localeOf(context).languageCode),
                           languageCode: Localizations.localeOf(context).languageCode),

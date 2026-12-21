@@ -16,6 +16,8 @@ class TvPlayerControls extends StatelessWidget {
     required this.buffering,
     required this.filename,
     required this.status,
+    this.showLegacyTitle = true,
+    this.playbackBadge,
     required this.position,
     required this.duration,
     required this.rate,
@@ -41,6 +43,8 @@ class TvPlayerControls extends StatelessWidget {
   final bool buffering;
   final String filename;
   final String status;
+  final bool showLegacyTitle;
+  final String? playbackBadge;
   final Duration position;
   final Duration duration;
   final double rate;
@@ -112,7 +116,7 @@ class TvPlayerControls extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      if (showLegacyTitle) Text(
                         filename,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -122,8 +126,8 @@ class TvPlayerControls extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      Text(
-                        status,
+                      if (showLegacyTitle || playbackBadge != null) Text(
+                        showLegacyTitle ? status : playbackBadge!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

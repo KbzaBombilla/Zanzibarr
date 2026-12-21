@@ -21,6 +21,7 @@ import '../player/player_launcher.dart';
 import '../player/playback_history.dart';
 import '../remote/library_sync.dart';
 import '../remote/send_to_tv.dart';
+import '../remote/configure_desktop.dart';
 import '../theme/marea_glass.dart';
 import '../theme/marea_theme.dart';
 import '../theme/marea_tv.dart';
@@ -1243,6 +1244,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             subtitle: Text(_label('Copia tu configuración mediante un código seguro.',
               'Copy your settings with a secure code.')),
             onTap: _busy || _loading ? null : () => unawaited(showConfigureMareaTv(context)),
+          ),
+          if (SendToTv.enabled) ListTile(
+            leading: const Icon(Icons.computer_rounded),
+            title: Text(_label('Configurar ordenador', 'Set up a computer')),
+            subtitle: Text(_label('Windows o Mac con un solo código, sin correo ni contraseña.',
+              'Windows or Mac with one code, no email or password.')),
+            onTap: _busy || _loading ? null : () => unawaited(showConfigureMareaDesktop(context)),
           ),
           if (!_store.cloudOnly && SendToTv.enabled) ListTile(
             leading: const Icon(Icons.connected_tv_rounded),

@@ -91,12 +91,27 @@ class DeviceSetupChallenge {
     return difference == 0;
   }
 
-  Future<Map<String, Object?>> seal(Map<String, Object?> data) async {
+  Future<Map<String, Object?>> seal(Map<String, Object?> data) =>
+      _seal(data, 'encryption', binding);
+
+  Future<Map<String, Object?>> open(Map<String, Object?> envelope) =>
+      _open(envelope, 'encryption', binding);
+
+  /// Receiver → phone direction (desktop setup reply). Its own key and AAD,
+  /// so a phone envelope can never be reflected back as a reply.
+  Future<Map<String, Object?>> sealReply(Map<String, Object?> data) =>
+      _seal(data, 'reply-encryption', '$binding:reply');
+
+  Future<Map<String, Object?>> openReply(Map<String, Object?> envelope) =>
+      _open(envelope, 'reply-encryption', '$binding:reply');
+
+  Future<Map<String, Object?>> _seal(
+      Map<String, Object?> data, String purpose, String aad) async {
     final algorithm = crypt.AesGcm.with256bits();
     final box = await algorithm.encrypt(
       utf8.encode(jsonEncode(data)),
-      secretKey: crypt.SecretKey(_key('encryption')),
-      aad: utf8.encode(binding),
+      secretKey: crypt.SecretKey(_key(purpose)),
+      aad: utf8.encode(aad),
     );
     return {
       'id': id,
@@ -106,7 +121,8 @@ class DeviceSetupChallenge {
     };
   }
 
-  Future<Map<String, Object?>> open(Map<String, Object?> envelope) async {
+  Future<Map<String, Object?>> _open(
+      Map<String, Object?> envelope, String purpose, String aad) async {
     if (envelope['id'] != id) throw const FormatException('Invalid setup session');
     final nonce = base64Decode(envelope['nonce'] as String);
     final cipher = base64Decode(envelope['ciphertext'] as String);
@@ -116,8 +132,8 @@ class DeviceSetupChallenge {
     }
     final plain = await crypt.AesGcm.with256bits().decrypt(
       crypt.SecretBox(cipher, nonce: nonce, mac: crypt.Mac(mac)),
-      secretKey: crypt.SecretKey(_key('encryption')),
-      aad: utf8.encode(binding),
+      secretKey: crypt.SecretKey(_key(purpose)),
+      aad: utf8.encode(aad),
     );
     final value = jsonDecode(utf8.decode(plain));
     if (value is! Map<String, Object?>) throw const FormatException('Invalid setup');

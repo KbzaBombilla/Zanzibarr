@@ -5,6 +5,7 @@
 - La barra inferior del iPhone pasa a pestañas arriba (Inicio · Catálogo · Seguir viendo · Mi lista) con atajos Ctrl/⌘+1…4 y Ctrl/⌘+, para Ajustes. La ventana sigue siendo normal (no pantalla completa).
 - En ventanas anchas el carrusel «Para esta noche» muestra una fila de carteles y los botones no se estiran; el móvil no cambia.
 - Interruptor «Inicio de escritorio» en Ajustes (solo escritorio) para volver al inicio anterior.
+- «Configurar con el móvil» en Windows/Mac: el ordenador muestra un código de 6 dígitos y, al escribirlo en el iPhone (Ajustes → «Configurar ordenador»), recibe cifrados la cuenta Usenet activa, el acceso de lectura a la Biblioteca Cloud, las claves de metadatos y queda vinculada la cuenta Marea. Sin correo ni contraseña. Misma Wi-Fi; si el iPhone no lo encuentra, se puede escribir la IP que muestra el ordenador. El correo y la contraseña siguen disponibles.
 
 ## [Sin publicar] — rama `dev/sagas-smart-intro` (2026-12-20)
 - Sagas con progreso: indicador de marea (lo visto de lo disponible y, en el aro, de la saga entera), línea de etapas por película, «Continuar · título» y cuánto tiempo queda. Se ven también las películas de la saga que no tienes, sin botón de reproducir y sin descargar nada.

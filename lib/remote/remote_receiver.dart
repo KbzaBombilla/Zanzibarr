@@ -141,6 +141,7 @@ class MareaRemoteReceiver {
     this.showSetupCode,
     this.hideSetupCode,
     this.applySetup,
+    this.setupOnly = false,
   })  : _library = library ?? LocalLibraryStore.shared,
         _keys = keys ?? SecureRemoteKeyStore(),
         _hub = hub ?? RemotePlaybackHub.instance,
@@ -149,6 +150,8 @@ class MareaRemoteReceiver {
 
   final RemoteReceiverHost host;
   final String deviceName;
+  /// Desktop imports expose pairing and setup only, never playback or NZB transfer.
+  final bool setupOnly;
   final int port;
   final LocalLibraryStore _library;
   final RemoteKeyStore _keys;
@@ -201,6 +204,10 @@ class MareaRemoteReceiver {
       if (!path.startsWith(kRemotePrefix)) throw const _HttpError(404, 'not found');
       final route = path.substring(kRemotePrefix.length);
       final method = request.method.toUpperCase();
+      if (setupOnly && !const {'/hello', '/pair/start', '/pair/finish',
+        '/setup/start', '/setup/reveal', '/setup/finish', '/setup/cancel'}.contains(route)) {
+        throw const _HttpError(404, 'not found');
+      }
       Object? result;
       if (method == 'GET' && route == '/hello') {
         result = {

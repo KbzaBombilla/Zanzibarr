@@ -199,6 +199,36 @@ void main() {
     expect(applied, isEmpty);
   });
 
+  test('desktop setup-only receiver refuses playback and library endpoints', () async {
+    await receiver.stop();
+    receiver = MareaRemoteReceiver(
+      host: host, deviceName: 'Marea Desktop', keys: keys, library: LocalLibraryStore(directory: root),
+      hub: hub, port: 0, address: InternetAddress.loopbackIPv4, setupOnly: true,
+      showSetupCode: (code, approve, cancel) {
+        setupCode = code;
+        approveSetup = approve;
+      },
+      applySetup: (data) async { applied.add(data); return 42; },
+    );
+    await receiver.start();
+    tv = MareaTv(id: 'x', name: 'x', host: '127.0.0.1', port: receiver.boundPort!);
+    final paired = await pair();
+    final challenge = await client.startDeviceSetup(paired);
+    final code = setupCode!;
+    approveSetup!();
+    expect(await client.finishDeviceSetup(paired, challenge, code, {'version': 1}), 42);
+    final http = HttpClient();
+    try {
+      for (final route in ['/play', '/library/import', '/control', '/status']) {
+        final request = await http.post('127.0.0.1', tv.port, '$kRemotePrefix$route');
+        final response = await request.close();
+        expect(response.statusCode, 404);
+        await response.drain<void>();
+      }
+    } finally { http.close(force: true); }
+    expect(host.opened, isNull);
+  });
+
   test('hello identifies the TV', () async {
     final found = await client.hello('127.0.0.1', port: tv.port);
     expect(found!.name, 'Marea TV (LG)');

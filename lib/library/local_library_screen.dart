@@ -34,6 +34,7 @@ import 'version_info.dart';
 import 'quality_pills.dart';
 import 'version_picker.dart';
 import 'saga_discovery_screen.dart';
+import 'desktop_library_widgets.dart';
 
 /// "NZB kitaplığım": kitaplık klasöründeki (ve Windows/Linux'ta eklenen
 /// klasörlerdeki) NZB'leri afiş ızgarası olarak gösterir; dokununca oynatır.
@@ -44,6 +45,11 @@ class LocalLibraryScreen extends StatefulWidget {
     this.store,
     this.metadata,
     this.catalogHome = false,
+    this.desktopLayout = false,
+    this.onOpenFile,
+    this.onIndexer,
+    this.onDiscover,
+    this.onImportSettings,
     this.managementOnly = false,
     this.onSettings,
     this.historyContent,
@@ -56,6 +62,11 @@ class LocalLibraryScreen extends StatefulWidget {
   final LocalLibraryStore? store;
   final MetadataService? metadata;
   final bool catalogHome;
+  final bool desktopLayout;
+  final VoidCallback? onOpenFile;
+  final VoidCallback? onIndexer;
+  final VoidCallback? onDiscover;
+  final Future<void> Function()? onImportSettings;
   final bool managementOnly;
   final Future<void> Function()? onSettings;
   final Widget? historyContent;
@@ -102,6 +113,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   // Catalog tab requested from a home "See all" link (0 movies, 1 series).
   int _catalogTab = 0;
   int _catalogTabRequest = 0;
+  String? _desktopSelection;
   Set<String> _favorites = <String>{};
   Set<String> _watchedSeriesPaths = const {};
   int _watchGeneration = 0;
@@ -1267,6 +1279,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         ]),
       );
     }
+    if (widget.desktopLayout) return _buildDesktop(context, l10n);
     return DefaultTabController(
       length: 2,
       // İçerik yalnızca dizilerse doğrudan Diziler sekmesi açılsın.
@@ -1395,6 +1408,277 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
 
   /// Home tint behind the whole catalog scaffold; flat page colour on the
   /// other destinations.
+
+  void _desktopNavigate(int destination, {int tab = 0}) {
+    _searchController.clear();
+    setState(() {
+      _destination = destination;
+      _catalogTab = tab;
+      _query = '';
+      _desktopSelection = null;
+      _clearFilters();
+    });
+  }
+
+  Widget _buildDesktop(BuildContext context, AppLocalizations l10n) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: LayoutBuilder(builder: (context, constraints) {
+          final compact = constraints.maxWidth < 900;
+          final wide = constraints.maxWidth >= 1180;
+          final view = _view();
+          final seriesTab = _catalogTab == 1;
+          final selected = !seriesTab && _destination != _home &&
+                  _destination != 1
+              ? view.movies.where((item) =>
+                    _movieGroupKey(item) == _desktopSelection).firstOrNull
+              : null;
+          final nav = [
+            (Icons.home_outlined, _label('Inicio', 'Home'), _destination == _home,
+              () => _desktopNavigate(_home)),
+            (Icons.movie_outlined, _label('Películas', 'Movies'),
+              _destination == 0 && !seriesTab, () => _desktopNavigate(0)),
+            (Icons.tv_outlined, _label('Series', 'Series'),
+              _destination == 0 && seriesTab, () => _desktopNavigate(0, tab: 1)),
+            (Icons.collections_bookmark_outlined, _label('Sagas', 'Sagas'),
+              false, () => unawaited(_openSagaDiscovery())),
+            (Icons.favorite_border, _label('Mi lista', 'My list'),
+              _destination == 2, () => _desktopNavigate(2)),
+            (Icons.history, _label('Seguir viendo', 'Continue watching'),
+              _destination == 1, () => _desktopNavigate(1)),
+          ];
+          final title = _destination == _home ? _label('Inicio', 'Home')
+              : _destination == 1 ? _label('Seguir viendo', 'Continue watching')
+              : _destination == 2 ? _label('Mi lista', 'My list')
+              : seriesTab ? _label('Series', 'Series') : _label('Películas', 'Movies');
+          return Row(children: [
+            SizedBox(
+              width: compact ? 68 : 206,
+              child: ColoredBox(
+                color: theme.colorScheme.surface,
+                child: Column(children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 12),
+                    child: compact ? const MareaMark(size: 32) : const MareaLockup(),
+                  ),
+                  Expanded(child: ListView(padding: const EdgeInsets.all(8), children: [
+                    for (final (icon, label, active, action) in nav)
+                      DesktopNavItem(icon: icon, label: label, active: active,
+                        compact: compact, onTap: action),
+                    const Divider(),
+                    if (widget.onImportSettings != null)
+                      DesktopNavItem(icon: Icons.phonelink, label: _label('Importar del móvil', 'Import from phone'),
+                        compact: compact, onTap: () async {
+                          await widget.onImportSettings!();
+                          if (mounted) await _reload();
+                        }),
+                    if (widget.onOpenFile != null)
+                      DesktopNavItem(icon: Icons.folder_open_outlined,
+                        label: _label('Abrir NZB', 'Open NZB'), compact: compact,
+                        onTap: widget.onOpenFile!),
+                    if (widget.onDiscover != null)
+                      DesktopNavItem(icon: Icons.explore_outlined, label: _label('Descubrir', 'Discover'),
+                        compact: compact, onTap: widget.onDiscover!),
+                    if (widget.onIndexer != null)
+                      DesktopNavItem(icon: Icons.search, label: _label('Buscador NZB', 'NZB search'),
+                        compact: compact, onTap: widget.onIndexer!),
+                  ])),
+                  Padding(padding: const EdgeInsets.all(8), child: DesktopNavItem(
+                    icon: Icons.settings_outlined, label: _label('Ajustes', 'Settings'),
+                    compact: compact, onTap: () => unawaited(_openSettings()),
+                  )),
+                ]),
+              ),
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+                child: Row(children: [
+                  if (!compact) ...[
+                    Text(title, style: theme.textTheme.titleLarge),
+                    const SizedBox(width: 22),
+                  ],
+                  Expanded(child: TextField(
+                    key: const ValueKey('desktop-search'),
+                    controller: _searchController,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      prefixIcon: const Icon(Icons.search),
+                      hintText: _label('Buscar en la biblioteca…', 'Search library…'),
+                      suffixIcon: _query.isEmpty ? null : IconButton(
+                        tooltip: _label('Borrar búsqueda', 'Clear search'),
+                        icon: const Icon(Icons.clear), onPressed: () {
+                          _searchController.clear();
+                          setState(() { _query = ''; _desktopSelection = null; });
+                        }),
+                    ),
+                    onChanged: (value) => setState(() {
+                      if (_destination == _home || _destination == 1) {
+                        _destination = 0;
+                        _catalogTab = 0;
+                      }
+                      _query = value;
+                      _desktopSelection = null;
+                    }),
+                  )),
+                  IconButton(tooltip: _label('Actualizar biblioteca', 'Refresh library'),
+                    onPressed: _loading || _busy || _refreshing ? null : _refreshLibrary,
+                    icon: const Icon(Icons.refresh_rounded)),
+                  IconButton(tooltip: _label('Cuenta Marea', 'Marea account'),
+                    onPressed: _openAccountSettings,
+                    icon: const Icon(Icons.account_circle_outlined)),
+                ]),
+              ),
+              if (_refreshing || _indexing) const LinearProgressIndicator(minHeight: 2),
+              Expanded(child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _destination == 1
+                      ? widget.historyContent ?? const SizedBox.shrink()
+                      : _destination == _home
+                          ? _desktopHome(context, l10n)
+                          : Row(children: [
+                              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                if (_destination == 2)
+                                  Padding(padding: const EdgeInsets.symmetric(horizontal: 20),
+                                    child: SegmentedButton<int>(
+                                      segments: [
+                                        ButtonSegment(value: 0, label: Text(_label('Películas', 'Movies'))),
+                                        ButtonSegment(value: 1, label: Text(_label('Series', 'Series'))),
+                                      ],
+                                      selected: {_catalogTab},
+                                      onSelectionChanged: (value) => _desktopNavigate(2, tab: value.first),
+                                    )),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                                  child: Row(children: [
+                                    Expanded(child: Text(seriesTab
+                                      ? _label('${view.series.length} series', '${view.series.length} series')
+                                      : _label('${view.movies.length} películas', '${view.movies.length} movies'))),
+                                    DropdownButton<_LibrarySort>(
+                                      value: _sort,
+                                      onChanged: (value) { if (value != null) setState(() => _sort = value); },
+                                      items: [
+                                        DropdownMenuItem(value: _LibrarySort.nameAsc, child: Text(_label('Nombre A-Z', 'Title A-Z'))),
+                                        DropdownMenuItem(value: _LibrarySort.nameDesc, child: Text(_label('Nombre Z-A', 'Title Z-A'))),
+                                        DropdownMenuItem(value: _LibrarySort.yearDesc, child: Text(_label('Más recientes', 'Newest'))),
+                                        DropdownMenuItem(value: _LibrarySort.yearAsc, child: Text(_label('Más antiguas', 'Oldest'))),
+                                        DropdownMenuItem(value: _LibrarySort.rating, child: Text(_label('Mejor valoradas', 'Highest rated'))),
+                                      ],
+                                    ),
+                                  ]),
+                                ),
+                                Padding(padding: const EdgeInsets.symmetric(horizontal: 20),
+                                  child: _filterRow(seriesTab: seriesTab)),
+                                Expanded(child: _desktopGrid(
+                                  context, seriesTab, view.movies, view.series, view.groups, wide,
+                                )),
+                              ])),
+                              if (wide && selected != null) ...[
+                                const VerticalDivider(width: 1),
+                                SizedBox(width: 350, child: DesktopMoviePanel(
+                                  key: ValueKey(_movieGroupKey(selected)),
+                                  item: selected,
+                                  versions: view.groups[_movieGroupKey(selected)] ?? [selected],
+                                  metadata: _movieMeta(selected),
+                                  favorite: _isMovieFavorite(selected),
+                                  onFavorite: () => _toggleFavorite(_movieFavorite(selected),
+                                      oldKey: 'favorite:${_movieKey(selected)}'),
+                                  onPlay: _play,
+                                  onDetails: () => _openMovie(selected, view.groups[_movieGroupKey(selected)] ?? [selected]),
+                                  onClose: () => setState(() => _desktopSelection = null),
+                                )),
+                              ],
+                            ])),
+            ])),
+          ]);
+        }),
+      ),
+    );
+  }
+
+  Widget _desktopGrid(BuildContext context, bool seriesTab,
+      List<LocalLibraryItem> movies, List<LocalSeries> series,
+      Map<String, List<LocalLibraryItem>> groups, bool wide) {
+    final count = seriesTab ? series.length : movies.length;
+    return _grid(count: count, emptyText: _label('No hay títulos que coincidan.', 'No matching titles.'),
+      builder: (index) {
+        if (seriesTab) {
+          final item = series[index];
+          return _PosterTile(metadata: _seriesMeta(item),
+            fallbackTitle: _seriesTitle(item), subtitle: _seriesSubtitle(item),
+            icon: Icons.tv_outlined, onTap: () => _openSeries(item));
+        }
+        final item = movies[index];
+        final key = _movieGroupKey(item);
+        final versions = groups[key] ?? [item];
+        final quality = visibleQualityVersions(versions)
+            .map((v) => versionInfoFor(v).resolution).whereType<String>().join(' · ');
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: MareaShapes.drop,
+            border: _desktopSelection == key && wide
+                ? Border.all(color: MareaColors.coral, width: 2) : null,
+          ),
+          child: Padding(padding: const EdgeInsets.all(3), child: _PosterTile(
+            key: ValueKey(key), metadata: _movieMeta(item),
+            fallbackTitle: item.title,
+            subtitle: quality.isNotEmpty ? quality : item.year?.toString(),
+            icon: Icons.movie_outlined,
+            onTap: () {
+              if (wide) {
+                setState(() => _desktopSelection = key);
+              } else {
+                unawaited(_openMovie(item, versions));
+              }
+            },
+          )),
+        );
+      });
+  }
+
+  Widget _desktopHome(BuildContext context, AppLocalizations l10n) {
+    final groups = _movieGroups();
+    final movies = groups.values.map((items) => items.first).toList()
+      ..sort((a, b) => _lastArrival(groups[_movieGroupKey(b)] ?? [b])
+        .compareTo(_lastArrival(groups[_movieGroupKey(a)] ?? [a])));
+    final series = _seriesGroups();
+    if (movies.isEmpty && series.isEmpty) return _buildBody(context, l10n, false);
+    final featured = movies.isEmpty ? null : movies.first;
+    final versions = featured == null ? <LocalLibraryItem>[] : groups[_movieGroupKey(featured)] ?? [featured];
+    return ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 28), children: [
+      if (featured != null)
+        DesktopHero(metadata: _movieMeta(featured), title: featured.title,
+          year: featured.year, favorite: _isMovieFavorite(featured),
+          onPlay: () => _play(_bestVersion(versions)),
+          onDetails: () => _openMovie(featured, versions),
+          onFavorite: () => _toggleFavorite(_movieFavorite(featured),
+            oldKey: 'favorite:${_movieKey(featured)}')),
+      if (widget.homeContinue != null) ...[
+        const SizedBox(height: 22), widget.homeContinue!,
+      ],
+      const SizedBox(height: 12),
+      if (movies.isNotEmpty)
+        _HomeRail(title: _label('Películas de tu biblioteca', 'Library movies'),
+          seeAll: _label('Ver todo', 'See all'), onSeeAll: () => _desktopNavigate(0),
+          children: [for (final item in movies.take(16))
+            _PosterTile(metadata: _movieMeta(item), fallbackTitle: item.title,
+              subtitle: item.year?.toString(), icon: Icons.movie_outlined,
+              onTap: () => _openMovie(item, groups[_movieGroupKey(item)] ?? [item]))]),
+      if (series.isNotEmpty)
+        _HomeRail(title: _label('Series', 'Series'), seeAll: _label('Ver todo', 'See all'),
+          onSeeAll: () => _desktopNavigate(0, tab: 1),
+          children: [for (final item in series.take(16))
+            _PosterTile(metadata: _seriesMeta(item), fallbackTitle: _seriesTitle(item),
+              subtitle: _seriesSubtitle(item), icon: Icons.tv_outlined,
+              onTap: () => _openSeries(item))]),
+      OutlinedButton.icon(onPressed: () => _openSagaDiscovery(),
+        icon: const Icon(Icons.collections_bookmark_outlined),
+        label: Text(_label('Sagas y rankings', 'Sagas and rankings'))),
+    ]);
+  }
+
   Widget _withAmbient(BuildContext context, Widget scaffold) {
     scaffold = HolidayOverlay(child: scaffold);
     // TV library: the deep Marea glow behind the shelves.

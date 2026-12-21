@@ -9,9 +9,13 @@ import 'remote_receiver.dart';
 
 /// TV-side UI for the receiver: pairing code dialog and opening the player.
 class TvRemoteHost implements RemoteReceiverHost {
-  TvRemoteHost(this.navigatorKey);
+  TvRemoteHost(this.navigatorKey) : _desktopNavigator = null;
+  TvRemoteHost.forDesktop(NavigatorState navigator)
+      : navigatorKey = null, _desktopNavigator = navigator;
 
-  final GlobalKey<NavigatorState> navigatorKey;
+  final GlobalKey<NavigatorState>? navigatorKey;
+  final NavigatorState? _desktopNavigator;
+  NavigatorState? get _navigator => _desktopNavigator ?? navigatorKey?.currentState;
   Route<void>? _pairingRoute;
   Route<void>? _setupRoute;
 
@@ -20,7 +24,7 @@ class TvRemoteHost implements RemoteReceiverHost {
   @override
   void showPairingCode(String code, String phoneName) {
     hidePairingCode();
-    final navigator = navigatorKey.currentState;
+    final navigator = _navigator;
     if (navigator == null) return;
     final route = DialogRoute<void>(
       context: navigator.context,
@@ -76,7 +80,7 @@ class TvRemoteHost implements RemoteReceiverHost {
   }
 
   void showDeviceSetupCode(String code, void Function() approve, void Function() cancel) {
-    final navigator = navigatorKey.currentState;
+    final navigator = _navigator;
     if (navigator == null) throw StateError('TV not ready');
     hideDeviceSetupCode();
     var approved = false;
@@ -87,7 +91,9 @@ class TvRemoteHost implements RemoteReceiverHost {
         final es = _es(context);
         return AlertDialog(
           icon: const MareaMark(size: 48),
-          title: Text(es ? 'Configurar Marea TV' : 'Set up Marea TV'),
+          title: Text(_desktopNavigator != null
+              ? (es ? 'Configurar Marea Desktop' : 'Set up Marea Desktop')
+              : (es ? 'Configurar Marea TV' : 'Set up Marea TV')),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(es ? 'Introduce este código en tu móvil. Autoriza solo si tú has iniciado la configuración.'
                 : 'Enter this code on your phone. Approve only if you started setup.'),
@@ -127,7 +133,7 @@ class TvRemoteHost implements RemoteReceiverHost {
   @override
   Future<void> openPlayer(String nzbPath, {String? entryKey}) async {
     if (!AccountGate.accessGranted) throw StateError('Sign in to Marea TV first');
-    final navigator = navigatorKey.currentState;
+    final navigator = _navigator;
     if (navigator == null) throw StateError('app not ready');
     // One player at a time: close whatever is open (player, settings,
     // dialogs) and return to the home screen first.

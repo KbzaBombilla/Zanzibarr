@@ -33,6 +33,7 @@ import 'theme/marea_theme.dart';
 import 'theme/holiday_effects.dart';
 import 'theme/marea_tv.dart';
 import 'tv_focus.dart';
+import 'remote/desktop_setup_screen.dart';
 
 const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
 const _startupBuildLabel = String.fromEnvironment('ZANZIBARR_BUILD_LABEL');
@@ -641,16 +642,34 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS &&
+    final desktop = !kIsWeb && _nativeTvOs.isEmpty &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+         defaultTargetPlatform == TargetPlatform.macOS);
+    if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || desktop) &&
         PlayerLauncher.supportsFileSelection && _nativeTvOs.isEmpty) {
       final es = Localizations.localeOf(context).languageCode == 'es';
       return LocalLibraryScreen(
         catalogHome: true,
+        desktopLayout: desktop,
+        onOpenFile: desktop ? () => _pickAndPlay(context) : null,
+        onIndexer: desktop ? () => _openIndexerSearch(context) : null,
+        onDiscover: desktop ? () => _openCatalog(context) : null,
+        onImportSettings: desktop ? () async {
+          await Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => DesktopSetupScreen(onApplied: () async {
+              try { await widget.uiPreferences?.load(); } catch (_) {}
+            }),
+          ));
+        } : null,
         onPlay: (path) => _openPath(path),
         onSettings: _openMobileSettings,
         homeContinue: _history.isEmpty
             ? null
-            : _HomeContinue(
+            : desktop ? _DesktopContinue(
+                entries: _history,
+                onOpen: (entry) => _openPath(entry.nzbPath, entryKey: entry.entryKey),
+                onRemove: _removeHistoryEntry,
+              ) : _HomeContinue(
                 title: es ? 'Sigue la corriente' : 'Keep watching',
                 entries: _history,
                 onOpen: (entry) =>
@@ -1399,6 +1418,32 @@ class _ContinueWatchingSection extends StatelessWidget {
 }
 
 /// Marea home block: the latest entry as a hero card, the rest as a rail.
+class _DesktopContinue extends StatelessWidget {
+  const _DesktopContinue({required this.entries, required this.onOpen, required this.onRemove});
+  final List<PlaybackHistoryEntry> entries;
+  final ValueChanged<PlaybackHistoryEntry> onOpen;
+  final ValueChanged<PlaybackHistoryEntry> onRemove;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(Localizations.localeOf(context).languageCode == 'es'
+        ? 'Seguir viendo' : 'Continue watching',
+        style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: 10),
+      SizedBox(height: 236, child: ListView.separated(
+        scrollDirection: Axis.horizontal, itemCount: entries.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (_, index) => SizedBox(width: 300, child: _HistoryCard(
+          key: ValueKey('desktop:${entries[index].nzbPath}:${entries[index].entryKey}'),
+          entry: entries[index], onOpen: () => onOpen(entries[index]),
+          onRemove: () => onRemove(entries[index]),
+        )),
+      )),
+    ],
+  );
+}
+
 class _HomeContinue extends StatelessWidget {
   const _HomeContinue({
     required this.title,

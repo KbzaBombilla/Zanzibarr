@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 
 import '../catalog/catalog_service.dart';
 import '../catalog/catalog_widgets.dart';
+import '../metadata/metadata_service.dart';
 import '../theme/marea_theme.dart';
 import 'movie_progress.dart';
 import 'saga_discovery.dart';
 import 'saga_discovery_screen.dart';
 import 'saga_progress.dart';
+import 'saga_metadata.dart';
 
 /// S4 «indicador de marea»: the water level is the share of the available
 /// films seen; the thin outer ring is the share of the whole saga.
@@ -203,7 +205,8 @@ class SagaDetailPage extends StatefulWidget {
 }
 
 class _SagaDetailPageState extends State<SagaDetailPage> {
-  static final _missingCache = <int, CatalogTitle>{};
+  final _missing = <int, MediaMetadata>{};
+  bool _loadingMetadata = false;
   Map<String, MovieProgressEntry> _progress = const {};
   bool _releaseOrder = false;
   String _t(String es, String en) => widget.spanish ? es : en;
@@ -229,39 +232,45 @@ class _SagaDetailPageState extends State<SagaDetailPage> {
     if (mounted) setState(() => _progress = progress);
   }
 
-  /// Names/posters of the saga films that are not in the library. Read-only
-  /// TMDB lookups; the films are never searched or downloaded.
+  // A library entry may also be missing its poster. Do not fetch complete
+  // entries or change their availability. Retry only unresolved records.
+  List<int> get _metadataIds => {
+    ...widget.saga.narrative,
+    ...widget.saga.release,
+  }.where((id) => id > 0 &&
+      widget.entries[id]?.metadata?.posterUrl() == null &&
+      _missing[id]?.posterUrl() == null).toList();
+
   Future<void> _loadMissing() async {
     if (widget.missingTitles != null) {
-      _missingCache.addAll(widget.missingTitles!);
+      _missing.addAll({
+        for (final item in widget.missingTitles!.entries)
+          item.key: SagaMetadataLoader.fromSummary(item.value),
+      });
       return;
     }
-    final missing = [
-      for (final id in widget.saga.narrative)
-        if (id > 0 && !widget.entries.containsKey(id) && !_missingCache.containsKey(id)) id,
-    ];
-    if (missing.isEmpty) return;
-    final service = CatalogService();
+    final ids = _metadataIds;
+    if (_loadingMetadata || ids.isEmpty) return;
+    setState(() => _loadingMetadata = true);
     final language = widget.spanish ? 'es-ES' : 'en-US';
+    final collection = widget.saga.id.startsWith('tmdb:')
+        ? int.tryParse(widget.saga.id.substring(5))
+        : null;
     try {
-      final collection = widget.saga.id.startsWith('tmdb:')
-          ? int.tryParse(widget.saga.id.substring(5)) : null;
-      if (collection != null) {
-        for (final part in await service.collectionParts(collection, language: language)) {
-          _missingCache[part.tmdbId] = part;
-        }
-      } else {
-        for (final id in missing.take(16)) {
-          final title = await service.movieSummary(id, language: language);
-          if (title != null) _missingCache[id] = title;
-        }
-      }
+      await SagaMetadataLoader().load(
+        ids: ids,
+        language: language,
+        collectionId: collection,
+        isActive: () => mounted,
+        onTitle: (id, data) {
+          if (mounted) setState(() => _missing[id] = data);
+        },
+      );
     } catch (_) {
-      // Without TMDB the missing films still show as «No disponible».
+      // Keep every result already available; the retry action remains visible.
     } finally {
-      service.dispose();
+      if (mounted) setState(() => _loadingMetadata = false);
     }
-    if (mounted) setState(() {});
   }
 
   Future<void> _setWatched(int id, bool watched) async {
@@ -272,19 +281,22 @@ class _SagaDetailPageState extends State<SagaDetailPage> {
         : _t('Marcada como pendiente', 'Marked as unwatched'))));
   }
 
-  String _titleOf(int id) => widget.entries[id]?.title ??
-      _missingCache[id]?.title ?? _t('Película de la saga', 'Saga film');
+  String? _knownTitle(int id) => widget.entries[id]?.title ?? _missing[id]?.title;
 
-  int? _yearOf(int id) => widget.entries[id]?.year ?? _missingCache[id]?.year;
+  String _titleOf(int id) => _knownTitle(id) ?? (_loadingMetadata
+      ? _t('Cargando título…', 'Loading title…')
+      : _t('Ficha no disponible', 'Title unavailable'));
+
+  int? _yearOf(int id) => widget.entries[id]?.year ?? _missing[id]?.year;
 
   Widget _poster(int id, double width) {
     final entry = widget.entries[id];
-    final missing = _missingCache[id];
+    final missing = _missing[id];
     return SizedBox(width: width, height: width * 1.5,
       child: ClipRRect(borderRadius: BorderRadius.circular(7),
         child: CatalogPoster(
           path: entry?.metadata?.posterUrl(width: 185) ?? missing?.posterUrl(width: 185),
-          title: _titleOf(id), year: _yearOf(id), icon: Icons.movie_outlined)));
+          title: _knownTitle(id), year: _yearOf(id), icon: Icons.movie_outlined)));
   }
 
   @override
@@ -356,6 +368,20 @@ class _SagaDetailPageState extends State<SagaDetailPage> {
                 selected: _releaseOrder, onSelected: (_) => setState(() => _releaseOrder = true)),
           ]),
         ],
+        if (_loadingMetadata)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: LinearProgressIndicator(minHeight: 2),
+          )
+        else if (widget.missingTitles == null && _metadataIds.isNotEmpty)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _loadMissing,
+              icon: const Icon(Icons.refresh),
+              label: Text(_t('Reintentar carátulas', 'Retry artwork')),
+            ),
+          ),
         const SizedBox(height: 10),
         for (var i = 0; i < progress.films.length; i++)
           _filmRow(progress.films[i], i + 1, muted),

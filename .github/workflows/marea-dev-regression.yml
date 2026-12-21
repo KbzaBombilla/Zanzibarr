@@ -31,4 +31,4 @@ jobs:
         run: flutter analyze --no-fatal-infos lib test
       - name: Saga, episode and player regressions (offline)
         if: always()
-        run: flutter test test/saga_discovery_test.dart test/saga_progress_test.dart test/up_next_overlay_test.dart test/tv_player_test.dart test/gyuni_player_controls_test.dart test/intro_detection_test.dart test/marea_player_improvements_test.dart test/library_episode_run_test.dart test/playback_history_test.dart
+        run: flutter test test/saga_discovery_test.dart test/saga_metadata_test.dart test/saga_progress_test.dart test/up_next_overlay_test.dart test/tv_player_test.dart test/gyuni_player_controls_test.dart test/intro_detection_test.dart test/marea_player_improvements_test.dart test/library_episode_run_test.dart test/playback_history_test.dart

@@ -168,6 +168,13 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
       })));
   }
 
+  // A known poster is a better card preview than a generic placeholder.
+  // Preserve the actual narrative/release order inside the saga.
+  Iterable<int> _previewIds(List<int> ids) => [
+    ...ids.where((id) => _entries[id]?.metadata?.posterUrl() != null),
+    ...ids.where((id) => _entries[id]?.metadata?.posterUrl() == null),
+  ].take(2);
+
   Widget _sagaList() => FutureBuilder<List<SagaDefinition>>(
     future: _sagas, builder: (context,snapshot) {
       if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
@@ -184,7 +191,7 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
         return ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           leading: SizedBox(width: 93, child: Row(children: [
-            for (final id in ids.take(2)) _poster(_entries[id]!,width: 44),
+            for (final id in _previewIds(ids)) _poster(_entries[id]!,width: 44),
           ])),
           title: Text(saga.name),
           subtitle: Text(_t('${ids.length} disponibles', '${ids.length} available')),
@@ -207,7 +214,7 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
             TideGauge(available: progress.availableFraction,
                 saga: progress.sagaFraction, size: 52),
             const SizedBox(width: 12),
-            for (final id in ids.take(2)) Padding(
+            for (final id in _previewIds(ids)) Padding(
                 padding: const EdgeInsets.only(right: 4),
                 child: _poster(_entries[id]!, width: 36)),
             const SizedBox(width: 8),

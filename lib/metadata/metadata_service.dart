@@ -439,6 +439,7 @@ class MetadataService {
     required int tmdbId,
     String mediaType = 'movie',
     String language = 'en-US',
+    bool requirePoster = false,
   }) async {
     await ensureReady();
     if (!_settings.isActive) return null;
@@ -446,7 +447,12 @@ class MetadataService {
     final type = mediaType == 'tv' ? 'tv' : 'movie';
     final key = 'id|$type|$tmdbId|$language';
     final cached = _memory[key];
-    if (cached != null && !cached.isStale) return cached.data;
+    if (cached != null && !cached.isStale &&
+        (!requirePoster || (cached.data?.posterUrl() != null &&
+            cached.data?.tmdbId == '$tmdbId' &&
+            cached.data?.mediaType == type))) {
+      return cached.data;
+    }
     final pending = _inflight[key];
     if (pending != null) return pending;
     final future = () async {
@@ -481,6 +487,41 @@ class MetadataService {
     } finally {
       _inflight.remove(key);
     }
+  }
+
+  // Saga summaries are stored separately from full by-ID details: a
+  // collection's lightweight record must not replace a complete film record.
+  static bool isSagaMovie(MediaMetadata? data, int id) =>
+      data != null &&
+      data.mediaType == 'movie' &&
+      data.tmdbId == '$id' &&
+      (data.title?.trim().isNotEmpty ?? false);
+
+  /// Read already cached exact-ID details without requesting the network.
+  /// Call ensureReady first; locale and movie identity are part of the key.
+  MediaMetadata? cachedSagaMovie(int id, {required String language}) {
+    if (!_settings.enabled || id <= 0) return null;
+    final details = _memory['id|movie|$id|$language'];
+    final summary = _memory['saga|movie|$id|$language'];
+    MediaMetadata? valid(_CacheEntry? entry) =>
+        entry != null && !entry.isStale && isSagaMovie(entry.data, id)
+            ? entry.data
+            : null;
+    final full = valid(details);
+    final brief = valid(summary);
+    if (full?.posterUrl() != null) return full;
+    return brief ?? full;
+  }
+
+  /// Persist successful collection summaries in the existing local metadata
+  /// cache, with the same expiry and size cap. Never cache a failed response.
+  void rememberSagaMovie(MediaMetadata data, {required String language}) {
+    final id = int.tryParse(data.tmdbId ?? '');
+    if (!_settings.isActive || id == null || id <= 0 ||
+        !isSagaMovie(data, id) || data.posterUrl() == null) {
+      return;
+    }
+    _remember('saga|movie|$id|$language', data);
   }
 
   // Public, non-personal movie/series posters for the sign-in screen.

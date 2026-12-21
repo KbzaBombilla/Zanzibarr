@@ -33,6 +33,7 @@ import 'theme/marea_theme.dart';
 import 'theme/holiday_effects.dart';
 import 'theme/marea_tv.dart';
 import 'tv_focus.dart';
+import 'settings/marea_features.dart';
 
 const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
 const _startupBuildLabel = String.fromEnvironment('ZANZIBARR_BUILD_LABEL');
@@ -368,6 +369,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // store flow. Avoid a startup PackageInfo + HTTP + secure-storage chain for
     // desktop/mobile update assets that these TV builds cannot install.
     if (_nativeTvOs.isEmpty) unawaited(_checkForUpdate());
+    if (_desktop) unawaited(MareaFeatures.shared.ensureLoaded());
   }
 
   Timer? _profileTimer;
@@ -626,16 +628,41 @@ class _HomeScreenState extends State<HomeScreen> {
     ).push(_fadeRoute(SettingsScreen(uiPreferences: widget.uiPreferences)));
   }
 
+  /// Windows, macOS and Linux open the iPhone's Cloud catalogue home
+  /// (switchable in Ajustes): no NZB picker, no indexer/TMDB cards.
+  static bool get _desktop => !kIsWeb && _nativeTvOs.isEmpty &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux);
+
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
+    if (_desktop && !(widget.tvLayout ?? isNativeTvBuild())) {
+      return ValueListenableBuilder<bool>(
+        valueListenable: MareaFeatures.shared.desktopHome,
+        builder: (context, on, _) =>
+            on ? _catalogHome(context, desktop: true) : _classicHome(context),
+      );
+    }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS &&
         PlayerLauncher.supportsFileSelection && _nativeTvOs.isEmpty) {
+      return _catalogHome(context, desktop: false);
+    }
+    return _classicHome(context);
+  }
+
+  /// The iPhone home: Cloud catalogue, «Sigue la corriente», «Mi lista».
+  Widget _catalogHome(BuildContext context, {required bool desktop}) {
+    {
       final es = Localizations.localeOf(context).languageCode == 'es';
       return LocalLibraryScreen(
         catalogHome: true,
+        desktopTabs: desktop,
         onPlay: (path) => _openPath(path),
-        onSettings: _openMobileSettings,
+        onSettings: desktop
+            ? () => Navigator.of(context).push(_fadeRoute(
+                SettingsScreen(uiPreferences: widget.uiPreferences)))
+            : _openMobileSettings,
         homeContinue: _history.isEmpty
             ? null
             : _HomeContinue(
@@ -659,6 +686,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
       );
     }
+  }
+
+  /// Centred home (Android, web, TV layout and desktop with the switch off).
+  Widget _classicHome(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     if (widget.tvLayout ?? isNativeTvBuild()) {
       return HolidayOverlay(child: _TvHome(
         history: _history,

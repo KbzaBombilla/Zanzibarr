@@ -1,20 +1,29 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/marea_theme.dart';
 import 'account_service.dart';
 import 'welcome_posters.dart';
 import '../theme/holiday_effects.dart';
+import '../library/local_library.dart';
+import '../remote/desktop_setup.dart';
+import '../remote/device_setup_settings.dart';
 
 class AccountWelcomeScreen extends StatefulWidget {
   const AccountWelcomeScreen({
     super.key, required this.service, required this.tv, required this.checking,
     required this.connectionError, required this.retry, this.switchAccount,
+    this.desktop,
   });
   final AccountService service;
   final bool tv, checking, connectionError;
   final VoidCallback retry;
   final Future<void> Function()? switchAccount;
+
+  /// Windows/macOS/Linux: «Configurar con el móvil» first. Null = by platform.
+  final bool? desktop;
   @override
   State<AccountWelcomeScreen> createState() => _AccountWelcomeScreenState();
 }
@@ -31,6 +40,97 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
   bool _polling = false;
   int _remaining = 0;
   bool get _blocked => _busy || widget.checking;
+
+  // «Configurar con el móvil» (desktop only).
+  bool get _isDesktop => widget.desktop ?? (!kIsWeb && !widget.tv &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux));
+  bool _useEmail = false;
+  DesktopSetupReceiver? _receiver;
+  String? _setupCode, _setupPhone, _setupError;
+  List<String> _addresses = const [];
+  int? _receivedCount;
+  bool _linkFailed = false;
+
+  Future<void> _startDesktopSetup() async {
+    if (_receiver != null) return;
+    final receiver = DesktopSetupReceiver(
+      deviceName: Platform.isMacOS ? 'Marea Mac' : 'Marea PC',
+      onCode: (code, phone) {
+        if (mounted) setState(() { _setupCode = code; _setupPhone = phone; });
+      },
+      applySetup: (data) async {
+        final count = await DeviceSetupSettings().apply(data);
+        LocalLibraryStore.changes.value++;
+        if (mounted) setState(() => _receivedCount = count);
+        return count;
+      },
+      accountCode: _desktopAccountCode,
+    );
+    setState(() { _receiver = receiver; _setupError = null; _receivedCount = null; _linkFailed = false; });
+    try {
+      await receiver.start();
+      final addresses = <String>[];
+      for (final interface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
+        for (final address in interface.addresses) {
+          final parts = address.address.split('.').map(int.tryParse).toList();
+          if (parts.length != 4 || parts.contains(null)) continue;
+          final a = parts[0]!, b = parts[1]!;
+          if (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)) {
+            addresses.add(address.address);
+          }
+        }
+      }
+      if (mounted) setState(() => _addresses = addresses);
+    } catch (_) {
+      await receiver.stop();
+      if (mounted) {
+        setState(() {
+          _receiver = null;
+          _setupError = _t('No se pudo abrir la conexión local. Cierra otra Marea abierta o revisa el cortafuegos.',
+              'Could not open the local connection. Close another Marea or check the firewall.');
+        });
+      }
+    }
+  }
+
+  /// Account step: a link code that only the phone (over the encrypted
+  /// channel) receives; the phone approves it with its own session.
+  Future<String?> _desktopAccountCode() async {
+    try {
+      final endpoint = await widget.service.configuredEndpoint();
+      final response = await widget.service.startPair(endpoint, Platform.isMacOS ? 'Marea Mac' : 'Marea PC');
+      final code = response['code'], token = response['deviceToken'];
+      if (code is! String || !RegExp(r'^\d{6}$').hasMatch(code) ||
+          token is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
+        throw const FormatException('Invalid pairing');
+      }
+      _pairToken = token;
+      _timer?.cancel();
+      final started = DateTime.now();
+      _timer = Timer.periodic(const Duration(seconds: 3), (timer) {
+        if (!mounted) { timer.cancel(); return; }
+        if (DateTime.now().difference(started) > const Duration(minutes: 5)) {
+          timer.cancel();
+          setState(() => _linkFailed = true);
+          return;
+        }
+        unawaited(_pollPair(endpoint));
+      });
+      return code;
+    } catch (_) {
+      if (mounted) setState(() => _linkFailed = true);
+      return null;
+    }
+  }
+
+  Future<void> _stopDesktopSetup() async {
+    final receiver = _receiver;
+    _receiver = null;
+    await receiver?.stop();
+    if (mounted) setState(() { _setupCode = null; _setupPhone = null; });
+  }
   String _t(String es, String en) =>
       Localizations.localeOf(context).languageCode == 'es' ? es : en;
 
@@ -134,7 +234,8 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
     } catch (error) {
       if (mounted && error is AccountRequestException && error.status != 429) {
         _timer?.cancel();
-        setState(() { _pairCode = null; _pairToken = null; _message = _error(error); });
+        setState(() { _pairCode = null; _pairToken = null; _message = _error(error);
+          if (_receivedCount != null) _linkFailed = true; });
       }
     } finally { _polling = false; }
   }
@@ -146,6 +247,7 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
 
   @override
   void dispose() {
+    unawaited(_receiver?.stop());
     _timer?.cancel(); _email.dispose(); _password.dispose(); _name.dispose(); _invitation.dispose();
     super.dispose();
   }
@@ -248,11 +350,113 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
           child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
             : Text(_register ? _t('Solicitar cuenta','Request account') : _t('Iniciar sesión','Sign in')))),
         const SizedBox(height: 12),
+        if (_isDesktop) TextButton(onPressed: () => setState(() => _useEmail = false),
+          child: Text(_t('Configurar con el móvil', 'Set up with your phone'))),
         TextButton(onPressed: _blocked ? null : () => _mode(!_register),
           child: Text(_register ? _t('¿Ya tienes cuenta? Inicia sesión','Already have an account? Sign in')
             : _t('¿No tienes cuenta? Regístrate','Don’t have an account? Register'))),
       ],
     )));
+  }
+
+  Widget _desktopForm(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    Widget step(String n, String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        CircleAvatar(radius: 12, backgroundColor: MareaColors.coral.withValues(alpha: .16),
+          child: Text(n, style: const TextStyle(color: MareaColors.coral, fontSize: 12, fontWeight: FontWeight.w800))),
+        const SizedBox(width: 12),
+        Expanded(child: Text(text)),
+      ]),
+    );
+    final emailLink = TextButton(
+      onPressed: () { unawaited(_stopDesktopSetup()); setState(() => _useEmail = true); },
+      child: Text(_t('Usar correo y contraseña', 'Use email and password')));
+    if (_receivedCount != null) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Icon(Icons.check_circle_rounded, size: 48, color: theme.colorScheme.secondary),
+        const SizedBox(height: 12),
+        Text(_t('Ajustes recibidos', 'Settings received'), textAlign: TextAlign.center,
+          style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        Text(_t('Cuenta Usenet, Biblioteca Cloud ($_receivedCount archivos) y claves guardadas en este ordenador.',
+            'Usenet account, Cloud library ($_receivedCount files) and keys saved on this computer.'),
+          textAlign: TextAlign.center, style: muted),
+        const SizedBox(height: 18),
+        if (_linkFailed) ...[
+          _notice(context, _t('No se pudo vincular la cuenta Marea automáticamente. Inicia sesión una vez para terminar.',
+              'The Marea account could not be linked automatically. Sign in once to finish.')),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: () => setState(() => _useEmail = true),
+            child: Text(_t('Iniciar sesión', 'Sign in'))),
+        ] else Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(width: 12),
+          Text(_t('Conectando tu cuenta Marea…', 'Connecting your Marea account…')),
+        ]),
+      ]);
+    }
+    final code = _setupCode;
+    if (code != null) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(_t('Escribe este código en tu ${_setupPhone ?? 'móvil'}', 'Type this code on your ${_setupPhone ?? 'phone'}'),
+          style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(18)),
+          child: Text('${code.substring(0, 3)} ${code.substring(3)}', key: const ValueKey('desktop-setup-code'),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.displayMedium?.copyWith(color: MareaColors.coral,
+              fontWeight: FontWeight.w800, letterSpacing: 6)),
+        ),
+        const SizedBox(height: 14),
+        Text(_t('Si el código del móvil no coincide, no se envía nada.', 'If the code does not match, nothing is sent.'),
+          textAlign: TextAlign.center, style: muted),
+        const SizedBox(height: 10),
+        TextButton(onPressed: _stopDesktopSetup, child: Text(_t('Cancelar', 'Cancel'))),
+      ]);
+    }
+    if (_receiver != null) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.4)),
+          const SizedBox(width: 14),
+          Expanded(child: Text(_t('Esperando a tu móvil…', 'Waiting for your phone…'),
+            style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
+        ]),
+        const SizedBox(height: 18),
+        step('1', _t('En el iPhone abre Marea → Ajustes → «Configurar ordenador».',
+            'On the iPhone open Marea → Settings → «Set up a computer».')),
+        step('2', _addresses.isEmpty
+            ? _t('Elige este ordenador en la lista (misma Wi-Fi).', 'Pick this computer in the list (same Wi-Fi).')
+            : _t('Elige este ordenador (misma Wi-Fi). Si no aparece, escribe ${_addresses.join(' o ')}.',
+                'Pick this computer (same Wi-Fi). If it is missing, type ${_addresses.join(' or ')}.')),
+        step('3', _t('Escribe en el móvil el código que aparecerá aquí.', 'Type on the phone the code that appears here.')),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: _stopDesktopSetup, child: Text(_t('Cancelar', 'Cancel'))),
+      ]);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(_t('Configura este ordenador', 'Set up this computer'),
+        style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      Text(_t('Con tu iPhone y un solo código: tu cuenta Marea, tu cuenta Usenet y la Biblioteca Cloud pasan cifradas por tu Wi-Fi. Sin correo ni contraseña.',
+          'With your iPhone and one code: your Marea account, Usenet account and Cloud library travel encrypted over your Wi-Fi. No email or password.'),
+        style: muted),
+      const SizedBox(height: 22),
+      if (_setupError != null) ...[_notice(context, _setupError!), const SizedBox(height: 14)],
+      SizedBox(height: 52, child: FilledButton.icon(
+        key: const ValueKey('desktop-setup-start'),
+        onPressed: widget.checking ? null : _startDesktopSetup,
+        icon: const Icon(Icons.phone_iphone_rounded),
+        label: Text(_t('Configurar con el móvil', 'Set up with your phone')))),
+      const SizedBox(height: 8),
+      emailLink,
+    ]);
   }
 
   Widget _tvForm(BuildContext context) {
@@ -307,7 +511,8 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
         borderRadius: BorderRadius.circular(26),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .18),blurRadius: 28,offset: const Offset(0,12))]),
       child: Padding(padding: EdgeInsets.all(widget.tv ? 28 : 22),
-        child: widget.tv ? _tvForm(context) : _mobileForm(context)),
+        child: widget.tv ? _tvForm(context)
+            : _isDesktop && !_useEmail ? _desktopForm(context) : _mobileForm(context)),
     );
   }
 

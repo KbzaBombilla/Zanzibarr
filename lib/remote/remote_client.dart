@@ -5,16 +5,28 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'remote_protocol.dart';
+import 'desktop_setup.dart';
 import 'device_setup_crypto.dart';
 
 /// A Marea TV answering on the local network.
 class MareaTv {
-  const MareaTv({required this.id, required this.name, required this.host, this.port = kRemotePort});
+  const MareaTv({required this.id, required this.name, required this.host,
+      this.port = kRemotePort, this.desktopSetup = false});
 
   final String id;
   final String name;
   final String host;
   final int port;
+
+  /// A Windows/macOS computer waiting for «Configurar con el móvil».
+  final bool desktopSetup;
+}
+
+/// A started desktop setup: the computer now shows [challenge.code].
+class DesktopSetupSession {
+  const DesktopSetupSession(this.computer, this.challenge);
+  final MareaTv computer;
+  final DeviceSetupChallenge challenge;
 }
 
 /// A TV this phone has paired with (the key stays in secure storage).
@@ -189,10 +201,75 @@ class MareaRemoteClient {
       if (status != 200 || json is! Map || json['app'] != 'marea') return null;
       final id = json['id'], name = json['name'];
       if (id is! String || name is! String) return null;
-      return MareaTv(id: id, name: name, host: host, port: port);
+      return MareaTv(id: id, name: name, host: host, port: port,
+          desktopSetup: json['desktopSetup'] == desktopSetupVersion);
     } catch (_) {
       return null;
     }
+  }
+
+  /// Opens a setup session on a waiting computer; it then shows a code.
+  Future<DesktopSetupSession> startDesktopSetup(MareaTv computer,
+      {required String phoneName}) async {
+    final exchange = await DeviceSetupExchange.create();
+    final clientId = await store.clientId();
+    final response = await _ok(_send(computer.host, computer.port, 'POST',
+        '/desktop-setup/start', body: {
+      'version': desktopSetupVersion,
+      'commitment': DeviceSetupExchange.commitment(exchange.publicKey),
+      'clientId': clientId,
+      'phoneName': phoneName,
+    }));
+    final id = response['id'], publicKey = response['publicKey'];
+    if (response['version'] != desktopSetupVersion ||
+        id is! String || !RegExp(r'^[a-f0-9]{32}$').hasMatch(id) ||
+        response['deviceId'] != computer.id || publicKey is! String ||
+        !DeviceSetupExchange.validPublicKey(publicKey)) {
+      throw const RemoteException(502, 'invalid setup challenge');
+    }
+    try {
+      final challenge = await exchange.establish(id: id, clientId: clientId,
+          tvId: computer.id, peerKey: publicKey, isPhone: true);
+      await _ok(_send(computer.host, computer.port, 'POST',
+          '/desktop-setup/reveal', body: {'id': id, 'publicKey': exchange.publicKey}));
+      return DesktopSetupSession(computer, challenge);
+    } catch (_) {
+      try {
+        await _ok(_send(computer.host, computer.port, 'POST',
+            '/desktop-setup/cancel', body: {'id': id}));
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
+  /// Sends the settings once the code typed by the user matches. Returns the
+  /// Cloud file count and the computer's account link code (if it sent one).
+  Future<({int count, String? accountCode})> finishDesktopSetup(
+      DesktopSetupSession session, String code, Map<String, Object?> settings) async {
+    final challenge = session.challenge;
+    if (!challenge.matchesCode(code)) {
+      try { await cancelDesktopSetup(session); } catch (_) {}
+      throw const RemoteException(403, 'invalid setup code');
+    }
+    final response = await _ok(_send(session.computer.host, session.computer.port,
+        'POST', '/desktop-setup/finish', body: await challenge.seal(settings),
+        timeout: const Duration(minutes: 2)));
+    final count = response['count'], proof = response['receipt'], reply = response['reply'];
+    if (count is! int || count < 0 || proof is! String ||
+        !safeEquals(proof, challenge.receipt(count)) || reply is! Map<String, Object?>) {
+      throw const RemoteException(502, 'invalid setup receipt');
+    }
+    final opened = await challenge.openReply(reply);
+    final account = opened['accountCode'];
+    return (
+      count: count,
+      accountCode: account is String && RegExp(r'^\d{6}$').hasMatch(account) ? account : null,
+    );
+  }
+
+  Future<void> cancelDesktopSetup(DesktopSetupSession session) async {
+    await _ok(_send(session.computer.host, session.computer.port, 'POST',
+        '/desktop-setup/cancel', body: {'id': session.challenge.id}));
   }
 
   /// Private IPv4 /24 networks of this device (home Wi-Fi), own address excluded.

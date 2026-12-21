@@ -1360,6 +1360,15 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               onPressed: _busy || _loading ? null : _cleanDuplicates,
             ),
             ],
+            // Desktop has no iPhone settings sheet: the account (sign out,
+            // devices, profiles) gets its own button.
+            if (_desktopTabs)
+              IconButton(
+                key: const ValueKey('desktop-account'),
+                tooltip: _label('Cuenta Marea', 'Marea account'),
+                icon: const Icon(Icons.account_circle_outlined),
+                onPressed: _busy || _loading ? null : _openAccountSettings,
+              ),
             if (widget.catalogHome && (_destination != 1 || _desktopTabs))
               IconButton(
                 tooltip: _label('Ajustes', 'Settings'),

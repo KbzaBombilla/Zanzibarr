@@ -72,6 +72,7 @@ void main() {
       expect(find.byKey(ValueKey('desktop-tab-$id')), findsOneWidget);
     }
     expect(find.byTooltip('Continue watching'), findsNothing); // dock button
+    expect(find.byKey(const ValueKey('desktop-account')), findsOneWidget);
     expect(find.byIcon(Icons.file_download_outlined), findsNothing);
     expect(find.byIcon(Icons.create_new_folder_outlined), findsNothing);
 

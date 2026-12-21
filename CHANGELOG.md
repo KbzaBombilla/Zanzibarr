@@ -2,8 +2,8 @@
 
 ## [Sin publicar] — rama `dev/desktop-ba` (2026-12-21)
 - Windows/macOS/Linux abren el mismo inicio que el iPhone: catálogo de la Biblioteca Cloud, «Para esta noche», «Sigue la corriente», sagas, novedades y Mi lista. Sin «Abrir NZB» ni tarjetas de indexador/TMDB en el inicio.
-- La barra inferior del iPhone pasa a pestañas arriba (Inicio · Catálogo · Seguir viendo · Mi lista) con atajos Ctrl/⌘+1…4 y Ctrl/⌘+, para Ajustes. La ventana sigue siendo normal (no pantalla completa).
-- En ventanas anchas el carrusel «Para esta noche» muestra una fila de carteles y los botones no se estiran; el móvil no cambia.
+- Diseño «D2 Cartelera»: pestañas arriba (Inicio · Películas · Series · Sagas · Mi lista · Seguir viendo, atajos Ctrl/⌘+1…6 y Ctrl/⌘+, para Ajustes) sobre una portada a todo el ancho con el fondo de TMDB, título, año, géneros, duración, sinopsis, «Ver ahora», «Mi lista» y «Ficha», con flechas y puntos. Sin clave TMDB se ve la marea de Marea. La ventana sigue siendo normal (no pantalla completa).
+- En el iPhone el inicio no cambia (en ventanas anchas su carrusel muestra una fila de carteles).
 - Interruptor «Inicio de escritorio» en Ajustes (solo escritorio) para volver al inicio anterior.
 - «Configurar con el móvil» en Windows/Mac: el ordenador muestra un código de 6 dígitos y, al escribirlo en el iPhone (Ajustes → «Configurar ordenador»), recibe cifrados la cuenta Usenet activa, el acceso de lectura a la Biblioteca Cloud, las claves de metadatos y queda vinculada la cuenta Marea. Sin correo ni contraseña. Misma Wi-Fi; si el iPhone no lo encuentra, se puede escribir la IP que muestra el ordenador. El correo y la contraseña siguen disponibles.
 

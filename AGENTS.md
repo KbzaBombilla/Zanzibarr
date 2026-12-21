@@ -104,7 +104,7 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-21)
 
-**2026-12-21 — `dev/sagas-smart-intro` — owner-reported regression fixes (development only):** movie sagas now normalize positive movie IDs, deduplicate identical member sets, prefer curated ordering, and hide broader overlapping franchises when they add no available films. Series-only/empty cards are excluded. Explicit plausible closing-credit markers allow manual next; automatic countdown requires actual EOF, TV uses EOF only. Legacy toolbar titles hidden in the Marea screens; custom Now Watching banner retained, playback controls and engine badges kept. Regression tests added; device validation pending.
+**2026-12-21 — `dev/sagas-smart-intro` — owner-reported regression fixes (development only):** movie sagas now normalize positive movie IDs, deduplicate identical member sets, prefer curated ordering, and hide broader overlapping franchises when they add no available films. Series-only/empty cards are excluded. Explicit plausible closing-credit markers allow manual next; automatic countdown requires actual EOF, TV uses EOF only. Legacy toolbar titles hidden in the Marea screens; custom Now Watching banner retained, playback controls and engine badges kept. Regression tests added; 86 targeted Flutter tests passed on CI 50709587148, analyzer reported only 66 informational style lints (7 in touched files addressed in follow-up). No analyzer errors/warnings; device validation pending.
 
 
 **2026-12-20 — branch `dev/sagas-smart-intro` (not merged, not pushed; owner approved the recommended combination S0+S4+S2 / P4+P3+P1 from `design-preview/`):**

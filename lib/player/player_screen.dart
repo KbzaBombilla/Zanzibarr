@@ -576,7 +576,9 @@ class PlayerScreenState extends State<PlayerScreen>
       languageCode: language,
     );
     if (!mounted || generation != _displayTitleGeneration ||
-        title.isEmpty || title == _displayTitle) return;
+        title.isEmpty || title == _displayTitle) {
+      return;
+    }
     setState(() => _displayTitle = title);
   }
 
@@ -1091,7 +1093,9 @@ class PlayerScreenState extends State<PlayerScreen>
   void _checkEpisodeEnd() {
     if (!mounted || _disposing || !_playbackReady || _startupFailed ||
         _nextAdvancing || _casting || _isPictureInPicture || _scrubbing ||
-        _canvasEditing || _subtitleControlsVisible) return;
+        _canvasEditing || _subtitleControlsVisible) {
+      return;
+    }
     if (_creditsLoading && !_nextEof) return;
     final nearEnd = _nextEof || reachedEpisodeEnd(_position, _duration, creditsStart: _creditsStart);
     if (!nearEnd) {
@@ -1105,7 +1109,9 @@ class PlayerScreenState extends State<PlayerScreen>
       return;
     }
     if (_nextOffered || (!_playing && !_nextEof) ||
-        ModalRoute.of(context)?.isCurrent != true) return;
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     final next = _queue.firstOrNull;
     final library = next == null ? LibraryEpisodeRun.nextLabelFor(widget.nzbPath) : null;
     if (next == null && library == null) return;

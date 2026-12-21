@@ -100,7 +100,9 @@ class _UpNextOverlayState extends State<UpNextOverlay> with WidgetsBindingObserv
     _foreground = state == null || state == AppLifecycleState.resumed;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || !_foreground || !widget.countdownEnabled || widget.waitingForEnd || _remaining <= 0 ||
-          ModalRoute.of(context)?.isCurrent == false) return;
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
       setState(() => _remaining--);
       if (_remaining <= 0) _play();
     });

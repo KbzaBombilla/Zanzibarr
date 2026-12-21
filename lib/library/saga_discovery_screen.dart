@@ -172,9 +172,11 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
     future: _sagas, builder: (context,snapshot) {
       if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
       final sagas = snapshot.data!;
-      if (sagas.isEmpty) return Center(child: Padding(padding: const EdgeInsets.all(24),
-        child: Text(_t('No hay sagas con dos títulos identificados en el catálogo.',
-          'No sagas with two identified titles in your library.'))));
+      if (sagas.isEmpty) {
+        return Center(child: Padding(padding: const EdgeInsets.all(24),
+          child: Text(_t('No hay sagas con dos títulos identificados en el catálogo.',
+            'No sagas with two identified titles in your library.'))));
+      }
       return ListView.builder(itemCount: sagas.length, itemBuilder: (_,i) {
         final saga = sagas[i];
         final ids = saga.available(_entries.keys.toSet());

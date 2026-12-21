@@ -183,7 +183,9 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       languageCode: language,
     );
     if (!mounted || generation != _displayTitleGeneration ||
-        title.isEmpty || title == _displayTitle) return;
+        title.isEmpty || title == _displayTitle) {
+      return;
+    }
     setState(() => _displayTitle = title);
   }
 
@@ -456,7 +458,9 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       return;
     }
     if (_nextOffered || (!_playing && !_completionHandled) ||
-        ModalRoute.of(context)?.isCurrent != true) return;
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     final next = _queue.firstOrNull;
     final library = next == null ? LibraryEpisodeRun.nextLabelFor(widget.nzbPath) : null;
     if (next == null && library == null) return;

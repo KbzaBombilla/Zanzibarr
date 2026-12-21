@@ -1198,8 +1198,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     final canImport = PlayerLauncher.supportsFileSelection && !_store.cloudOnly;
     final hasItems = _movies.isNotEmpty || _series.isNotEmpty;
 
-    final showTabs =
-        !_loading && hasItems && _destination != 1 && _destination != _home;
+    final showTabs = !_loading && hasItems && _destination != 1 &&
+        _destination != _home && !_desktopTabs;
     if (widget.managementOnly) {
       return Scaffold(
         appBar: AppBar(title: Text(_label('Gestionar biblioteca', 'Manage library'))),
@@ -1290,19 +1290,26 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         // glass dock on the home only.
         backgroundColor: widget.catalogHome || MareaTv.enabled ? Colors.transparent : null,
         extendBody: widget.catalogHome && !widget.desktopTabs,
+        // D2 «Cartelera»: the home hero runs under the transparent bar.
+        extendBodyBehindAppBar: _desktopTabs && _destination == _home && hasItems,
         appBar: AppBar(
           forceMaterialTransparency: widget.catalogHome && _destination == _home,
+          foregroundColor: _desktopTabs && _destination == _home && hasItems
+              ? MareaColors.foam : null,
+          flexibleSpace: _desktopTabs && _destination == _home && hasItems
+              ? const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                  begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                  colors: [Color(0x9905080B), Color(0x0005080B)])))
+              : null,
           titleSpacing: widget.desktopTabs ? 20 : null,
           title: _desktopTabs
               ? _DesktopTabBar(
-                  selected: _destination,
+                  selected: _desktopSelected,
+                  onHero: _destination == _home && hasItems,
                   tabs: [
-                    (_home, _label('Inicio', 'Home')),
-                    (0, _label('Catálogo', 'Catalog')),
-                    (1, _label('Seguir viendo', 'Continue watching')),
-                    (2, _label('Mi lista', 'My list')),
+                    for (final (id, es, en) in _desktopTabList) (id, _label(es, en)),
                   ],
-                  onSelect: _selectDestination,
+                  onSelect: _desktopSelect,
                 )
               : widget.catalogHome && _destination == _home
               ? const MareaLockup()
@@ -1420,6 +1427,30 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
 
   bool get _desktopTabs => widget.catalogHome && widget.desktopTabs;
 
+  // Desktop tabs: dock destinations plus Películas/Series (catalog tabs) and
+  // Sagas (opens saga discovery). 10/11/12 are tab ids, not destinations.
+  static const _desktopTabList = [
+    (_home, 'Inicio', 'Home'),
+    (10, 'Películas', 'Movies'),
+    (11, 'Series', 'Series'),
+    (12, 'Sagas', 'Sagas'),
+    (2, 'Mi lista', 'My list'),
+    (1, 'Seguir viendo', 'Continue watching'),
+  ];
+
+  int get _desktopSelected => _destination == 0 ? 10 + _catalogTab : _destination;
+
+  void _desktopSelect(int id) {
+    switch (id) {
+      case 10 || 11:
+        _seeAll(id - 10);
+      case 12:
+        if (!_busy && !_loading) unawaited(_openSagaDiscovery(0));
+      default:
+        _selectDestination(id);
+    }
+  }
+
   /// Home tint behind the whole catalog scaffold; flat page colour on the
   /// other destinations.
   Widget _withAmbient(BuildContext context, Widget scaffold) {
@@ -1429,10 +1460,12 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           SingleActivator(k, meta: mac, control: !mac);
       scaffold = CallbackShortcuts(
         bindings: {
-          key(LogicalKeyboardKey.digit1): () => _selectDestination(_home),
-          key(LogicalKeyboardKey.digit2): () => _selectDestination(0),
-          key(LogicalKeyboardKey.digit3): () => _selectDestination(1),
-          key(LogicalKeyboardKey.digit4): () => _selectDestination(2),
+          for (final (i, digit) in const [
+            LogicalKeyboardKey.digit1, LogicalKeyboardKey.digit2,
+            LogicalKeyboardKey.digit3, LogicalKeyboardKey.digit4,
+            LogicalKeyboardKey.digit5, LogicalKeyboardKey.digit6,
+          ].indexed)
+            key(digit): () => _desktopSelect(_desktopTabList[i].$1),
           key(LogicalKeyboardKey.comma): () => _selectDestination(3),
         },
         child: Focus(autofocus: true, child: scaffold),
@@ -1710,7 +1743,19 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
         children: [
           if (_refreshing) const LinearProgressIndicator(minHeight: 2),
-          Padding(
+          if (_desktopTabs && spotlight.isNotEmpty) ...[
+            _DesktopHero(
+              entries: spotlight.take(7).toList(),
+              label: _label('Para esta noche · de tu Cloud', 'For tonight · from your Cloud'),
+              watchNow: _label('Ver ahora', 'Watch now'),
+              myList: _label('Mi lista', 'My list'),
+              inMyList: _label('En mi lista', 'In my list'),
+              details: _label('Ficha', 'Details'),
+              onTint: (color) => _homeTint.value = color,
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (!_desktopTabs) Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
             child: Text.rich(
               TextSpan(children: [
@@ -1722,7 +1767,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               style: theme.textTheme.headlineSmall,
             ),
           ),
-          if (spotlight.isNotEmpty) ...[
+          if (spotlight.isNotEmpty && !_desktopTabs) ...[
             _HomeSpotlight(
               entries: spotlight.take(7).toList(),
               label: _label('Para esta noche', 'For tonight'),
@@ -3582,8 +3627,10 @@ class _DesktopTabBar extends StatelessWidget {
     required this.selected,
     required this.tabs,
     required this.onSelect,
+    this.onHero = false,
   });
 
+  final bool onHero;
   final int selected;
   final List<(int, String)> tabs;
   final ValueChanged<int> onSelect;
@@ -3591,7 +3638,7 @@ class _DesktopTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final on = theme.colorScheme.onSurface;
+    final on = onHero ? MareaColors.foam : theme.colorScheme.onSurface;
     final shortcut = defaultTargetPlatform == TargetPlatform.macOS ? '⌘' : 'Ctrl+';
     return Row(mainAxisSize: MainAxisSize.min, children: [
       const MareaLockup(),
@@ -3619,4 +3666,230 @@ class _DesktopTabBar extends StatelessWidget {
         ),
     ]);
   }
+}
+
+/// D2 «Cartelera»: the spotlight as a full-width banner under the top bar —
+/// backdrop, title, year/genres/length, synopsis, «Ver ahora», «Mi lista»,
+/// «Ficha»; arrows and dots move through tonight's picks.
+class _DesktopHero extends StatefulWidget {
+  const _DesktopHero({
+    required this.entries,
+    required this.label,
+    required this.watchNow,
+    required this.myList,
+    required this.inMyList,
+    required this.details,
+    required this.onTint,
+  });
+
+  final List<_SpotlightEntry> entries;
+  final String label, watchNow, myList, inMyList, details;
+  final ValueChanged<Color> onTint;
+
+  @override
+  State<_DesktopHero> createState() => _DesktopHeroState();
+}
+
+class _DesktopHeroState extends State<_DesktopHero> {
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tint());
+  }
+
+  @override
+  void didUpdateWidget(_DesktopHero old) {
+    super.didUpdateWidget(old);
+    if (_index >= widget.entries.length) _index = 0;
+  }
+
+  void _tint() {
+    if (!mounted || widget.entries.isEmpty) return;
+    widget.onTint(mareaAmbientTint(context, widget.entries[_index].title));
+  }
+
+  void _go(int delta) {
+    final n = widget.entries.length;
+    setState(() => _index = (_index + delta + n) % n);
+    _tint();
+  }
+
+  static String _length(int minutes) =>
+      minutes >= 60 ? '${minutes ~/ 60} h ${minutes % 60} min' : '$minutes min';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final entries = widget.entries;
+    final entry = entries[_index.clamp(0, entries.length - 1)];
+    final size = MediaQuery.sizeOf(context);
+    final height = (size.height * 0.64).clamp(420.0, 640.0);
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return SizedBox(
+      key: const ValueKey('desktop-hero'),
+      height: height,
+      child: FutureBuilder<MediaMetadata?>(
+        key: ValueKey(entry.key),
+        future: entry.metadata,
+        builder: (context, snapshot) {
+          final data = snapshot.data;
+          final title = (data?.title?.isNotEmpty ?? false) ? data!.title! : entry.title;
+          final backdrop = data?.backdropUrl(width: 1280);
+          final meta = [
+            if ((data?.year ?? entry.year) != null) '${data?.year ?? entry.year}',
+            ...?data?.genres.take(2),
+            if (data?.runtimeMinutes != null && data!.runtimeMinutes! > 0) _length(data.runtimeMinutes!),
+            if (data?.tmdbRating != null && data!.tmdbRating! > 0) '★ ${data.tmdbRating!.toStringAsFixed(1)}',
+          ].join('  ·  ');
+          final tide = mareaAmbientTint(context, entry.title);
+          final Widget fallback = DecoratedBox(
+            decoration: BoxDecoration(gradient: LinearGradient(
+              begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: [Color.lerp(tide, MareaColors.abyss, 0.25)!, MareaColors.deepGlow, MareaColors.abyss])),
+            child: const CustomPaint(painter: _HeroTidePainter()),
+          );
+          final art = backdrop == null
+              ? fallback
+              : Image.network(backdrop, fit: BoxFit.cover, alignment: Alignment.topCenter,
+                  gaplessPlayback: true, errorBuilder: (_, _, _) => fallback);
+          Widget round(IconData icon, String tip, VoidCallback onTap) => IconButton(
+            tooltip: tip,
+            onPressed: onTap,
+            icon: Icon(icon),
+            style: IconButton.styleFrom(
+              foregroundColor: MareaColors.foam,
+              backgroundColor: const Color(0x8005080B),
+              side: BorderSide(color: MareaColors.foam.withValues(alpha: 0.3)),
+            ),
+          );
+          final outlined = OutlinedButton.styleFrom(
+            foregroundColor: MareaColors.foam,
+            backgroundColor: const Color(0x7305080B),
+            side: BorderSide(color: MareaColors.foam.withValues(alpha: 0.35)),
+            minimumSize: const Size(0, 46),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+          );
+          return Stack(fit: StackFit.expand, children: [
+            // The art itself fades out at the bottom, so the hero melts into
+            // the ambient page instead of ending on a seam.
+            ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: [Colors.white, Colors.white, Colors.transparent],
+                stops: [0, 0.62, 1]).createShader(rect),
+              child: Stack(fit: StackFit.expand, children: [
+                AnimatedSwitcher(
+                  duration: reduce ? Duration.zero : MareaMotion.duration,
+                  // Fill the hero: the default layout would let the image
+                  // (or the artless tide) shrink to its own size.
+                  layoutBuilder: (current, previous) => Stack(
+                    fit: StackFit.expand,
+                    children: [...previous, ?current],
+                  ),
+                  child: KeyedSubtree(key: ValueKey('art:${entry.key}'), child: art),
+                ),
+                const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                  begin: Alignment.centerLeft, end: Alignment.centerRight,
+                  colors: [Color(0xE60B0F14), Color(0x660B0F14), Color(0x000B0F14)],
+                  stops: [0, 0.5, 0.8]))),
+              ]),
+            ),
+            Positioned(
+              left: 20,
+              bottom: 40,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: (size.width * 0.5).clamp(360.0, 600.0)),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(widget.label.toUpperCase(), style: theme.textTheme.labelMedium?.copyWith(
+                    color: MareaColors.lagoon, letterSpacing: 1.8, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 10),
+                  Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.displayMedium?.copyWith(color: MareaColors.foam,
+                      fontWeight: FontWeight.w800, letterSpacing: -1.6, height: 1.02)),
+                  if (meta.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(meta, style: theme.textTheme.titleSmall?.copyWith(
+                      color: MareaColors.foam.withValues(alpha: 0.8))),
+                  ],
+                  if (data?.overview?.isNotEmpty ?? false) ...[
+                    const SizedBox(height: 10),
+                    Text(data!.overview!, maxLines: 3, overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: MareaColors.foam.withValues(alpha: 0.86), height: 1.45)),
+                  ],
+                  const SizedBox(height: 18),
+                  Wrap(spacing: 10, runSpacing: 10, children: [
+                    FilledButton.icon(
+                      onPressed: () => unawaited(entry.play()),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: Text(widget.watchNow),
+                      style: FilledButton.styleFrom(minimumSize: const Size(0, 46),
+                        padding: const EdgeInsets.symmetric(horizontal: 24)),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => unawaited(entry.toggleFavorite()),
+                      icon: Icon(entry.favorite ? Icons.favorite : Icons.favorite_border),
+                      label: Text(entry.favorite ? widget.inMyList : widget.myList),
+                      style: outlined,
+                    ),
+                    OutlinedButton(onPressed: entry.open, style: outlined, child: Text(widget.details)),
+                  ]),
+                ]),
+              ),
+            ),
+            if (entries.length > 1)
+              Positioned(
+                right: 20,
+                bottom: 44,
+                child: Row(children: [
+                  round(Icons.chevron_left_rounded, MaterialLocalizations.of(context).previousPageTooltip, () => _go(-1)),
+                  const SizedBox(width: 10),
+                  for (var i = 0; i < entries.length; i++)
+                    AnimatedContainer(
+                      duration: MareaMotion.duration,
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: i == _index ? 18 : 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(3),
+                        color: MareaColors.foam.withValues(alpha: i == _index ? 1 : 0.35),
+                      ),
+                    ),
+                  const SizedBox(width: 10),
+                  round(Icons.chevron_right_rounded, MaterialLocalizations.of(context).nextPageTooltip, () => _go(1)),
+                ]),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+/// Two broad tide lines behind an artless hero (no TMDB backdrop).
+class _HeroTidePainter extends CustomPainter {
+  const _HeroTidePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = MareaColors.lagoon.withValues(alpha: 0.24);
+    final wave = size.width / 4;
+    for (final y in [size.height * 0.42, size.height * 0.54]) {
+      final path = Path()..moveTo(0, y);
+      for (var x = 0.0; x < size.width; x += wave) {
+        path.quadraticBezierTo(x + wave / 4, y - 34, x + wave / 2, y);
+        path.quadraticBezierTo(x + wave * 3 / 4, y + 34, x + wave, y);
+      }
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_HeroTidePainter old) => false;
 }

@@ -58,8 +58,7 @@ void main() {
       for (var i = 0; i < 200; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pump();
-        if (find.textContaining('Your stream today', findRichText: true)
-            .evaluate().isNotEmpty) {
+        if (find.byKey(const ValueKey('desktop-hero')).evaluate().isNotEmpty) {
           break;
         }
       }
@@ -69,7 +68,7 @@ void main() {
 
   testWidgets('desktop: tabs in the top bar replace the dock; no NZB picker', (tester) async {
     await pumpDesktop(tester);
-    for (final id in [4, 0, 1, 2]) {
+    for (final id in [4, 10, 11, 12, 2, 1]) {
       expect(find.byKey(ValueKey('desktop-tab-$id')), findsOneWidget);
     }
     expect(find.byTooltip('Continue watching'), findsNothing); // dock button
@@ -80,15 +79,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('history-panel'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('desktop-tab-0')));
+    // D2: big hero only on Inicio; Películas/Series are top tabs.
+    await tester.tap(find.byKey(const ValueKey('desktop-tab-11')));
     await tester.pumpAndSettle();
-    expect(find.byType(TabBar), findsOneWidget);
+    expect(find.byType(TabBar), findsNothing);
+    expect(find.text('Corrientes'), findsOneWidget);
+    expect(find.text('Faro norte'), findsNothing);
 
     // Ctrl+1 returns home.
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Your stream today', findRichText: true), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop-hero')), findsOneWidget);
+    expect(find.text('Watch now'), findsOneWidget);
+    expect(find.text('FOR TONIGHT · FROM YOUR CLOUD'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

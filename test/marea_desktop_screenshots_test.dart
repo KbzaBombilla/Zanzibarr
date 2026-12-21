@@ -94,7 +94,7 @@ void main() {
       for (var i = 0; i < 200; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pump();
-        if (find.textContaining('Tu corriente de hoy', findRichText: true).evaluate().isNotEmpty) break;
+        if (find.byKey(const ValueKey('desktop-hero')).evaluate().isNotEmpty) break;
       }
     });
     await tester.pumpAndSettle();
@@ -108,6 +108,6 @@ void main() {
 
   testWidgets('inicio', (tester) => shot(tester, 'inicio'),
       skip: !_enabled, variant: TargetPlatformVariant.only(TargetPlatform.windows));
-  testWidgets('catalogo', (tester) => shot(tester, 'catalogo', tab: 0),
+  testWidgets('catalogo', (tester) => shot(tester, 'catalogo', tab: 10),
       skip: !_enabled, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

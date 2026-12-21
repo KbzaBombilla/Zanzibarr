@@ -229,8 +229,10 @@ void main() {
       builder: (_) => const Scaffold(body: Text('Details')),
     ));
     await tester.pumpAndSettle();
+    // The default simulated platform (android) has no Browser Back key
+    // code; webOS remotes deliver it as a web key event.
     await tester.sendKeyEvent(LogicalKeyboardKey.browserBack,
-        physicalKey: PhysicalKeyboardKey.escape);
+        platform: 'web', physicalKey: PhysicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('Details'), findsNothing);
     expect(find.text('Catalog'), findsOneWidget);

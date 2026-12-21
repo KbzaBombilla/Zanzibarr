@@ -5,7 +5,8 @@ import 'package:zanzibarr/accounts/account_service.dart';
 
 class FakeAccounts extends AccountService {
   AccountSession? current;
-  bool unavailable = false, revoked = false, registered = false;
+  bool unavailable = false, revoked = false, registered = false, pairApproved = false;
+  String? pairDevice;
   final account = AccountSession(Uri.parse('https://accounts.example'), 'a' * 64, 'session');
   @override
   Future<AccountSession?> session() async => current;
@@ -35,14 +36,21 @@ class FakeAccounts extends AccountService {
     AccountService.changes.value++;
   }
   @override
-  Future<Map<String,dynamic>> startPair(String endpoint,String device) async =>
-    {'code':'123456','deviceToken':'a' * 64};
+  Future<Map<String,dynamic>> startPair(String endpoint,String device) async {
+    pairDevice = device;
+    return {'code':'123456','deviceToken':'a' * 64};
+  }
   @override
-  Future<AccountSession?> pollPair(String endpoint,String token) async => null;
+  Future<AccountSession?> pollPair(String endpoint,String token) async {
+    if (!pairApproved) return null;
+    current = account;
+    AccountService.changes.value++;
+    return account;
+  }
 }
 
-Widget gate(FakeAccounts service,{bool tv=false}) => MaterialApp(
-  home: AccountGate(service: service, tv: tv,
+Widget gate(FakeAccounts service,{bool tv=false,bool desktop=false}) => MaterialApp(
+  home: AccountGate(service: service, tv: tv, desktop: desktop,
     child: const Scaffold(body: Text('PRIVATE CATALOG'))),
 );
 
@@ -112,6 +120,36 @@ void main() {
     expect(service.registered,isTrue);
     expect(find.text('Request sent'),findsOneWidget);
     expect(find.text('PRIVATE CATALOG'),findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('desktop exposes both login modes and waits for phone approval', (tester) async {
+    final service = FakeAccounts();
+    await tester.pumpWidget(gate(service, desktop: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in with your phone'), findsOneWidget);
+    expect(find.text('PRIVATE CATALOG'), findsNothing);
+    final email = find.text('Sign in with email');
+    await tester.ensureVisible(email);
+    await tester.tap(email);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextFormField), findsNWidgets(2));
+    final link = find.text('Link from phone');
+    await tester.ensureVisible(link);
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+    final generate = find.text('Generate code');
+    await tester.ensureVisible(generate);
+    await tester.tap(generate);
+    await tester.pumpAndSettle();
+    expect(find.text('123 456'), findsOneWidget);
+    expect(service.pairDevice, 'Marea Desktop');
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('PRIVATE CATALOG'), findsNothing);
+    service.pairApproved = true;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('PRIVATE CATALOG'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

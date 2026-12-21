@@ -10,9 +10,12 @@ class AccountWelcomeScreen extends StatefulWidget {
   const AccountWelcomeScreen({
     super.key, required this.service, required this.tv, required this.checking,
     required this.connectionError, required this.retry, this.switchAccount,
+    this.desktop = false, this.onLocaleChanged,
   });
   final AccountService service;
   final bool tv, checking, connectionError;
+  final bool desktop;
+  final Future<void> Function(Locale)? onLocaleChanged;
   final VoidCallback retry;
   final Future<void> Function()? switchAccount;
   @override
@@ -29,6 +32,8 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
   DateTime? _expires;
   Timer? _timer;
   bool _polling = false;
+  // Desktop defaults to phone pairing, while preserving password login.
+  bool _desktopEmail = false;
   int _remaining = 0;
   bool get _blocked => _busy || widget.checking;
   String _t(String es, String en) =>
@@ -88,11 +93,11 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
     setState(() { _busy = true; _message = null; _pairCode = null; _pairToken = null; });
     try {
       final endpoint = await widget.service.configuredEndpoint();
-      final response = await widget.service.startPair(endpoint, 'Marea TV');
+      final response = await widget.service.startPair(endpoint, widget.desktop ? 'Marea Desktop' : 'Marea TV');
       final code = response['code'], token = response['deviceToken'];
       if (code is! String || !RegExp(r'^\d{6}$').hasMatch(code) ||
           token is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
-        throw const FormatException('Invalid TV pairing');
+        throw const FormatException('Invalid device pairing');
       }
       if (!mounted) return;
       setState(() {
@@ -100,7 +105,7 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
         _expires = DateTime.now().add(const Duration(minutes: 5));
         _remaining = 300;
       });
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
         if (!mounted || _expires == null) return;
         final left = _expires!.difference(DateTime.now()).inSeconds;
         if (left <= 0) {
@@ -111,7 +116,7 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
           });
         } else {
           setState(() => _remaining = left);
-          if ((300-left) % 5 == 0) unawaited(_pollPair(endpoint));
+          if (timer.tick % 5 == 0) unawaited(_pollPair(endpoint));
         }
       });
     } catch (error) {
@@ -261,11 +266,16 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
     final minutes = countdown.inMinutes.toString();
     final seconds = (countdown.inSeconds % 60).toString().padLeft(2,'0');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch,children: [
-      Text(_t('Inicia sesión en tu TV','Sign in on your TV'),
+      Text(widget.desktop
+          ? _t('Inicia sesión con tu iPhone', 'Sign in with your phone')
+          : _t('Inicia sesión en tu TV','Sign in on your TV'),
         style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 12),
-      Text(_t('Vincula tu cuenta de Marea desde el móvil, sin escribir la contraseña con el mando.',
-        'Link your Marea account from your phone without typing a password with the remote.')),
+      Text(widget.desktop
+          ? _t('Vincula tu cuenta desde el iPhone con un código de seis dígitos, sin escribir tu contraseña en el ordenador.',
+              'Link your account from your phone with a six-digit code, without typing your password on the computer.')
+          : _t('Vincula tu cuenta de Marea desde el móvil, sin escribir la contraseña con el mando.',
+              'Link your Marea account from your phone without typing a password with the remote.')),
       if (code != null) ...[
         const SizedBox(height: 24),
         Container(padding: const EdgeInsets.symmetric(vertical: 22,horizontal: 12),
@@ -307,7 +317,38 @@ class _AccountWelcomeScreenState extends State<AccountWelcomeScreen> {
         borderRadius: BorderRadius.circular(26),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .18),blurRadius: 28,offset: const Offset(0,12))]),
       child: Padding(padding: EdgeInsets.all(widget.tv ? 28 : 22),
-        child: widget.tv ? _tvForm(context) : _mobileForm(context)),
+        child: widget.desktop ? Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (widget.onLocaleChanged != null)
+              Align(alignment: Alignment.centerRight, child: Wrap(spacing: 8, children: [
+                TextButton(onPressed: () => widget.onLocaleChanged!(const Locale('es')),
+                  child: const Text('Español')),
+                TextButton(onPressed: () => widget.onLocaleChanged!(const Locale('en')),
+                  child: const Text('English')),
+              ])),
+            if (_desktopEmail) _mobileForm(context) else _tvForm(context),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _blocked || _polling ? null : () {
+                if (_blocked || _polling) return;
+                _timer?.cancel();
+                setState(() {
+                  _desktopEmail = !_desktopEmail;
+                  _pairCode = null;
+                  _pairToken = null;
+                  _expires = null;
+                  _remaining = 0;
+                  _message = null;
+                  _password.clear();
+                });
+              },
+              icon: Icon(_desktopEmail ? Icons.phonelink : Icons.email_outlined),
+              label: Text(_desktopEmail
+                ? _t('Vincular desde iPhone', 'Link from phone')
+                : _t('Iniciar sesión con correo', 'Sign in with email')),
+            ),
+          ],
+        ) : widget.tv ? _tvForm(context) : _mobileForm(context)),
     );
   }
 

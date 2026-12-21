@@ -6,10 +6,13 @@ import 'account_welcome_screen.dart';
 /// The production root owns access. The catalog is not mounted until a saved
 /// session has been checked against the accounts Worker.
 class AccountGate extends StatefulWidget {
-  const AccountGate({super.key, required this.child, this.service, this.tv = false});
+  const AccountGate({super.key, required this.child, this.service, this.tv = false,
+    this.desktop = false, this.onLocaleChanged});
   final Widget child;
   final AccountService? service;
   final bool tv;
+  final bool desktop;
+  final Future<void> Function(Locale)? onLocaleChanged;
 
   // Native TV's LAN receiver also checks this before opening a player.
   static bool accessGranted = false;
@@ -137,7 +140,8 @@ class _AccountGateState extends State<AccountGate> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (_allowed) return widget.child;
     return AccountWelcomeScreen(
-      service: _service, tv: widget.tv,
+      service: _service, tv: widget.tv, desktop: widget.desktop,
+      onLocaleChanged: widget.onLocaleChanged,
       checking: _checking, connectionError: _connectionError,
       retry: () => _check(force: true),
       switchAccount: _candidate == null ? null : _switchAccount,

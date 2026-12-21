@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-21)
 
+**2026-12-21 — desktop corrections:** first-run Windows/macOS locale defaults to Spanish; saved locale respected and login offers explicit Spanish/English selection. Desktop account gate exposes existing six-digit account pairing with name Marea Desktop or email login; credentials remain separate via the authorized LAN setup screen. Empty catalog prominently offers phone setup. Fix diagnostic ListTile Material assertion and stabilize selected version by path. CI run 50908530021 Windows succeeded; desktop regression failed, macOS queued. New tests and desktop CI pending.
+
 **2026-12-21 — desktop development branch (not merged):** opt-in Windows/macOS catalog home with sidebar, cinematic hero, real grouped-quality grid and wide detail pane; reuses the existing account gate, Cloud/local library, favorites, saga discovery, history and player. A short-lived setup-only LAN receiver reuses the approved encrypted TV setup to receive the active provider and read-only Cloud access, after sign-in. No secrets in account sync; no remote playback/import endpoint in desktop setup. CI and native verification pending.
 
 **2026-12-21 — Marea build 48 (TV):** explicitly focus the home catalog when it mounts, set directional navigation, route native Back aliases through the navigator before default system handling, retain player focus when controls hide, and reveal controls with Up/Down or OK. Local TV focus and navigation tests use fake playback; CI and owner LG validation pending.
@@ -287,6 +289,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Desktop login and Spanish defaults: physical iPhone-to-Windows verification pending. Existing iPhone account menu is still named Link TV; it can authorize the same device code.
+
 - Desktop branch: verify resizing, mock quality playback and secure setup, real Windows firewall and macOS Keychain signing. Unsigned macOS builds are not distribution packages; never strip entitlements or claim a signed installer.
 
 - Build 48: owner reports remote navigation unavailable until Settings, invisible playback controls, and Back exiting the app. Dart focus and routing fixes added; verify real LG input delivery and hardware behavior (no physical TV available).
@@ -362,6 +366,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Retest desktop account code and catalog navigation with fake providers, then owner tests real iPhone pairing and read-only Cloud setup.
 
 - Desktop: run regression and native builds, compare against Claude's independent branch before merging, verify physical Windows and Apple Silicon devices and phone-to-desktop setup.
 
@@ -631,6 +637,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-21 — Marea build 48:** TV-only remote focus and Back handling, controls focus recovery and fake player/route regression tests. No release publication; LG hardware verification pending.
 
 - **2026-12-21 — Desktop branch:** design A+B+C, explicit setup-only phone transfer via existing secure protocol, tests for desktop catalog and receiver endpoint restrictions. Not merged or released; validation pending.
+
+- **2026-12-21 — Desktop follow-up:** repair sidebar Material assertion, desktop login pairing and first-run Spanish locale, use stable selection path, expose empty catalog setup action. No change to iOS or TV branches. CI pending.
 
 ## 10. Onboarding order for a fresh agent
 

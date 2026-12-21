@@ -1420,6 +1420,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     });
   }
 
+  Future<void> _importDesktopSettings() async {
+    final callback = widget.onImportSettings;
+    if (callback == null) return;
+    await callback();
+    if (mounted) await _reload();
+  }
+
   Widget _buildDesktop(BuildContext context, AppLocalizations l10n) {
     final theme = Theme.of(context);
     return Scaffold(
@@ -1432,7 +1439,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           final selected = !seriesTab && _destination != _home &&
                   _destination != 1
               ? view.movies.where((item) =>
-                    _movieGroupKey(item) == _desktopSelection).firstOrNull
+                    (view.groups[_movieGroupKey(item)] ?? [item]).any(
+                      (version) => version.nzbPath == _desktopSelection)).firstOrNull
               : null;
           final nav = [
             (Icons.home_outlined, _label('Inicio', 'Home'), _destination == _home,
@@ -1455,7 +1463,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           return Row(children: [
             SizedBox(
               width: compact ? 68 : 206,
-              child: ColoredBox(
+              child: Material(
                 color: theme.colorScheme.surface,
                 child: Column(children: [
                   Padding(
@@ -1469,10 +1477,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                     const Divider(),
                     if (widget.onImportSettings != null)
                       DesktopNavItem(icon: Icons.phonelink, label: _label('Importar del móvil', 'Import from phone'),
-                        compact: compact, onTap: () async {
-                          await widget.onImportSettings!();
-                          if (mounted) await _reload();
-                        }),
+                        compact: compact, onTap: () => unawaited(_importDesktopSettings())),
                     if (widget.onOpenFile != null)
                       DesktopNavItem(icon: Icons.folder_open_outlined,
                         label: _label('Abrir NZB', 'Open NZB'), compact: compact,
@@ -1618,17 +1623,17 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         return DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: MareaShapes.drop,
-            border: _desktopSelection == key && wide
+            border: versions.any((version) => version.nzbPath == _desktopSelection) && wide
                 ? Border.all(color: MareaColors.coral, width: 2) : null,
           ),
           child: Padding(padding: const EdgeInsets.all(3), child: _PosterTile(
-            key: ValueKey(key), metadata: _movieMeta(item),
+            key: ValueKey('desktop-movie:${item.nzbPath}'), metadata: _movieMeta(item),
             fallbackTitle: item.title,
             subtitle: quality.isNotEmpty ? quality : item.year?.toString(),
             icon: Icons.movie_outlined,
             onTap: () {
               if (wide) {
-                setState(() => _desktopSelection = key);
+                setState(() => _desktopSelection = item.nzbPath);
               } else {
                 unawaited(_openMovie(item, versions));
               }
@@ -1644,7 +1649,26 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       ..sort((a, b) => _lastArrival(groups[_movieGroupKey(b)] ?? [b])
         .compareTo(_lastArrival(groups[_movieGroupKey(a)] ?? [a])));
     final series = _seriesGroups();
-    if (movies.isEmpty && series.isEmpty) return _buildBody(context, l10n, false);
+    if (movies.isEmpty && series.isEmpty) {
+      if (widget.onImportSettings == null) return _buildBody(context, l10n, false);
+      return Center(child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const MareaMark(size: 66), const SizedBox(height: 18),
+            Text(_label('Importa tu biblioteca desde el iPhone', 'Import your library from your phone'),
+              textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 10),
+            Text(_label('Copia de forma segura la cuenta Usenet y la configuración Cloud. Ambos dispositivos deben estar en la misma red.',
+              'Securely copy your Usenet account and Cloud settings. Both devices must be on the same network.'), textAlign: TextAlign.center),
+            const SizedBox(height: 18),
+            FilledButton.icon(onPressed: _loading || _busy ? null : _importDesktopSettings,
+              icon: const Icon(Icons.phonelink), label: Text(_label('Importar del iPhone', 'Import from phone'))),
+            TextButton(onPressed: _openSettings, child: Text(_label('Configurar manualmente', 'Configure manually'))),
+          ]),
+        ),
+      ));
+    }
     final featured = movies.isEmpty ? null : movies.first;
     final versions = featured == null ? <LocalLibraryItem>[] : groups[_movieGroupKey(featured)] ?? [featured];
     return ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 28), children: [

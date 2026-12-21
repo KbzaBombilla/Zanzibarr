@@ -214,7 +214,14 @@ class ZanzibarrApp extends StatelessWidget {
               )
             : null,
         home: home ?? (requireAccount
-            ? AccountGate(tv: MareaTv.enabled, child: HomeScreen(uiPreferences: controller))
+            ? AccountGate(
+                tv: MareaTv.enabled,
+                desktop: !kIsWeb && _nativeTvOs.isEmpty &&
+                    (defaultTargetPlatform == TargetPlatform.windows ||
+                     defaultTargetPlatform == TargetPlatform.macOS),
+                onLocaleChanged: controller?.setLocale,
+                child: HomeScreen(uiPreferences: controller),
+              )
             : HomeScreen(uiPreferences: controller)),
       ),
     );

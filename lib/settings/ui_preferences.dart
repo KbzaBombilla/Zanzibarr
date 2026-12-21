@@ -31,10 +31,11 @@ const supportedAppLocales = <(Locale, String)>[
 /// Değerler OS secure storage'da tutulur; sır içermez, ProviderSettingsStore
 /// ile aynı saklama desenini izler.
 class UiPreferencesStore {
-  UiPreferencesStore({FlutterSecureStorage? storage})
+  UiPreferencesStore({FlutterSecureStorage? storage, this.defaultLocale = const Locale('en')})
     : _storage = storage ?? const FlutterSecureStorage();
 
   final FlutterSecureStorage _storage;
+  final Locale defaultLocale;
 
   static const _kThemeMode = 'ui.themeMode';
   static const _kLocale = 'ui.locale';
@@ -72,24 +73,24 @@ class UiPreferencesStore {
     _ => ThemeMode.dark,
   };
 
-  static Locale _parseLocale(String? raw) {
+  Locale _parseLocale(String? raw) {
     if (raw != null) {
       for (final (locale, _) in supportedAppLocales) {
         if (locale.languageCode == raw) return locale;
       }
     }
-    return supportedAppLocales.first.$1;
+    return defaultLocale;
   }
 }
 
 /// Tema/dil tercihini çalışma zamanında taşır ve MaterialApp'i yeniden kurar.
 class UiPreferencesController extends ChangeNotifier {
-  UiPreferencesController(this._store);
+  UiPreferencesController(this._store) : locale = _store.defaultLocale;
 
   final UiPreferencesStore _store;
 
   ThemeMode themeMode = ThemeMode.dark;
-  Locale locale = supportedAppLocales.first.$1;
+  Locale locale;
   PlaybackDefaults playbackDefaults = const PlaybackDefaults();
 
   Future<void> load() async {

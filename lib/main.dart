@@ -48,7 +48,10 @@ Future<void> main() async {
   runApp(
     ZanzibarrBootstrap(
       requireAccount: true,
-      uiPreferences: UiPreferencesController(UiPreferencesStore()),
+      uiPreferences: UiPreferencesController(UiPreferencesStore(
+        defaultLocale: Platform.isWindows || Platform.isMacOS
+            ? const Locale('es') : const Locale('en'),
+      )),
       debugNzbPath: debugNzb?.isNotEmpty == true ? debugNzb : null,
     ),
   );

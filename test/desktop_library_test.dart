@@ -46,7 +46,12 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('desktop-search')), 'Faro norte');
     await tester.pumpAndSettle();
     expect(find.text('Bajamar'), findsNothing);
-    await tester.tap(find.text('Faro norte').first);
+    final tile = find.byWidgetPredicate((widget) =>
+        widget.key is ValueKey<String> &&
+        (widget.key as ValueKey<String>).value.startsWith('desktop-movie:'));
+    expect(tile, findsOneWidget);
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
     await tester.pumpAndSettle();
     final panel = find.byType(DesktopMoviePanel);
     expect(panel, findsOneWidget);

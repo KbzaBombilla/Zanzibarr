@@ -1,5 +1,6 @@
 import 'marea_features.dart';
 import '../theme/holiday_effects.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -805,6 +806,21 @@ class _SettingsScreenState extends State<SettingsScreen>
                       onChanged: features.setSagaProgress,
                     ),
                   ),
+                  if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.windows ||
+                      defaultTargetPlatform == TargetPlatform.macOS ||
+                      defaultTargetPlatform == TargetPlatform.linux))
+                    ValueListenableBuilder<bool>(
+                      valueListenable: features.desktopHome,
+                      builder: (_, on, _) => SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(es ? 'Inicio de escritorio' : 'Desktop home'),
+                        subtitle: Text(es
+                            ? 'El catálogo Cloud del iPhone con pestañas Inicio, Catálogo, Seguir viendo y Mi lista. Desactívalo para volver al inicio anterior.'
+                            : 'The iPhone Cloud catalogue with Home, Catalog, Continue watching and My list tabs. Turn off for the previous home.'),
+                        value: on,
+                        onChanged: features.setDesktopHome,
+                      ),
+                    ),
                 ]);
               },
             ),

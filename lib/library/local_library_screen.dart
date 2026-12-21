@@ -48,6 +48,7 @@ class LocalLibraryScreen extends StatefulWidget {
     this.onSettings,
     this.historyContent,
     this.homeContinue,
+    this.desktopTabs = false,
   });
 
   final Future<void> Function(String nzbPath) onPlay;
@@ -63,6 +64,10 @@ class LocalLibraryScreen extends StatefulWidget {
   /// Marea home: "continue watching" hero + rail, built by the app shell
   /// (which owns playback history). Null when nothing is in progress.
   final Widget? homeContinue;
+
+  /// Windows/macOS: with [catalogHome], the dock destinations become tabs in
+  /// the top bar (and Ctrl/⌘+1…4, Ctrl/⌘+,) instead of the floating dock.
+  final bool desktopTabs;
 
   @override
   State<LocalLibraryScreen> createState() => _LocalLibraryScreenState();
@@ -1276,10 +1281,22 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         // Bajamar: the ambient tint shows through; content scrolls under the
         // glass dock on the home only.
         backgroundColor: widget.catalogHome || MareaTv.enabled ? Colors.transparent : null,
-        extendBody: widget.catalogHome,
+        extendBody: widget.catalogHome && !widget.desktopTabs,
         appBar: AppBar(
           forceMaterialTransparency: widget.catalogHome && _destination == _home,
-          title: widget.catalogHome && _destination == _home
+          titleSpacing: widget.desktopTabs ? 20 : null,
+          title: _desktopTabs
+              ? _DesktopTabBar(
+                  selected: _destination,
+                  tabs: [
+                    (_home, _label('Inicio', 'Home')),
+                    (0, _label('Catálogo', 'Catalog')),
+                    (1, _label('Seguir viendo', 'Continue watching')),
+                    (2, _label('Mi lista', 'My list')),
+                  ],
+                  onSelect: _selectDestination,
+                )
+              : widget.catalogHome && _destination == _home
               ? const MareaLockup()
               : Text(widget.catalogHome
                   ? switch (_destination) {
@@ -1328,7 +1345,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               onPressed: _busy || _loading ? null : _cleanDuplicates,
             ),
             ],
-            if (widget.catalogHome && _destination != 1)
+            if (widget.catalogHome && (_destination != 1 || _desktopTabs))
               IconButton(
                 tooltip: _label('Ajustes', 'Settings'),
                 icon: const Icon(Icons.settings_outlined),
@@ -1376,7 +1393,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             }),
           ),
         ),
-        bottomNavigationBar: widget.catalogHome
+        bottomNavigationBar: widget.catalogHome && !_desktopTabs
             ? _MareaDock(
                 selected: _destination,
                 labels: (
@@ -1393,9 +1410,26 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     );
   }
 
+  bool get _desktopTabs => widget.catalogHome && widget.desktopTabs;
+
   /// Home tint behind the whole catalog scaffold; flat page colour on the
   /// other destinations.
   Widget _withAmbient(BuildContext context, Widget scaffold) {
+    if (_desktopTabs) {
+      final mac = defaultTargetPlatform == TargetPlatform.macOS;
+      SingleActivator key(LogicalKeyboardKey k) =>
+          SingleActivator(k, meta: mac, control: !mac);
+      scaffold = CallbackShortcuts(
+        bindings: {
+          key(LogicalKeyboardKey.digit1): () => _selectDestination(_home),
+          key(LogicalKeyboardKey.digit2): () => _selectDestination(0),
+          key(LogicalKeyboardKey.digit3): () => _selectDestination(1),
+          key(LogicalKeyboardKey.digit4): () => _selectDestination(2),
+          key(LogicalKeyboardKey.comma): () => _selectDestination(3),
+        },
+        child: Focus(autofocus: true, child: scaffold),
+      );
+    }
     scaffold = HolidayOverlay(child: scaffold);
     // TV library: the deep Marea glow behind the shelves.
     if (!widget.catalogHome && MareaTv.enabled) {
@@ -3312,8 +3346,20 @@ class _HomeSpotlight extends StatefulWidget {
 }
 
 class _HomeSpotlightState extends State<_HomeSpotlight> {
-  final _controller = PageController(viewportFraction: 0.5);
+  PageController _controller = PageController(viewportFraction: 0.5);
   int _index = 0;
+
+  /// Phones keep half-width pages; wide windows (desktop) show a row of
+  /// posters around the selected one instead of two far-apart pages.
+  void _fitViewport(double screenWidth, double posterWidth) {
+    final fraction = screenWidth >= 900
+        ? ((posterWidth + 36) / screenWidth).clamp(0.12, 0.5)
+        : 0.5;
+    if ((_controller.viewportFraction - fraction).abs() < 0.001) return;
+    final old = _controller;
+    _controller = PageController(viewportFraction: fraction, initialPage: _index);
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
 
   @override
   void initState() {
@@ -3343,8 +3389,9 @@ class _HomeSpotlightState extends State<_HomeSpotlight> {
     final theme = Theme.of(context);
     final entries = widget.entries;
     final entry = entries[_index.clamp(0, entries.length - 1)];
-    final posterWidth =
-        (MediaQuery.sizeOf(context).width * 0.44).clamp(140.0, 230.0);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final posterWidth = (screenWidth * 0.44).clamp(140.0, 230.0);
+    _fitViewport(screenWidth, posterWidth);
     final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Column(
       children: [
@@ -3424,7 +3471,9 @@ class _HomeSpotlightState extends State<_HomeSpotlight> {
           ),
         ],
         const SizedBox(height: 14),
-        Padding(
+        Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Row(
             children: [
@@ -3455,7 +3504,7 @@ class _HomeSpotlightState extends State<_HomeSpotlight> {
               ),
             ],
           ),
-        ),
+        ))),
       ],
     );
   }
@@ -3516,5 +3565,50 @@ class _SpotlightPoster extends StatelessWidget {
         },
       ),
     );
+  }
+}
+
+/// Desktop: the dock destinations as tabs beside the Marea lockup.
+class _DesktopTabBar extends StatelessWidget {
+  const _DesktopTabBar({
+    required this.selected,
+    required this.tabs,
+    required this.onSelect,
+  });
+
+  final int selected;
+  final List<(int, String)> tabs;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final on = theme.colorScheme.onSurface;
+    final shortcut = defaultTargetPlatform == TargetPlatform.macOS ? '⌘' : 'Ctrl+';
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      const MareaLockup(),
+      const SizedBox(width: 28),
+      for (var i = 0; i < tabs.length; i++)
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: Tooltip(
+            message: '$shortcut${i + 1}',
+            child: TextButton(
+              key: ValueKey('desktop-tab-${tabs[i].$1}'),
+              onPressed: () => onSelect(tabs[i].$1),
+              style: TextButton.styleFrom(
+                foregroundColor: selected == tabs[i].$1 ? on : on.withValues(alpha: 0.7),
+                backgroundColor: selected == tabs[i].$1 ? on.withValues(alpha: 0.10) : null,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                textStyle: theme.textTheme.labelLarge?.copyWith(
+                    fontSize: 14,
+                    fontWeight: selected == tabs[i].$1 ? FontWeight.w700 : FontWeight.w500),
+              ),
+              child: Semantics(selected: selected == tabs[i].$1, child: Text(tabs[i].$2)),
+            ),
+          ),
+        ),
+    ]);
   }
 }

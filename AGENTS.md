@@ -569,6 +569,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 
 - **2026-12-19 — Build 31:** persistent explicit hardware/software decode choice, preserve it across DV reset, manually marked intro skip, bounded rebuffer policy; synthetic regression tests added to CI. Native TV backend no custom decoder or buffer control; no Rust modifications and no local Flutter SDK.
 
+- 2026-12-21 · `dev/desktop-ba` (local, sin push): escritorio = inicio iOS (`LocalLibraryScreen(catalogHome: true, desktopTabs: true)`) con pestañas arriba en vez del dock; flag `MareaFeatures.desktopHome` (clave `marea.feature.desktop_home`, por defecto on) y switch en Ajustes. Decisión: el usuario no quiere abrir NZB en escritorio; el catálogo viene de Cloud R2 (el escaneo de escritorio ya incluye `_cloudItems`, no se tocó `cloudOnly` ni el almacenamiento). Se descartó el «Modo cine» de la propuesta B+A. Pruebas: `test/desktop_catalog_home_test.dart`; capturas opt-in `test/marea_desktop_screenshots_test.dart`. Suite: 561 ok / 13 fallos base de Windows (sin nuevos).
+
 ### Key technical decisions (the *why* — don't relitigate without cause)
 
 - **Rust + FRB, on-device, no server:** mature crate ecosystem (NNTP/yEnc/RAR/7z/PAR2), clean FFI, no runtime. NZBDav (C#, MIT) is reference blueprint only — algorithms ported, code never copied.

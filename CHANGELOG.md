@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [Sin publicar] — rama `dev/desktop-ba` (2026-12-21)
+- Windows/macOS/Linux abren el mismo inicio que el iPhone: catálogo de la Biblioteca Cloud, «Para esta noche», «Sigue la corriente», sagas, novedades y Mi lista. Sin «Abrir NZB» ni tarjetas de indexador/TMDB en el inicio.
+- La barra inferior del iPhone pasa a pestañas arriba (Inicio · Catálogo · Seguir viendo · Mi lista) con atajos Ctrl/⌘+1…4 y Ctrl/⌘+, para Ajustes. La ventana sigue siendo normal (no pantalla completa).
+- En ventanas anchas el carrusel «Para esta noche» muestra una fila de carteles y los botones no se estiran; el móvil no cambia.
+- Interruptor «Inicio de escritorio» en Ajustes (solo escritorio) para volver al inicio anterior.
+
 ## [Sin publicar] — rama `dev/sagas-smart-intro` (2026-12-20)
 - Sagas con progreso: indicador de marea (lo visto de lo disponible y, en el aro, de la saga entera), línea de etapas por película, «Continuar · título» y cuánto tiempo queda. Se ven también las películas de la saga que no tienes, sin botón de reproducir y sin descargar nada.
 - El progreso de las películas va por película, no por archivo: lo empezado en 1080p sigue en 4K si es el mismo montaje. «Marcar como vista / pendiente» desde la saga.

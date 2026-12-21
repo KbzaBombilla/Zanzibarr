@@ -104,7 +104,7 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-21)
 
-**2026-12-21 — desktop player follow-up:** previous desktop run 50911167499: Windows portable artifact 17485753630, 20 regression tests and targeted analysis successful (informational lints remain); Apple Silicon job cancelled without an assigned runner. Desktop tab rail now uses human titles, single-tab label avoids duplication of the existing Marea banner, metadata changes notify the tab host, and technical badge is omitted from desktop playback chrome. Reuse shared intro, credits and next-episode overlays; desktop EOF countdown 30 seconds; inactive tabs must not advance. New player regressions and explicit arm64 macOS cross-compile on the available macos-26-intel host pending. No signing or distribution approval.
+**2026-12-21 — desktop player follow-up:** previous desktop run 50911167499: Windows portable artifact 17485753630, 20 regression tests and targeted analysis successful (informational lints remain); Apple Silicon job cancelled without an assigned runner. Desktop tab rail now uses human titles, single-tab label avoids duplication of the existing Marea banner, metadata changes notify the tab host, and technical badge is omitted from desktop playback chrome. Reuse shared intro, credits and next-episode overlays; desktop EOF countdown 30 seconds; inactive tabs must not advance. Series detail and Continue Watching now use a dedicated single session on desktop so the exact player route can hand off to the next catalog episode; Cloud paths are bound to their materialized NZB only for the active run. New player regressions and explicit arm64 macOS cross-compile on the available macos-26-intel host pending. No signing or distribution approval.
 
 **2026-12-21 — desktop corrections:** first-run Windows/macOS locale defaults to Spanish; saved locale respected and login offers explicit Spanish/English selection. Desktop account gate exposes existing six-digit account pairing with name Marea Desktop or email login; credentials remain separate via the authorized LAN setup screen. Empty catalog prominently offers phone setup. Fix diagnostic ListTile Material assertion and stabilize selected version by path. CI run 50908530021 Windows succeeded; desktop regression failed, macOS queued. New tests and desktop CI pending.
 
@@ -646,7 +646,7 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 
 - **2026-12-21 — Desktop follow-up:** repair sidebar Material assertion, desktop login pairing and first-run Spanish locale, use stable selection path, expose empty catalog setup action. No change to iOS or TV branches. CI pending.
 
-- **2026-12-21 — Desktop player:** remove raw release names from workspace tabs, use existing Marea now-watching surface, keep technical diagnostics internal, add 30-second EOF-only desktop countdown and prevent hidden-tab transitions. Retry macOS via Intel host targeting arm64 explicitly; unsigned development compile only. New CI pending.
+- **2026-12-21 — Desktop player:** remove raw release names from workspace tabs, use existing Marea now-watching surface, keep technical diagnostics internal, add 30-second EOF-only desktop countdown and prevent hidden-tab transitions. Retain desktop workspace for ordinary playback but use dedicated series routes and bind cloud NZB paths to current run. Retry macOS via Intel host targeting arm64 explicitly; unsigned development compile only. New CI pending.
 
 ## 10. Onboarding order for a fresh agent
 

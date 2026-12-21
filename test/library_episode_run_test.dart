@@ -18,6 +18,18 @@ void main() {
     expect(LibraryEpisodeRun.advanceFromPlayer('first'), isTrue);
     expect(run.advance, isTrue);
   });
+  test('the cloud catalog run accepts only its own prepared NZB', () {
+    final run = LibraryEpisodeRun('cloud:episode-1', 'Episode 2');
+    LibraryEpisodeRun.active = run;
+    addTearDown(() => LibraryEpisodeRun.active = null);
+    expect(LibraryEpisodeRun.nextLabelFor('/cache/episode1.nzb'), isNull);
+    run.bindPreparedPath('/cache/episode1.nzb');
+    expect(LibraryEpisodeRun.nextLabelFor('/cache/episode1.nzb'), 'Episode 2');
+    expect(LibraryEpisodeRun.advanceFromPlayer('/cache/unrelated.nzb'), isFalse);
+    expect(LibraryEpisodeRun.advanceFromPlayer('/cache/episode1.nzb'), isTrue);
+    expect(run.advance, isTrue);
+  });
+
   test('resume follows next episode and prefers the same resolution', () {
     final library = [
       item('first', 10, 1, 1, '1080p'),

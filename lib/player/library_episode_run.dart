@@ -10,25 +10,31 @@ class LibraryEpisodeRun {
   LibraryEpisodeRun(this.path, this.nextLabel);
   final String path;
   final String? nextLabel;
+  String? _preparedPath;
+
+  /// Cloud entries use a virtual catalog path until their NZB is materialized.
+  /// Only this run's prepared path is accepted; unrelated players cannot advance it.
+  void bindPreparedPath(String localPath) => _preparedPath = localPath;
+  bool matchesPath(String candidate) => candidate == path || candidate == _preparedPath;
   bool advance = false;
   bool _offered = false;
   static LibraryEpisodeRun? active;
 
-  static bool contains(String path) => active?.path == path;
+  static bool contains(String path) => active?.matchesPath(path) == true;
 
   static String? nextLabelFor(String path) =>
       contains(path) ? active?.nextLabel : null;
 
   static bool advanceFromPlayer(String path) {
     final run = active;
-    if (run == null || run.path != path || run.nextLabel == null) return false;
+    if (run == null || !run.matchesPath(path) || run.nextLabel == null) return false;
     run.advance = true;
     return true;
   }
 
   static Future<bool> offer(BuildContext context, String path) async {
     final run = active;
-    if (run == null || run.path != path || run._offered ||
+    if (run == null || !run.matchesPath(path) || run._offered ||
         run.nextLabel == null || ModalRoute.of(context)?.isCurrent != true) {
       return false;
     }

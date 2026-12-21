@@ -14,7 +14,6 @@ import '../accounts/account_screen.dart';
 import '../catalog/catalog_service.dart';
 import '../player/library_episode_run.dart';
 import '../player/display_title.dart';
-import '../player/playback_tabs.dart';
 import '../l10n/app_localizations.dart';
 import '../metadata/metadata_service.dart';
 import '../player/player_launcher.dart';
@@ -3085,11 +3084,8 @@ class _SeriesScreenState extends State<_SeriesScreen> {
         final nextVersions = nextLibraryEpisode(_episodes, item,
             expectedSeasonEpisodes: seasonDetails?.episodeCount);
         final next = nextVersions.isEmpty ? null : _bestVersion(nextVersions);
-        // Desktop tabs have their own route lifecycle; don't hijack a tab.
-        if (PlaybackTabsCoordinator.isEnabled) {
-          await widget.onPlay(item);
-          break;
-        }
+        // Series playback uses a single route, including on desktop. The
+        // episode run is advanced only when that player explicitly requests it.
         final language = Localizations.localeOf(context).languageCode;
         final run = LibraryEpisodeRun(item.nzbPath,
             next == null ? null : nowWatchingTitle(

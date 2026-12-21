@@ -446,10 +446,13 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       // Series details already own their cross-NZB run. For Continue
       // Watching, create the same short-lived handoff from the cached catalog.
-      if (LibraryEpisodeRun.active != null || PlaybackTabsCoordinator.isEnabled) {
+      final detailRun = LibraryEpisodeRun.active;
+      if (detailRun != null && detailRun.path == path) {
         final local = await CloudLibrary.shared.preparePlayback(path);
         if (!mounted) return;
-        await PlaybackTabsCoordinator.open(context, local, entryKey: entryKey);
+        detailRun.bindPreparedPath(local);
+        await PlaybackTabsCoordinator.open(context, local, entryKey: entryKey,
+            singleSession: true);
       } else {
         var current = path;
         var selectedEntry = entryKey;
@@ -462,6 +465,7 @@ class _HomeScreenState extends State<HomeScreen> {
           final local = await CloudLibrary.shared.preparePlayback(current);
           if (!mounted) return;
           final next = nextFromLibrarySnapshot(library, current);
+          final seriesPlayback = library.any((item) => item.nzbPath == current && item.isEpisode);
           final language = Localizations.localeOf(context).languageCode;
           final label = next == null ? null : nowWatchingTitle(
             formatPlaybackTitle(title: next.title, season: next.season,
@@ -471,7 +475,8 @@ class _HomeScreenState extends State<HomeScreen> {
           final run = next == null ? null : LibraryEpisodeRun(local, label);
           if (run != null) LibraryEpisodeRun.active = run;
           try {
-            await PlaybackTabsCoordinator.open(context, local, entryKey: selectedEntry);
+            await PlaybackTabsCoordinator.open(context, local, entryKey: selectedEntry,
+                singleSession: seriesPlayback);
           } finally {
             if (identical(LibraryEpisodeRun.active, run)) LibraryEpisodeRun.active = null;
           }

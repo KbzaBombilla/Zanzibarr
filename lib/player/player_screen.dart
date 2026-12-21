@@ -2324,6 +2324,11 @@ class PlayerScreenState extends State<PlayerScreen>
 
   /// Masaüstünde tek tık oynat/duraklat demektir (YouTube davranışı);
   /// dokunmatik ana platformlarda tek dokunma kontrolleri gösterir/gizler.
+  bool get _desktopPlayback =>
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.linux;
+
   bool get _touchPrimary =>
       defaultTargetPlatform == TargetPlatform.iOS ||
       defaultTargetPlatform == TargetPlatform.android;
@@ -4334,7 +4339,7 @@ class PlayerScreenState extends State<PlayerScreen>
                     filename: _shownTitle,
                     showLegacyTitle: false,
                     status: _status,
-                    engineBadge: widget.tabProfile != null ? null : _engineStatus,
+                    engineBadge: _desktopPlayback ? null : _engineStatus,
                     position: _position,
                     duration: _duration,
                     rate: _rate,
@@ -4419,7 +4424,7 @@ class PlayerScreenState extends State<PlayerScreen>
                   // kurar (D-pad gezintisi + Geri ile iptal).
                   if (_hasUpNext && !_backgroundPauseRequested && !_casting && !_isPictureInPicture && !_canvasEditing && !_subtitleControlsVisible)
                     UpNextOverlay(
-                      countdown: widget.tabProfile != null ? desktopUpNextCountdown : upNextCountdown,
+                      countdown: _desktopPlayback ? desktopUpNextCountdown : upNextCountdown,
                       countdownEnabled: _nextEof && !_scrubbing && !_backgroundPauseRequested,
                       waitingForEnd: !_nextEof,
                       entryName: _libraryUpNext ?? nowWatchingTitle(playbackTitleFromName(_upNext!.name,

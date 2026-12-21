@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/player/playback_tab_profile.dart';
 import 'package:zanzibarr/player/playback_tab_controller.dart';
 import 'package:zanzibarr/player/playback_tabs.dart';
+import 'package:zanzibarr/player/player_launcher.dart';
 
 import 'l10n_test_helper.dart';
 
@@ -154,6 +155,35 @@ void main() {
     expect(find.descendant(of: second, matching: find.text('Marea renovada · T1 · E3')), findsOneWidget);
     expect(find.descendant(of: second, matching: find.textContaining('.nzb')), findsNothing);
     expect(disposed, isEmpty);
+  });
+
+  testWidgets('a library episode awaits its own route with desktop tabs enabled', (tester) async {
+    PlaybackTabsCoordinator.enable();
+    addTearDown(PlaybackTabsCoordinator.reset);
+    PlayerLauncher.register(
+      ({key, required nzbPath, initialEntryKey, tabProfile, onRequestClose}) =>
+          Scaffold(body: Builder(builder: (context) => TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(nzbPath),
+          ))),
+      fileSelection: true,
+    );
+    var returned = false;
+    await tester.pumpWithL10n(Scaffold(body: Builder(builder: (context) =>
+      TextButton(onPressed: () async {
+        await PlaybackTabsCoordinator.open(context, 'Episode 1',
+            singleSession: true);
+        returned = true;
+      }, child: const Text('Open episode'))
+    )));
+    await tester.tap(find.text('Open episode'));
+    await tester.pumpAndSettle();
+    expect(find.text('Episode 1'), findsOneWidget);
+    expect(find.byType(PlaybackTabsScreen), findsNothing);
+    expect(returned, isFalse);
+    await tester.tap(find.text('Episode 1'));
+    await tester.pumpAndSettle();
+    expect(returned, isTrue);
   });
 
 }

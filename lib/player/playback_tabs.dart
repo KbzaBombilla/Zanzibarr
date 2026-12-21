@@ -51,8 +51,11 @@ abstract final class PlaybackTabsCoordinator {
     BuildContext context,
     String nzbPath, {
     String? entryKey,
+    bool singleSession = false,
   }) async {
-    if (!_enabled) {
+    // Library episode runs need to await this exact player's closure. A
+    // workspace route may outlive individual tabs and cannot own that handoff.
+    if (!_enabled || singleSession) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => PlayerLauncher.create(

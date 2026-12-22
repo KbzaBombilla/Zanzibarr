@@ -436,9 +436,14 @@ class PlaybackHistoryStore {
 class PlaybackThumbnailStore {
   static const _maxFiles = 60;
 
-  static Future<Directory> _dir() async {
+  static Future<String?> _profileScope() async {
+    final p = await ProfileSync.shared.profile();
+    return p == null ? null : sha256.convert(utf8.encode(jsonEncode([p.session.endpoint.origin, p.id]))).toString();
+  }
+
+  static Future<Directory> _dir(String? scope) async {
     final root = await getApplicationSupportDirectory();
-    final dir = Directory('${root.path}/resume_thumbnails_v1');
+    final dir = Directory('${root.path}/resume_thumbnails_v1${scope == null ? '' : '/$scope'}');
     if (!await dir.exists()) await dir.create(recursive: true);
     return dir;
   }
@@ -446,21 +451,23 @@ class PlaybackThumbnailStore {
   static String _name(String path, String? entryKey) =>
       '${sha256.convert(utf8.encode(jsonEncode([path, entryKey])))}.jpg';
 
-  static Future<File> _file(String path, String? entryKey) async {
+  static Future<File> _file(String path, String? entryKey, String? scope) async {
     final paths = ContainerPaths.current;
-    final dir = await _dir();
+    final dir = await _dir(scope);
     return File(
       '${dir.path}/${_name('stable:${paths.stableKey(path)}', entryKey)}',
     );
   }
 
   static Future<File> _legacyFile(String path, String? entryKey) async =>
-      File('${(await _dir()).path}/${_name(path, entryKey)}');
+      File('${(await _dir(null)).path}/${_name(path, entryKey)}');
 
   static Future<Uint8List?> load(String path, String? entryKey) async {
     try {
-      final file = await _file(path, entryKey);
+      final scope = await _profileScope();
+      final file = await _file(path, entryKey, scope);
       if (await file.exists()) return await file.readAsBytes();
+      if (scope != null) return null;
       final legacy = await _legacyFile(path, entryKey);
       if (await legacy.exists()) return await legacy.readAsBytes();
     } catch (_) {}
@@ -469,9 +476,10 @@ class PlaybackThumbnailStore {
 
   /// Removes the thumbnail of a history entry the user dismissed.
   static Future<void> delete(String path, String? entryKey) async {
+    final scope = await _profileScope();
     for (final file in [
-      await _file(path, entryKey),
-      await _legacyFile(path, entryKey),
+      await _file(path, entryKey, scope),
+      if (scope == null) await _legacyFile(path, entryKey),
     ]) {
       try {
         if (await file.exists()) await file.delete();
@@ -485,6 +493,7 @@ class PlaybackThumbnailStore {
     Uint8List image,
   ) async {
     if (image.isEmpty || image.length > 16 * 1024 * 1024) return;
+    final scope = await _profileScope();
     // Player screenshots are full resolution (4K ≈ 1–3 MB); cards show them
     // at most ~780 px wide. Shrink off the UI thread, keep the original if
     // decoding fails.
@@ -492,7 +501,7 @@ class PlaybackThumbnailStore {
       image = await runOffThread(shrinkThumbnail, image) ?? image;
     }
     if (image.length > 4 * 1024 * 1024) return;
-    final file = await _file(path, entryKey);
+    final file = await _file(path, entryKey, scope);
     final temp = File(
       '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
     );

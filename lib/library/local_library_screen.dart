@@ -131,6 +131,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   bool get _tvCatalog => widget.televisionHome || MareaTv.enabled || _store.isNativeTv;
   final _tvSearchFocus = FocusNode(debugLabel: 'TV search');
   final _tvHomeFocus = FocusNode(debugLabel: 'TV cinematic home');
+  late final _tvNavNodes = <FocusNode>[
+    _tvHomeFocus,
+    for (final name in ['movies', 'series', 'list', 'history', 'sagas', 'search', 'profiles', 'settings'])
+      FocusNode(debugLabel: 'TV nav $name'),
+  ];
+  final _tvContentFocus = FocusNode(debugLabel: 'TV catalog content',
+    canRequestFocus: false, skipTraversal: true);
   final _tvMovieFirst = FocusNode(debugLabel: 'TV first movie');
   final _tvSeriesFirst = FocusNode(debugLabel: 'TV first series');
   final _tvMovieScroll = ScrollController();
@@ -486,6 +493,12 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                     canRequestFocus: false,
                     skipTraversal: true,
                     onKeyEvent: (_, event) {
+                      if (widget.televisionHome && _tvSearchFocus.hasFocus &&
+                          event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                        _tvNavNodes[_destination == 2 ? 3 : _catalogTab + 1].requestFocus();
+                        return KeyEventResult.handled;
+                      }
                       if (_tvSearchFocus.hasFocus &&
                           event is KeyDownEvent &&
                           event.logicalKey == LogicalKeyboardKey.arrowDown &&
@@ -496,6 +509,9 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                     },
                     child: OutlinedButton.icon(
                       focusNode: _tvSearchFocus,
+                      style: widget.televisionHome ? OutlinedButton.styleFrom(
+                        alignment: Alignment.centerLeft,
+                      ) : null,
                       onPressed: _openTvSearch,
                       icon: const Icon(Icons.search),
                       label: Text(_query.isEmpty
@@ -538,6 +554,9 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           const SizedBox(height: 8),
           if (_destination == 0)
             OutlinedButton.icon(onPressed: () => _openSagaDiscovery(),
+              style: widget.televisionHome ? OutlinedButton.styleFrom(
+                alignment: Alignment.centerLeft,
+              ) : null,
               icon: const Icon(Icons.collections_bookmark_outlined),
               label: Text(_label('Sagas y rankings', 'Sagas and rankings'))),
           _quickFilters(),
@@ -626,7 +645,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     _metadataRefresh?.cancel();
     _searchController.dispose();
     _tvSearchFocus.dispose();
-    _tvHomeFocus.dispose();
+    for (final node in _tvNavNodes) { node.dispose(); }
+    _tvContentFocus.dispose();
     _tvMovieFirst.dispose();
     _tvSeriesFirst.dispose();
     _tvMovieScroll.dispose();
@@ -1464,32 +1484,103 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       _selectDestination(_home);
       _tvHomeFocus.requestFocus();
     }
-    Widget nav(String label, VoidCallback action, {bool selected = false,
-        bool autofocus = false}) => MareaFocusHalo(
-      radius: 12, scale: 1.03,
-      child: TextButton(
-        autofocus: autofocus,
-        focusNode: autofocus ? _tvHomeFocus : null,
-        style: TextButton.styleFrom(
-          foregroundColor: selected ? MareaColors.coral : Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+    bool backToHome() {
+      if (_destination == _home) return false;
+      goHome();
+      return true;
+    }
+    final navItems = <(int, String, VoidCallback, bool)>[
+      (0, _label('Inicio', 'Home'), goHome, home),
+      (1, _label('Películas', 'Movies'), () => _seeAll(0), _destination == 0 && _catalogTab == 0),
+      (2, _label('Series', 'Series'), () => _seeAll(1), _destination == 0 && _catalogTab == 1),
+      (3, _label('Mi lista', 'My list'), () => _selectDestination(2), _destination == 2),
+      (4, _label('Seguir viendo', 'Continue watching'), () => _selectDestination(1), _destination == 1),
+      (5, _label('Sagas', 'Sagas'), () => _openSagaDiscovery(), false),
+      if (hasItems) (6, _label('Buscar', 'Search'), () {
+        if (_destination != 0 && _destination != 2) _seeAll(0);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_openTvSearch());
+        });
+      }, false),
+      if (widget.onProfiles != null) (7, _label('Perfil', 'Profile'), widget.onProfiles!, false),
+      (8, _label('Ajustes', 'Settings'), () => unawaited(_openSettings()), false),
+    ];
+    void focusNav(int index) {
+      final node = _tvNavNodes[navItems[index].$1];
+      node.requestFocus();
+      final target = node.context;
+      if (target != null) {
+        unawaited(Scrollable.ensureVisible(target, alignment: 0.5,
+          duration: const Duration(milliseconds: 100)));
+      }
+    }
+    Widget nav(int index) {
+      final (id, label, action, selected) = navItems[index];
+      final node = _tvNavNodes[id];
+      return Focus(
+        key: ValueKey(id),
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (_, event) {
+          if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+            return KeyEventResult.ignored;
+          }
+          final key = event.logicalKey;
+          if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight) {
+            final next = index + (key == LogicalKeyboardKey.arrowLeft ? -1 : 1);
+            if (next >= 0 && next < navItems.length) focusNav(next);
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.arrowDown) {
+            if (_destination == 0 || _destination == 2) {
+              if (_tvSearchFocus.context != null) _tvSearchFocus.requestFocus();
+            } else {
+              final candidates = _tvContentFocus.traversalDescendants;
+              if (candidates.isNotEmpty) candidates.first.requestFocus();
+            }
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: TextButton(
+          autofocus: id == 0,
+          focusNode: node,
+          style: TextButton.styleFrom(
+            foregroundColor: selected ? MareaColors.coral : Colors.white,
+            backgroundColor: Colors.transparent,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ).copyWith(
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+            backgroundColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.focused) ? const Color(0xFF202C37) : Colors.transparent),
+            side: WidgetStateProperty.resolveWith((states) => BorderSide(
+              color: states.contains(WidgetState.focused) ? MareaColors.coral : Colors.transparent,
+              width: 2,
+            )),
+          ),
+          onPressed: () { node.requestFocus(); action(); },
+          child: Text(label),
         ),
-        onPressed: action,
-        child: Text(label),
-      ),
-    );
-    return HolidayOverlay(child: PopScope(
+      );
+    }
+    return HolidayOverlay(child: TvRootBackScope(
+      onBack: backToHome,
+      onRecoverFocus: () {
+        final selected = navItems.indexWhere((item) => item.$4);
+        focusNav(selected < 0 ? 0 : selected);
+      },
+      child: PopScope(
       canPop: home,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !home) goHome();
+        if (!didPop) backToHome();
       },
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: (_, event) {
-          if (!home && event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
-            goHome();
+          if (event is KeyDownEvent && isTvBackKey(event.logicalKey) && backToHome()) {
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
@@ -1506,32 +1597,15 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               Expanded(child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(children: [
-                  nav(_label('Inicio', 'Home'), goHome,
-                    selected: home, autofocus: true),
-                  nav(_label('Películas', 'Movies'), () => _seeAll(0),
-                    selected: _destination == 0 && _catalogTab == 0),
-                  nav(_label('Series', 'Series'), () => _seeAll(1),
-                    selected: _destination == 0 && _catalogTab == 1),
-                  nav(_label('Mi lista', 'My list'), () => _selectDestination(2),
-                    selected: _destination == 2),
-                  nav(_label('Seguir viendo', 'Continue watching'), () => _selectDestination(1),
-                    selected: _destination == 1),
-                  nav(_label('Sagas', 'Sagas'), () => _openSagaDiscovery()),
-                  if (hasItems) nav(_label('Buscar', 'Search'), () {
-                    if (_destination != 0 && _destination != 2) _seeAll(0);
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) unawaited(_openTvSearch());
-                    });
-                  }),
-                  if (widget.onProfiles != null)
-                    nav(_label('Perfil', 'Profile'), widget.onProfiles!),
-                  nav(_label('Ajustes', 'Settings'), () => unawaited(_openSettings())),
+                  for (var i = 0; i < navItems.length; i++) nav(i),
                 ]),
               )),
             ]),
           ),
           if (_refreshing) const LinearProgressIndicator(minHeight: 2),
-          Expanded(child: home
+          Expanded(child: Focus(
+            focusNode: _tvContentFocus,
+            child: home
             ? hasItems ? _buildHome(context, l10n) : _buildBody(context, l10n, false)
             : _destination == 1
               ? widget.historyContent ?? const SizedBox.shrink()
@@ -1547,9 +1621,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                     Expanded(child: _buildBody(context, l10n, false)),
                   ])),
                 )),
+          ),
         ])),
       )),
-    ));
+    )));
   }
 
   /// Home tint behind the whole catalog scaffold; flat page colour on the
@@ -1661,6 +1736,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           ),
         Expanded(
           child: TabBarView(
+            physics: widget.televisionHome ? const NeverScrollableScrollPhysics() : null,
             children: [
               _grid(
                 count: movies.length,
@@ -4083,3 +4159,4 @@ class _CinematicCollectionCard extends StatelessWidget {
     ]),
   );
 }
+

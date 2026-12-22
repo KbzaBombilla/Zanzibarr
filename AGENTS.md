@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-22)
 
+**2026-12-22 — TV Cinematic A remote fix:** LG owner reports pale focus backgrounds, intermittent D-pad navigation, oversized history, Back exiting app. TV header owns stable focus nodes and explicit horizontal traversal; root shell registers Back with global dispatcher, native pop uses PopScope, nested routes take precedence. Compact TV history grid, single coral focus ring, no TV focus zoom. Accounts, engine, package identity and data untouched. CI and physical LG pending.
+
 **2026-12-22 — `dev/ios-cinematic-home-e` (test branch only):** iOS entry opts into Cinematic E home; daily stable hero, existing continue watching, global arrival order, weekly TMDB movie chart intersection, curated available sagas, rotating genre/decade/seasonal collections and vote-qualified ratings. Existing routes, cloud storage, profiles and TV unchanged. Analyzer passed after syntax correction; 26 targeted tests passed including all new E cases, two legacy quality tests exposed old labels and narrow overflow. Updated the obsolete test expectations to current resolution policy and responsive layout for quality controls; final CI/device validation pending; no release or version bump.
 
 **2026-12-21 — Marea build 48 (TV):** explicitly focus the home catalog when it mounts, set directional navigation, route native Back aliases through the navigator before default system handling, retain player focus when controls hide, and reveal controls with Up/Down or OK. Local TV focus and navigation tests use fake playback; CI and owner LG validation pending.
@@ -287,6 +289,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- TV Cinematic A remote fix: verify actual LG Back input delivery, navigation and focus after pointer use/settings, compact history, and retained credentials. Offline widget tests cannot verify LG firmware behavior.
+
 - Cinematic E: verify iPhone layout, artwork loading, scroll and playback actions on a real device after CI. Public TMDB chart can be empty or unavailable; hide the ranking rather than invent counts. Generated title fallback is shown when art is unavailable.
 
 - Build 48: owner reports remote navigation unavailable until Settings, invisible playback controls, and Back exiting the app. Dart focus and routing fixes added; verify real LG input delivery and hardware behavior (no physical TV available).
@@ -362,6 +366,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Validate TV Cinematic A remote fix through targeted Flutter tests and native IPK build, then install over existing package on owner LG; no release or iOS changes.
 
 - Cinematic E iOS: isolated test branch, analyzer and offline widget/selection tests before requesting owner approval for integration; no release yet.
 
@@ -632,6 +638,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 
 - **2026-12-22 — Cinematic E home (iOS development only):** owner approved prototype. Added explicit iOS opt-in, local-only curated shelves, real TMDB chart intersection and offline tests. No changes to player, cloud, version or release. CI pending.
 
+- **2026-12-22 — TV Cinematic A follow-up:** fixed root Back dispatcher, stable D-pad header focus, focused button styling and compact history; added root/nested and sizing regressions. CI/device validation pending.
+
 ## 10. Onboarding order for a fresh agent
 
 1. This file.
@@ -643,3 +651,4 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 7. `.github/workflows/release.yml` — how releases actually happen.
 
 Working with the owner: replies in Turkish; test feedback arrives as screenshots/screen recordings from friends' devices (Samsung/Poco phones, Homatics Android TV box, Windows PC); test NZBs live under `~/Downloads/USENET/` (parent of this repo); use the §5 debug hooks to reproduce quickly. Commit + push is pre-authorized (Turkish conventional commits) — still never commit secrets, build outputs or the `kimi-export-*` session files.
+

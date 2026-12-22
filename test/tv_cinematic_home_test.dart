@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,8 @@ import 'package:zanzibarr/library/local_library.dart';
 import 'package:zanzibarr/library/local_library_screen.dart';
 import 'package:zanzibarr/metadata/metadata_service.dart';
 import 'package:zanzibarr/theme/marea_tv.dart';
+import 'package:zanzibarr/tv_focus.dart';
+import 'package:zanzibarr/app_shell.dart';
 
 import 'l10n_test_helper.dart';
 
@@ -43,8 +46,9 @@ void main() {
     addTearDown(metadata.dispose);
     var settingsOpened = 0;
     var profilesOpened = 0;
+    final navigator = GlobalKey<NavigatorState>();
     await tester.runAsync(() async {
-      await tester.pumpWidget(l10nTestApp(LocalLibraryScreen(
+      final app = l10nTestApp(LocalLibraryScreen(
         catalogHome: true,
         cinematicHome: true,
         televisionHome: true,
@@ -55,7 +59,15 @@ void main() {
         store: LocalLibraryStore(directory: root),
         metadata: metadata,
         onPlay: (_) async {},
-      )));
+      )) as MaterialApp;
+      await tester.pumpWidget(MaterialApp(
+        navigatorKey: navigator,
+        localizationsDelegates: app.localizationsDelegates,
+        supportedLocales: app.supportedLocales,
+        locale: app.locale,
+        builder: (_, child) => TvRemoteNavigation(navigatorKey: navigator, child: child!),
+        home: app.home,
+      ));
       for (var i = 0; i < 200; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pump();
@@ -67,8 +79,22 @@ void main() {
     expect(find.text('Cloud library'), findsNothing);
     expect(find.byType(TextField), findsNothing);
     expect(find.widgetWithText(TextButton, 'Home'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Movies'));
+    final homeButton = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Home'));
+    homeButton.focusNode!.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'TV nav movies');
+    final movieButton = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Movies'));
+    expect(movieButton.style!.overlayColor!.resolve({WidgetState.focused}), Colors.transparent);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'TV search');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'TV nav movies');
     final search = find.widgetWithText(OutlinedButton, 'Search by title...');
     final searchNode = tester.widget<OutlinedButton>(search).focusNode!;
     searchNode.requestFocus();
@@ -76,7 +102,11 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'TV first movie');
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    // Root destination must handle Back even if the primary focus is lost.
+    expect(navigator.currentState!.canPop(), isFalse);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.goBack);
     await tester.pumpAndSettle();
     expect(find.text('More information'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, 'Series'));
@@ -88,6 +118,19 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'Continue watching'));
     await tester.pumpAndSettle();
     expect(find.text('history-test'), findsOneWidget);
+    // A pushed route takes precedence over the root destination.
+    unawaited(navigator.currentState!.push<void>(MaterialPageRoute(
+      builder: (_) => const Scaffold(body: Text('nested TV screen')),
+    )));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.browserBack);
+    await tester.pumpAndSettle();
+    expect(find.text('history-test'), findsOneWidget);
+    expect(find.text('nested TV screen'), findsNothing);
+    // System navigation (rather than a keyboard key) obeys PopScope too.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('More information'), findsOneWidget);
     final settings = find.widgetWithText(TextButton, 'Settings');
     await tester.ensureVisible(settings);
     await tester.tap(settings);
@@ -102,4 +145,23 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+
+  testWidgets('TV history cards stay compact even with a single entry', (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TvHistoryGrid(
+      count: 1,
+      itemBuilder: (_, _) => const SizedBox(
+        key: ValueKey('history-card'),
+        width: double.infinity,
+        height: 200,
+      ),
+    ))));
+    final size = tester.getSize(find.byKey(const ValueKey('history-card')));
+    expect(size.width, lessThanOrEqualTo(270));
+    expect(size.height, 200);
+    expect(tester.takeException(), isNull);
+  });
 }
+

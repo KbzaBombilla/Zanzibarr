@@ -128,7 +128,7 @@ class _MareaFocusHaloState extends State<MareaFocusHalo> {
     return Focus(
       focusNode: _node,
       child: AnimatedScale(
-        scale: focused ? widget.scale : 1,
+        scale: focused && !MareaTv.enabled ? widget.scale : 1,
         duration: MareaMotion.duration,
         curve: MareaMotion.curve,
         child: AnimatedContainer(
@@ -137,11 +137,13 @@ class _MareaFocusHaloState extends State<MareaFocusHalo> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(widget.radius + 4),
             border: Border.all(
-              color: focused ? MareaColors.foam : Colors.transparent,
-              width: 3,
+              color: focused
+                  ? (MareaTv.enabled ? MareaColors.coral : MareaColors.foam)
+                  : Colors.transparent,
+              width: MareaTv.enabled ? 2 : 3,
             ),
             boxShadow: [
-              if (focused)
+              if (focused && !MareaTv.enabled)
                 BoxShadow(
                   color: MareaColors.coral.withValues(alpha: 0.45),
                   blurRadius: 32,
@@ -155,3 +157,4 @@ class _MareaFocusHaloState extends State<MareaFocusHalo> {
     );
   }
 }
+

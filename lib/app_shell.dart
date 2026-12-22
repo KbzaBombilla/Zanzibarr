@@ -702,11 +702,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if ((widget.tvLayout ?? isNativeTvBuild()) && _nativeTvOs.isNotEmpty) {
       final es = Localizations.localeOf(context).languageCode == 'es';
-      Widget history() => _ContinueWatchingSection(
-        entries: _history,
-        onOpen: (entry) => _openPath(entry.nzbPath, entryKey: entry.entryKey),
-        onRemove: _removeHistoryEntry,
-      );
       return LocalLibraryScreen(
         catalogHome: true,
         cinematicHome: true,
@@ -720,18 +715,22 @@ class _HomeScreenState extends State<HomeScreen> {
             Padding(padding: const EdgeInsets.fromLTRB(32, 16, 32, 8),
               child: Text(es ? 'Seguir viendo' : 'Continue watching',
                 style: Theme.of(context).textTheme.titleLarge)),
-            SizedBox(height: 236, child: ListView.separated(
+            SizedBox(height: 260, child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 8),
               scrollDirection: Axis.horizontal,
               itemCount: _history.length,
               separatorBuilder: (_, _) => const SizedBox(width: 20),
               itemBuilder: (_, index) {
                 final entry = _history[index];
-                return SizedBox(width: 280, child: _HistoryCard(
-                  key: ValueKey('tv:${entry.nzbPath}:${entry.entryKey}'),
-                  entry: entry,
-                  onOpen: () => _openPath(entry.nzbPath, entryKey: entry.entryKey),
-                  onRemove: () => _removeHistoryEntry(entry),
+                return SizedBox(width: 250, child: Align(
+                  alignment: Alignment.topCenter,
+                  child: _HistoryCard(
+                    key: ValueKey('tv:${entry.nzbPath}:${entry.entryKey}'),
+                    entry: entry,
+                    inlineRemove: false,
+                    onOpen: () => _openPath(entry.nzbPath, entryKey: entry.entryKey),
+                    onRemove: () => _removeHistoryEntry(entry),
+                  ),
                 ));
               },
             )),
@@ -739,7 +738,30 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         historyContent: _history.isEmpty
             ? Center(child: Text(es ? 'No tienes contenido empezado.' : 'Nothing in progress.'))
-            : ListView(padding: const EdgeInsets.all(24), children: [history()]),
+            : TvHistoryGrid(
+                count: _history.length,
+                itemBuilder: (context, index) {
+                  final entry = _history[index];
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _HistoryCard(
+                        key: ValueKey('tv-history:${entry.nzbPath}:${entry.entryKey}'),
+                        entry: entry,
+                        inlineRemove: false,
+                        onOpen: () => _openPath(entry.nzbPath, entryKey: entry.entryKey),
+                        onRemove: () => _removeHistoryEntry(entry),
+                      ),
+                      Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+                        onPressed: () => _removeHistoryEntry(entry),
+                        icon: const Icon(Icons.close, size: 16),
+                        label: Text(l10n.historyRemoveTooltip),
+                      )),
+                    ],
+                  );
+                },
+              ),
       );
     }
     if (widget.tvLayout ?? isNativeTvBuild()) {
@@ -1477,6 +1499,30 @@ class _ContinueWatchingSection extends StatelessWidget {
   }
 }
 
+/// The full TV history never stretches one entry to the whole viewport.
+class TvHistoryGrid extends StatelessWidget {
+  const TvHistoryGrid({super.key, required this.count, required this.itemBuilder});
+
+  final int count;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  Widget build(BuildContext context) => GridView.builder(
+    padding: const EdgeInsets.all(24),
+    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: 270,
+      mainAxisExtent: 300,
+      crossAxisSpacing: 20,
+      mainAxisSpacing: 12,
+    ),
+    itemCount: count,
+    itemBuilder: (context, index) => Align(
+      alignment: Alignment.topCenter,
+      child: itemBuilder(context, index),
+    ),
+  );
+}
+
 /// Marea home block: the latest entry as a hero card, the rest as a rail.
 class _HomeContinue extends StatelessWidget {
   const _HomeContinue({
@@ -1628,7 +1674,10 @@ class _HistoryCardState extends State<_HistoryCard> {
         color: theme.colorScheme.surfaceContainerLow,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: _focused ? theme.colorScheme.primary : theme.dividerColor)),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(onTap: widget.onOpen, onFocusChange: (value) => setState(() => _focused = value),
+        child: InkWell(onTap: widget.onOpen,
+          focusColor: MareaTv.enabled ? Colors.transparent : null,
+          hoverColor: MareaTv.enabled ? Colors.transparent : null,
+          onFocusChange: (value) => setState(() => _focused = value),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             AspectRatio(aspectRatio: 16 / 9, child: Stack(fit: StackFit.expand, children: [
               FutureBuilder<Uint8List?>(future: _thumbnail, builder: (context, frame) {
@@ -1761,3 +1810,4 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     );
   }
 }
+

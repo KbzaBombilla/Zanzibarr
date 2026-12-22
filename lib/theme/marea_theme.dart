@@ -7,6 +7,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../tv_focus.dart';
+
 /// Visible product name. Bundle identifiers, storage folders and keychain
 /// entries keep their historical "zanzibarr" ids on purpose: changing them
 /// would orphan the user's library and history after an update.
@@ -158,7 +160,7 @@ abstract final class MareaTheme {
     WidgetStateProperty<Color?> focusOverlay(double alpha) =>
         WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.focused)
-              ? state.withValues(alpha: alpha)
+              ? (isNativeTvBuild() ? Colors.transparent : state.withValues(alpha: alpha))
               : null,
         );
     // TV (D-pad): focused controls get a lagoon ring; touch is unchanged.
@@ -177,7 +179,7 @@ abstract final class MareaTheme {
       scaffoldBackgroundColor: background,
       canvasColor: surface,
       dividerColor: line,
-      focusColor: state.withValues(alpha: 0.24),
+      focusColor: state.withValues(alpha: isNativeTvBuild() ? 0.08 : 0.24),
       textTheme: textTheme,
       dividerTheme: DividerThemeData(color: line, thickness: 1, space: 1),
       appBarTheme: AppBarTheme(
@@ -660,3 +662,4 @@ class _WavePainter extends CustomPainter {
   @override
   bool shouldRepaint(_WavePainter old) => old.color != color;
 }
+

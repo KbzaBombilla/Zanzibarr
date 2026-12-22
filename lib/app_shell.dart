@@ -646,12 +646,13 @@ class _HomeScreenState extends State<HomeScreen> {
       final es = Localizations.localeOf(context).languageCode == 'es';
       return LocalLibraryScreen(
         catalogHome: true,
+        cinematicHome: true,
         onPlay: (path) => _openPath(path),
         onSettings: _openMobileSettings,
         homeContinue: _history.isEmpty
             ? null
             : _HomeContinue(
-                title: es ? 'Sigue la corriente' : 'Keep watching',
+                title: es ? 'Seguir viendo' : 'Continue watching',
                 entries: _history,
                 onOpen: (entry) =>
                     _openPath(entry.nzbPath, entryKey: entry.entryKey),

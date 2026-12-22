@@ -34,6 +34,8 @@ import 'version_info.dart';
 import 'quality_pills.dart';
 import 'version_picker.dart';
 import 'saga_discovery_screen.dart';
+import 'saga_discovery.dart';
+import 'cinematic_home.dart';
 
 /// "NZB kitaplığım": kitaplık klasöründeki (ve Windows/Linux'ta eklenen
 /// klasörlerdeki) NZB'leri afiş ızgarası olarak gösterir; dokununca oynatır.
@@ -44,6 +46,8 @@ class LocalLibraryScreen extends StatefulWidget {
     this.store,
     this.metadata,
     this.catalogHome = false,
+    this.cinematicHome = false,
+    this.cinematicTrendLoader,
     this.managementOnly = false,
     this.onSettings,
     this.historyContent,
@@ -56,6 +60,8 @@ class LocalLibraryScreen extends StatefulWidget {
   final LocalLibraryStore? store;
   final MetadataService? metadata;
   final bool catalogHome;
+  final bool cinematicHome;
+  final Future<List<int>> Function()? cinematicTrendLoader;
   final bool managementOnly;
   final Future<void> Function()? onSettings;
   final Widget? historyContent;
@@ -78,6 +84,42 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   List<LocalLibraryItem> _movies = const [];
   List<LocalSeries> _series = const [];
   bool _loading = true;
+  List<int> _cinematicChart = const [];
+  List<SagaDefinition> _cinematicSagas = const [];
+  String? _cinematicDay;
+  String? _cinematicHeroDay;
+  List<String> _cinematicHeroKeys = const [];
+  int _cinematicGeneration = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.cinematicHome) unawaited(_loadCinematic());
+  }
+
+  Future<void> _loadCinematic() async {
+    final language = _spanish ? 'es-ES' : 'en-US';
+    final day = '${DateTime.now().toIso8601String().substring(0, 10)}:$language';
+    if (_cinematicDay == day) return;
+    _cinematicDay = day;
+    final generation = ++_cinematicGeneration;
+    try {
+      final definitions = await SagaDefinition.load();
+      if (mounted && generation == _cinematicGeneration) {
+        setState(() => _cinematicSagas = definitions);
+      }
+    } catch (_) {}
+    final service = CatalogService();
+    try {
+      final chart = await (widget.cinematicTrendLoader?.call() ??
+          service.trendingMovieIds(language: language));
+      if (mounted && generation == _cinematicGeneration) {
+        setState(() => _cinematicChart = chart);
+      }
+    } catch (_) {
+      // Cached local metadata still drives the remainder of the home.
+    } finally { service.dispose(); }
+  }
   bool _refreshing = false;
   bool _busy = false;
   bool _postersAvailable = true;
@@ -239,6 +281,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && widget.cinematicHome) unawaited(_loadCinematic());
     if (_foreground && _store.supportsSyncFolder) {
       unawaited(_pollFolder());
     }
@@ -250,7 +293,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     _openingSettings = true;
     try {
       await callback();
-      if (mounted) await _reload();
+      if (mounted) {
+        await _reload();
+        if (mounted && widget.cinematicHome) {
+          _cinematicDay = null;
+          unawaited(_loadCinematic());
+        }
+      }
     } finally {
       _openingSettings = false;
     }
@@ -1122,7 +1171,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     );
   }
 
-  Future<void> _openSagaDiscovery([int tab = 0]) async {
+  List<DiscoveryEntry> _discoveryEntries() {
     final entries = <DiscoveryEntry>[];
     for (final versions in _movieGroups().values) {
       final item = versions.first;
@@ -1140,6 +1189,11 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       entries.add(DiscoveryEntry(id: -id, title: data?.title ?? _seriesTitle(series),
         metadata: data, year: data?.year, open: () => _openSeries(series)));
     }
+    return entries;
+  }
+
+  Future<void> _openSagaDiscovery([int tab = 0]) async {
+    final entries = _discoveryEntries();
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => SagaDiscoveryScreen(entries: entries,
         initialTab: tab, spanish: _spanish, indexing: _indexing),
@@ -1662,6 +1716,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       icon: Icons.tv_rounded,
       onTap: () => _openSeries(item),
     );
+    if (widget.cinematicHome) {
+      return _buildCinematicHome(context, l10n, groups, movies, series,
+          spotlight, movieTile, seriesTile);
+    }
     return RefreshIndicator(
       onRefresh: _refreshLibrary,
       child: ListView(
@@ -1752,6 +1810,188 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         ],
       ),
     );
+  }
+
+
+  Widget _buildCinematicHome(
+    BuildContext context,
+    AppLocalizations l10n,
+    Map<String, List<LocalLibraryItem>> groups,
+    List<LocalLibraryItem> movies,
+    List<LocalSeries> series,
+    List<_SpotlightEntry> spotlight,
+    Widget Function(LocalLibraryItem) movieTile,
+    Widget Function(LocalSeries) seriesTile,
+  ) {
+    final library = _discoveryEntries();
+    final byId = {for (final entry in library) entry.id: entry};
+    final popular = cinematicPopular(library, _cinematicChart);
+    final best = cinematicBest(library);
+    final collections = cinematicCollections(library, DateTime.now(),
+        spanish: _spanish);
+    final sagas = normalizeMovieSagas(_cinematicSagas, byId.keys.toSet())
+        .where((saga) => saga.available(byId.keys.toSet())
+            .any((id) => cinematicHasArt(byId[id]?.metadata))).take(8).toList();
+    // Prefer actual backdrops, keeping the deterministic daily order.
+    final illustrated = spotlight.where((entry) =>
+        _resolved[entry.key]?.backdropUrl() != null).toList();
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final availableByKey = {for (final entry in spotlight) entry.key: entry};
+    if (_cinematicHeroDay != today ||
+        !_cinematicHeroKeys.any(availableByKey.containsKey)) {
+      _cinematicHeroDay = today;
+      _cinematicHeroKeys = (illustrated.isEmpty ? spotlight : illustrated)
+          .take(4).map((entry) => entry.key).toList();
+    }
+    final hero = [for (final key in _cinematicHeroKeys)
+      if (availableByKey.containsKey(key)) availableByKey[key]!];
+    final arrivals = <({int time, Widget Function() tile})>[
+      for (final m in movies)
+        (time: _lastArrival(groups[_movieGroupKey(m)] ?? [m]),
+            tile: () => movieTile(m)),
+      for (final x in series)
+        (time: _lastArrival(x.episodes), tile: () => seriesTile(x)),
+    ].where((row) => row.time > 0).toList()
+      ..sort((a, b) => b.time.compareTo(a.time));
+
+    Widget rail(String es, String en, List<Widget> children, VoidCallback open) =>
+        _HomeRail(title: _label(es, en), seeAll: _label('Ver todo', 'See all'),
+          onSeeAll: open, children: children);
+    Widget discoveryTile(DiscoveryEntry entry, {int? rank}) => Stack(
+      children: [
+        _PosterTile(metadata: Future.value(entry.metadata),
+          fallbackTitle: entry.title, subtitle: entry.year?.toString(),
+          icon: entry.movie ? Icons.movie_outlined : Icons.tv_rounded,
+          onTap: entry.open),
+        if (rank != null)
+          Positioned(left: 5, top: 5, child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: Colors.black87,
+                  borderRadius: BorderRadius.circular(8)),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text('$rank', style: const TextStyle(
+                    color: MareaColors.coral, fontSize: 32,
+                    fontWeight: FontWeight.w900))),
+            ),
+          )),
+      ],
+    );
+    Widget cover(String title, List<DiscoveryEntry> entries) {
+      final illustrated = entries.where((e) => cinematicHasArt(e.metadata));
+      final art = illustrated.isEmpty ? null : illustrated.first;
+      return _CinematicCollectionCard(
+        title: title, metadata: art?.metadata,
+        onTap: () => _openCinematicEntries(title, entries),
+      );
+    }
+    Widget heading(String title, VoidCallback? open) => Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
+      child: Row(children: [
+        Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
+        if (open != null) IconButton(
+          tooltip: _label('Ver todo', 'See all'),
+          onPressed: open, icon: const Icon(Icons.chevron_right)),
+      ]),
+    );
+    return RefreshIndicator(
+      onRefresh: _refreshLibrary,
+      child: ListView(
+        key: const PageStorageKey('marea-cinematic-home'),
+        padding: EdgeInsets.only(bottom: 30 + MediaQuery.paddingOf(context).bottom),
+        children: [
+          if (_refreshing) const LinearProgressIndicator(minHeight: 2),
+          if (hero.isNotEmpty)
+            _CinematicSpotlight(
+              entries: hero,
+              watchNow: _label('Reproducir', 'Play'),
+              openSeries: _label('Ver serie', 'View series'),
+              myList: _label('Mi lista', 'My list'),
+              inMyList: _label('En mi lista', 'In my list'),
+            ),
+          if (widget.homeContinue != null) widget.homeContinue!,
+          if (arrivals.isNotEmpty)
+            rail('Recién añadidos', 'Recently added',
+              [for (final row in arrivals.take(20)) row.tile()], _openNewArrivals),
+          if (popular.isNotEmpty)
+            rail('Top ${popular.length} películas · TMDB', 'Top ${popular.length} movies · TMDB',
+              [for (var i = 0; i < popular.length; i++)
+                discoveryTile(popular[i], rank: i + 1)],
+              () => _openCinematicEntries(_label('Popularidad semanal · TMDB',
+                'Weekly popularity · TMDB'), popular)),
+          if (sagas.isNotEmpty) ...[
+            heading(_label('Universos y sagas', 'Universes and sagas'), () => _openSagaDiscovery()),
+            SizedBox(height: 144, child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              scrollDirection: Axis.horizontal,
+              itemCount: sagas.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (_, i) {
+                final saga = sagas[i];
+                return SizedBox(width: 210, child: cover(saga.name, [
+                  for (final id in saga.available(byId.keys.toSet())) byId[id]!,
+                ]));
+              },
+            )),
+          ],
+          if (collections.isNotEmpty) ...[
+            heading(_label('Colecciones para ti', 'Collections for you'), null),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: LayoutBuilder(builder: (context, constraints) {
+                final width = (constraints.maxWidth - 12) / 2;
+                return Wrap(spacing: 12, runSpacing: 12, children: [
+                  for (final collection in collections)
+                    SizedBox(width: width, height: 130,
+                      child: cover(collection.title, collection.entries)),
+                ]);
+              })),
+          ],
+          if (best.isNotEmpty)
+            rail('Las mejor valoradas · TMDB', 'Top rated · TMDB',
+              [for (final item in best.take(15)) discoveryTile(item)],
+              () => _openCinematicEntries(_label('Las mejor valoradas',
+                'Top rated'), best)),
+          // Existing monthly trends and progress stay reachable even when
+          // metadata is still indexing or public charts have no intersection.
+          Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: Wrap(
+            spacing: 8, runSpacing: 8, children: [
+              ActionChip(label: Text(_label('Sagas en orden', 'Sagas in order')),
+                onPressed: () => _openSagaDiscovery()),
+              ActionChip(label: Text(_label('Tendencias del mes · TMDB', 'Monthly trends · TMDB')),
+                onPressed: () => _openSagaDiscovery(1)),
+            ],
+          )),
+          if (movies.isNotEmpty)
+            rail('${l10n.libraryMovies} (${movies.length})', '${l10n.libraryMovies} (${movies.length})',
+              [for (final m in movies.take(20)) movieTile(m)], () => _seeAll(0)),
+          if (series.isNotEmpty)
+            rail('${l10n.librarySeries} (${series.length})', '${l10n.librarySeries} (${series.length})',
+              [for (final x in series.take(20)) seriesTile(x)], () => _seeAll(1)),
+          if (movies.any((m) => (groups[_movieGroupKey(m)] ?? [m]).any(_isMovieFavorite)) ||
+              series.any(_isSeriesFavorite))
+            rail('Mi lista', 'My list', [
+              for (final m in movies.where((m) => (groups[_movieGroupKey(m)] ?? [m]).any(_isMovieFavorite)).take(20)) movieTile(m),
+              for (final x in series.where(_isSeriesFavorite).take(20)) seriesTile(x),
+            ], () => _selectDestination(2)),
+        ],
+      ),
+    );
+  }
+
+  void _openCinematicEntries(String title, List<DiscoveryEntry> entries) {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (ctx) => Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: ListView.builder(itemCount: entries.length, itemBuilder: (_, index) {
+        final item = entries[index];
+        return ListTile(
+          leading: SizedBox(width: 40, height: 60, child: CatalogPoster(
+            path: item.metadata?.posterUrl(width: 185), title: item.title,
+            icon: item.movie ? Icons.movie_outlined : Icons.tv_rounded)),
+          title: Text(item.title), subtitle: item.year == null ? null : Text('${item.year}'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: item.open,
+        );
+      }),
+    )));
   }
 
   /// Filtered + sorted catalog, recomputed only when an input changes
@@ -3517,4 +3757,139 @@ class _SpotlightPoster extends StatelessWidget {
       ),
     );
   }
+}
+
+/// iOS-only immersive carousel. Swipe to change the selected title; no
+/// automatic audio, timers, metadata writes or changes to playback state.
+class _CinematicSpotlight extends StatefulWidget {
+  const _CinematicSpotlight({required this.entries, required this.watchNow,
+    required this.openSeries, required this.myList, required this.inMyList});
+  final List<_SpotlightEntry> entries;
+  final String watchNow, openSeries, myList, inMyList;
+
+  @override
+  State<_CinematicSpotlight> createState() => _CinematicSpotlightState();
+}
+
+class _CinematicSpotlightState extends State<_CinematicSpotlight> {
+  int _index = 0;
+  final _pages = PageController();
+  @override
+  void didUpdateWidget(covariant _CinematicSpotlight oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_index >= widget.entries.length) {
+      _index = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pages.hasClients) _pages.jumpToPage(0);
+      });
+    }
+  }
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final height = (MediaQuery.sizeOf(context).height * .49).clamp(360.0, 530.0);
+    return Column(children: [
+      SizedBox(height: height, child: PageView.builder(
+        controller: _pages,
+        itemCount: widget.entries.length,
+        onPageChanged: (i) => setState(() => _index = i),
+        itemBuilder: (context, index) {
+          final entry = widget.entries[index];
+          return FutureBuilder<MediaMetadata?>(
+            future: entry.metadata,
+            builder: (context, snapshot) {
+              final data = snapshot.data;
+              final title = data?.title ?? entry.title;
+              final year = data?.year ?? entry.year;
+              return Stack(fit: StackFit.expand, children: [
+                CatalogPoster(path: data?.backdropUrl(width: 1280) ??
+                    data?.posterUrl(width: 780), icon: entry.icon, title: title),
+                const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                  begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                  colors: [Colors.transparent, Color(0x66000000), Color(0xFA0D1217)],
+                  stops: [.12, .48, 1],
+                ))),
+                Positioned(left: 20, right: 20, bottom: 20,
+                  child: Column(mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      InkWell(onTap: entry.open, child: Text(title, maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white,
+                          fontSize: 34, height: 1.05, fontWeight: FontWeight.w800))),
+                      const SizedBox(height: 8),
+                      Text([if (year != null) '$year', ...?data?.genres.take(2)].join(' · '),
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white70)),
+                      if (data?.overview?.isNotEmpty == true) ...[
+                        const SizedBox(height: 8),
+                        Text(data!.overview!, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white)),
+                      ],
+                      const SizedBox(height: 16),
+                      Row(children: [
+                        Expanded(child: FilledButton.icon(
+                          style: FilledButton.styleFrom(backgroundColor: MareaColors.coral,
+                            foregroundColor: Colors.black, minimumSize: const Size(0, 48)),
+                          onPressed: () => unawaited(entry.play()),
+                          icon: const Icon(Icons.play_arrow_rounded),
+                          label: Text(entry.icon == Icons.tv_rounded ? widget.openSeries : widget.watchNow),
+                        )),
+                        const SizedBox(width: 12),
+                        IconButton.outlined(
+                          tooltip: entry.favorite ? widget.inMyList : widget.myList,
+                          color: Colors.white,
+                          onPressed: () => unawaited(entry.toggleFavorite()),
+                          icon: Icon(entry.favorite ? Icons.check : Icons.add),
+                        ),
+                      ]),
+                    ]),
+                ),
+              ]);
+            },
+          );
+        },
+      )),
+      const SizedBox(height: 8),
+      if (widget.entries.length > 1)
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (var i = 0; i < widget.entries.length; i++)
+            Container(width: i == _index ? 16 : 6, height: 6,
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(4),
+                color: i == _index ? MareaColors.coral : Colors.grey)),
+        ]),
+      const SizedBox(height: 16),
+    ]);
+  }
+}
+
+class _CinematicCollectionCard extends StatelessWidget {
+  const _CinematicCollectionCard({required this.title, required this.metadata,
+    required this.onTap});
+  final String title;
+  final MediaMetadata? metadata;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(14),
+    child: Stack(fit: StackFit.expand, children: [
+      CatalogPoster(path: metadata?.backdropUrl() ?? metadata?.posterUrl(width: 342),
+        icon: Icons.collections_bookmark_outlined, title: title),
+      const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+        begin: Alignment.topCenter, end: Alignment.bottomCenter,
+        colors: [Colors.transparent, Color(0xDD000000)],
+      ))),
+      Positioned(left: 12, right: 12, bottom: 12, child: Text(title,
+        maxLines: 2, overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: Colors.white, fontSize: 19,
+          fontWeight: FontWeight.w700))),
+      Material(color: Colors.transparent, child: InkWell(onTap: onTap)),
+    ]),
+  );
 }

@@ -31,7 +31,7 @@ void main() {
   late Directory root;
   late List<String> played;
 
-  Future<void> pumpHome(WidgetTester tester, {Widget? homeContinue}) async {
+  Future<void> pumpHome(WidgetTester tester, {Widget? homeContinue, bool cinematic = false}) async {
     tester.view.physicalSize = const Size(440, 956);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -42,6 +42,8 @@ void main() {
         l10nTestApp(
           LocalLibraryScreen(
             catalogHome: true,
+            cinematicHome: cinematic,
+            cinematicTrendLoader: () async => <int>[101, 999999],
             store: LocalLibraryStore(directory: root),
             metadata: metadata,
             onPlay: (path) async => played.add(path),
@@ -56,7 +58,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pump();
         if (find
-            .textContaining('Your stream today', findRichText: true)
+            .textContaining(cinematic ? 'Play' : 'Your stream today', findRichText: true)
             .evaluate()
             .isNotEmpty) {
           break;
@@ -77,6 +79,21 @@ void main() {
   });
 
   tearDown(() => _deleteWithRetry(root));
+
+  testWidgets('cinematic iOS home keeps history, navigation and library titles', (tester) async {
+    await pumpHome(tester, cinematic: true, homeContinue: const Text('continue-hero'));
+    expect(find.text('continue-hero'), findsOneWidget);
+    expect(find.text('Your stream today'), findsNothing);
+    expect(find.byType(TabBar), findsNothing);
+    await tester.scrollUntilVisible(find.textContaining('Top 1 movies'), 100,
+      scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('Top 1 movies'), findsOneWidget);
+    expect(find.textContaining('999999'), findsNothing);
+    await tester.tap(find.byTooltip('Continue watching'));
+    await tester.pumpAndSettle();
+    expect(find.text('history-panel'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('home shows greeting, continue block and rails', (tester) async {
     await pumpHome(tester, homeContinue: const Text('continue-hero'));

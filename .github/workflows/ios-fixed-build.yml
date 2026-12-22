@@ -15,10 +15,16 @@ on:
 
 jobs:
   build:
-    # Apple Silicon runner, separate capacity from the Intel pool.
-    runs-on: macos-26
+    # A different hosted image after repeated macOS 26 pre-start cancellations.
+    # The target remains aarch64-apple-ios (physical device, not simulator).
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check Xcode and physical-device SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
       # Mismo Flutter que el desarrollo local (coincide con pubspec.lock).
       - uses: subosito/flutter-action@v2

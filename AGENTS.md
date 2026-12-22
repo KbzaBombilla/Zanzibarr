@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-22)
 
+- iOS major-franchise candidate: 28 focused tests passed; macOS 26 job cancelled before starting twice. Trying macOS 15.
+
 - Marea iOS candidate uses curated major cinematic franchises (shared home/discovery) and lazy artwork on arrivals; no change to stored media.
 
 **2026-12-22 — Unified Marea iOS candidate:** owner requested integrating validated profile A, Cinematic E and real sagas into fork default branch `main`. The profile test head `9631d77` already contains the real-sagas source (`e8b4028`); the separate IPA branch `05d73e2` adds only its workflow. Profile CI 51143346780 completed with 81 Flutter + 7 Worker tests passing, analyzer informational lints only. Unified IPA pipeline adds profile, Cinematic E and saga progress regressions plus analyzer. No version/bundle-ID changes, release publication, Worker deployment or TV Cinematic A integration. Packaging and physical iPhone validation pending; full Rust/Flutter gate not rerun here.
@@ -291,6 +293,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- macOS runner allocation failure is suspected, not confirmed; no build logs were available. Check runner startup and IPA packaging before device testing.
+
 - Major saga/arrival tests and physical iOS validation pending; DC continuities explicitly separate, and curated film membership must be maintained as releases change.
 
 - Unified IPA must pass the expanded iOS regression gate and unsigned packaging; physical iPhone testing is still needed. TV Cinematic A stays separate pending its own test results and LG validation.
@@ -370,6 +374,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Retry unsigned iOS package with macOS 15 and log Xcode/iphoneos SDK versions; retain all existing regression gates.
 
 - Verify major franchise and arrival artwork regressions on Linux before running the unsigned IPA job; validate on iPhone.
 
@@ -647,6 +653,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-22 — Unified iOS candidate:** prepared default-branch integration of Cinematic E, real sagas and mandatory profile A, reusing verified source and extending the existing unsigned IPA workflow. No TV redesign or deployment in this integration.
 
 - **2026-12-22 — Major cinematic franchise candidate:** editorial allowlist, MCU and DC guides, no generic sub-sagas, lazy cached arrival artwork, tests and Linux verification gate. No release or Worker deployment.
+
+- **2026-12-22 — iOS build retry:** switched the unsigned IPA job from macOS 26 to macOS 15 after two pre-start cancellations. Linux gate passed; no app source or release changes.
 
 ## 10. Onboarding order for a fresh agent
 

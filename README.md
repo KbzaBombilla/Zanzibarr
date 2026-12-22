@@ -1,6 +1,4 @@
-<p align="center"><img src="docs/marea/banner.svg" alt="Marea — Tu cine. Tus series. Tu biblioteca." width="100%"></p>
-
-<p align="center"><img src="assets/zanzibarr-logo.png" alt="Logotipo de Marea" width="96"></p>
+<p align="center"><img src="docs/marea/tv-banner-640x360.webp" alt="Marea — identidad oficial" width="640"></p>
 
 <h1 align="center">Marea</h1>
 <p align="center"><strong>Tu biblioteca audiovisual personal, organizada y sincronizada.</strong></p>
@@ -29,6 +27,13 @@ Marea es una aplicación de biblioteca multimedia privada. Organiza los NZB de c
 La popularidad TMDB es una señal de tendencia, no una medición de reproducciones reales en Marea. El catálogo Cloud almacena índices NZB y metadatos, no los vídeos.
 
 ## Diseño
+
+### Identidad visual
+
+<p align="center"><img src="docs/marea/marea-icon-1024.webp" alt="Icono oficial Marea" width="180"></p>
+<p align="center"><img src="docs/marea/tamanos.webp" alt="Prueba visual del icono a distintos tamaños" width="850"></p>
+
+Logotipo, banner y prueba de escalas facilitados por el propietario; los originales se conservan sin modificación. El icono de los paquetes instalables no se modifica en este cambio documental.
 
 ### iOS · Perfiles
 

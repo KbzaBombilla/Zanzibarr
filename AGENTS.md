@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-22)
 
+- Owner-supplied official Marea WebP icon, TV banner and icon-size preview are included verbatim in docs/marea and referenced from the README; no app assets or build workflows changed.
+
 - Marea independent repository presentation prepared in a documentation-only transfer branch; original main, app IDs, code, workflows and services unchanged. Full history transfer pending user-side Git push.
 
 - iOS IPA uses the explicit macOS 26 Intel runner; the duplicate Linux preflight was removed at the owner's request. Native regression gates remain.
@@ -671,6 +673,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-22 — iOS direct build retry:** explicit macos-26-intel label, no separate Linux preflight; retained full native analysis, Flutter and Worker tests. No application changes or release deployment.
 
 - **2026-12-22 — Marea presentation transfer:** Spanish README, original banner and labelled design references prepared without application or CI changes; original README and MIT license preserved. Migration and physical validation pending.
+
+- **2026-12-22 — Marea official branding:** owner-provided WebP media replaces documentation banner and is preserved byte-for-byte; no application or packaging changes. Independent repository migration still pending.
 
 ## 10. Onboarding order for a fresh agent
 

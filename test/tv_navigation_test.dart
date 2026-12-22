@@ -201,6 +201,23 @@ Future<void> _dpadUp(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+// Flutter's legacy Android key-code table cannot simulate every TV Back key.
+// Dispatch the normalized hardware events that TvRemoteNavigation receives,
+// including release, while keeping both actual remote key aliases under test.
+void _sendTvBackKey(LogicalKeyboardKey key) {
+  final keyboard = HardwareKeyboard.instance;
+  keyboard.handleKeyEvent(KeyDownEvent(
+    physicalKey: PhysicalKeyboardKey.escape,
+    logicalKey: key,
+    timeStamp: Duration.zero,
+  ));
+  keyboard.handleKeyEvent(KeyUpEvent(
+    physicalKey: PhysicalKeyboardKey.escape,
+    logicalKey: key,
+    timeStamp: const Duration(milliseconds: 1),
+  ));
+}
+
 void main() {
   testWidgets('TV Back returns through routes and OK activates focused controls',
       (tester) async {
@@ -229,13 +246,11 @@ void main() {
       builder: (_) => const Scaffold(body: Text('Details')),
     ));
     await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.browserBack,
-        physicalKey: PhysicalKeyboardKey.escape);
+    _sendTvBackKey(LogicalKeyboardKey.browserBack);
     await tester.pumpAndSettle();
     expect(find.text('Details'), findsNothing);
     expect(find.text('Catalog'), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.goBack,
-        physicalKey: PhysicalKeyboardKey.escape);
+    _sendTvBackKey(LogicalKeyboardKey.goBack);
     await tester.pumpAndSettle();
     expect(find.text('Home'), findsOneWidget);
     expect(navigator.currentState!.canPop(), isFalse);

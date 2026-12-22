@@ -33,40 +33,105 @@ class SagaDefinition {
       (releaseOrder ? release : narrative).where(ids.contains).toSet().toList();
 }
 
-/// Movie-only collections, canonicalized by positive TMDB movie identity.
-/// Prefer curated ordering for identical collections and hide an expanded
-/// franchise if it adds no available films beyond a smaller collection.
+/// Only known film sagas and TMDB collections are shown. Cross-franchise
+/// viewing guides are not collections; the curated entries below represent
+/// individual film continuities and retain their useful viewing order.
+const _canonicalSagaNames = <String, String>{
+  'harry': 'Harry Potter',
+  'avengers': 'Vengadores',
+  'raimi': 'Spider-Man (Tobey Maguire)',
+  'amazing': 'The Amazing Spider-Man',
+  'spidermcu': 'Spider-Man (Tom Holland)',
+  'spiderverse': 'Spider-Man: Spider-Verse',
+  'starwars': 'Star Wars',
+};
+
+// Known one-to-one collection aliases. Spider-Man's mixed collection is
+// deliberately not an alias: its separate continuities own their own IDs.
+const _canonicalCollectionAliases = <String, String>{
+  'harry': 'tmdb:1241',
+  'avengers': 'tmdb:86311',
+  'spiderverse': 'tmdb:573436',
+  'starwars': 'tmdb:10',
+};
+
+bool _isTmdbCollection(String id) =>
+    id.startsWith('tmdb:') &&
+    (int.tryParse(id.substring(5)) ?? 0) > 0;
+
+SagaDefinition _normalizeSaga(SagaDefinition saga) {
+  final narrative = saga.narrative.where((id) => id > 0).toSet().toList();
+  final members = narrative.toSet();
+  final release = saga.release.where(members.contains).toSet().toList();
+  release.addAll(narrative.where((id) => !release.contains(id)));
+  return SagaDefinition(saga.id, saga.name, saga.mode, narrative, release);
+}
+
+/// Build a single non-overlapping set of real movie sagas, using TMDB movie
+/// identity rather than translated titles or the current catalogue subset.
+/// Do not edit the library or chop an official collection into an invented
+/// remainder. If collections conflict, retain the canonical continuity or
+/// the official collection with the most available films.
 List<SagaDefinition> normalizeMovieSagas(
   Iterable<SagaDefinition> definitions, Set<int> availableIds,
 ) {
   final movies = availableIds.where((id) => id > 0).toSet();
-  final unique = <String, SagaDefinition>{};
-  for (final saga in definitions) {
-    final narrative = saga.narrative.where((id) => id > 0).toSet().toList();
-    if (narrative.length < 2) continue;
-    final members = narrative.toSet();
-    final release = saga.release.where(members.contains).toSet().toList();
-    release.addAll(narrative.where((id) => !release.contains(id)));
-    if (narrative.where(movies.contains).length < 2) continue;
-    final sorted = [...narrative]..sort();
-    final key = sorted.join(',');
-    final previous = unique[key];
-    final normalized = SagaDefinition(saga.id, saga.name, saga.mode, narrative, release);
-    if (previous == null || (previous.id.startsWith('tmdb:') && !saga.id.startsWith('tmdb:'))) {
-      unique[key] = normalized;
+  final byId = <String, SagaDefinition>{};
+  for (final raw in definitions) {
+    if (!_canonicalSagaNames.containsKey(raw.id) && !_isTmdbCollection(raw.id)) {
+      continue;
     }
+    final saga = _normalizeSaga(raw);
+    final previous = byId[saga.id];
+    byId[saga.id] = previous == null ? saga : _normalizeSaga(SagaDefinition(
+      saga.id, previous.name, previous.mode,
+      [...previous.narrative, ...saga.narrative],
+      [...previous.release, ...saga.release],
+    ));
   }
-  final candidates = unique.values.toList();
-  return candidates.where((saga) {
-    final members = saga.narrative.toSet();
-    final available = saga.available(movies).toSet();
-    return !candidates.any((other) {
-      if (other.narrative.length >= saga.narrative.length) return false;
-      if (!members.containsAll(other.narrative)) return false;
-      final otherAvailable = other.available(movies).toSet();
-      return setEquals(available, otherAvailable);
+  final result = <SagaDefinition>[];
+  final owned = <int>{};
+
+  for (final name in _canonicalSagaNames.entries) {
+    final saga = byId.remove(name.key);
+    if (saga == null) continue;
+    final alias = byId.remove(_canonicalCollectionAliases[name.key]);
+    // The Star Wars guide includes unrelated series and spin-offs; use the
+    // known film collection membership while preserving its narrative order.
+    final official = alias?.narrative.toSet();
+    final narrative = name.key == 'starwars' && official != null
+        ? saga.narrative.where(official.contains).toList()
+        : [...saga.narrative];
+    if (alias != null) {
+      narrative.addAll(alias.narrative.where((id) => !narrative.contains(id)));
+    }
+    final canonical = _normalizeSaga(SagaDefinition(
+      saga.id, name.value, saga.mode, narrative,
+      [...saga.release, ...?alias?.release],
+    ));
+    // Reserve identity even for a saga that does not yet have two local
+    // movies, so a partial library cannot resurrect mixed Spider-Man groups.
+    if (canonical.narrative.any(owned.contains)) continue;
+    owned.addAll(canonical.narrative);
+    if (canonical.available(movies).length >= 2) result.add(canonical);
+  }
+
+  final official = byId.values
+      .where((saga) => _isTmdbCollection(saga.id) &&
+          saga.available(movies).length >= 2)
+      .toList()
+    ..sort((a, b) {
+      final coverage = b.available(movies).length.compareTo(a.available(movies).length);
+      if (coverage != 0) return coverage;
+      final size = b.narrative.length.compareTo(a.narrative.length);
+      return size != 0 ? size : a.id.compareTo(b.id);
     });
-  }).toList();
+  for (final saga in official) {
+    if (saga.narrative.any(owned.contains)) continue;
+    owned.addAll(saga.narrative);
+    result.add(saga);
+  }
+  return result;
 }
 
 /// Monthly *estimate*: equal-weight daily observations of TMDB weekly charts.

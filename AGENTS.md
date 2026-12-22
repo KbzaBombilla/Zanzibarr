@@ -104,7 +104,7 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-22)
 
-**2026-12-22 — `dev/ios-cinematic-home-e` (test branch only):** iOS entry opts into Cinematic E home; daily stable hero, existing continue watching, global arrival order, weekly TMDB movie chart intersection, curated available sagas, rotating genre/decade/seasonal collections and vote-qualified ratings. Existing routes, cloud storage, profiles and TV unchanged. CI/device validation pending; no release or version bump.
+**2026-12-22 — `dev/ios-cinematic-home-e` (test branch only):** iOS entry opts into Cinematic E home; daily stable hero, existing continue watching, global arrival order, weekly TMDB movie chart intersection, curated available sagas, rotating genre/decade/seasonal collections and vote-qualified ratings. Existing routes, cloud storage, profiles and TV unchanged. Analyzer passed after syntax correction; 26 targeted tests passed including all new E cases, two legacy quality tests exposed old labels and narrow overflow. Updated the obsolete test expectations to current resolution policy and responsive layout for quality controls; final CI/device validation pending; no release or version bump.
 
 **2026-12-21 — Marea build 48 (TV):** explicitly focus the home catalog when it mounts, set directional navigation, route native Back aliases through the navigator before default system handling, retain player focus when controls hide, and reveal controls with Up/Down or OK. Local TV focus and navigation tests use fake playback; CI and owner LG validation pending.
 

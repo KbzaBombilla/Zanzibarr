@@ -164,8 +164,8 @@ void main() {
     await tester.pump();
     expect(played.last, endsWith('a720.nzb'));
 
-    // «See all» still opens the full cards.
-    await tester.tap(find.text('See all (2) ›'));
+    // Current quality selector exposes only recognized resolution choices.
+    await tester.tap(find.text('Choose quality (2) ›'));
     await tester.pumpAndSettle();
     expect(find.text('Choose quality'), findsOneWidget);
   });
@@ -182,11 +182,12 @@ void main() {
     await tester.tap(find.text('Coral').first);
     await tester.pumpAndSettle();
     expect(find.textContaining('1 qualities'), findsNothing);
-    // One quality: no pills, the best copy plays and the others stay
-    // one tap away.
+    // One quality: no duplicate choices or obsolete best-copy sheet.
     expect(find.text('See all (2) ›'), findsNothing);
-    await tester.tap(find.text('Best copy ›'));
-    await tester.pumpAndSettle();
-    expect(find.text('Choose quality'), findsOneWidget);
+    expect(find.text('Best copy ›'), findsNothing);
+    expect(find.textContaining('Choose quality'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Oynat'));
+    await tester.pump();
+    expect(played.single, anyOf(endsWith('c1.nzb'), endsWith('c2.nzb')));
   });
 }

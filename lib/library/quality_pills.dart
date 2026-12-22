@@ -86,30 +86,40 @@ class QualityPills extends StatelessWidget {
             ]),
           ),
         const SizedBox(height: 6),
-        Row(children: [
-          const SizedBox(width: 4),
-          Expanded(
-            child: Text(
-              [
-                versionAudioLabel(context, info.audio),
-                if (info.atmos) 'Atmos' else if (info.channels != null)
-                  info.channels!,
-              ].join(' · '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: muted),
+        LayoutBuilder(builder: (context, constraints) {
+          final summary = Text(
+            [
+              versionAudioLabel(context, info.audio),
+              if (info.atmos) 'Atmos' else if (info.channels != null)
+                info.channels!,
+            ].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: muted),
+          );
+          final controls = [
+            TextButton(
+              onPressed: onShowAll,
+              child: Text(_t(context, 'Elegir calidad ($count) ›',
+                  'Choose quality ($count) ›')),
             ),
-          ),
-          TextButton(
-            onPressed: onShowAll,
-            child: Text(_t(context, 'Elegir calidad ($count) ›',
-                'Choose quality ($count) ›')),
-          ),
-          ...actions,
-        ]),
+            ...actions,
+          ];
+          // Leave each action at its accessible tap target. On narrow
+          // windows the row previously overflowed into the trailing controls.
+          if (constraints.maxWidth < 480 ||
+              MediaQuery.textScalerOf(context).scale(14) > 18) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: summary),
+              Wrap(alignment: WrapAlignment.end, children: controls),
+            ]);
+          }
+          return Row(children: [
+            const SizedBox(width: 4),
+            Expanded(child: summary),
+            ...controls,
+          ]);
+        }),
       ],
     );
   }

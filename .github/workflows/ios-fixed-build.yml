@@ -15,9 +15,9 @@ on:
 
 jobs:
   build:
-    # A different hosted image after repeated macOS 26 pre-start cancellations.
+    # Explicit Intel runner pool after repeated queued ARM image attempts.
     # The target remains aarch64-apple-ios (physical device, not simulator).
-    runs-on: macos-15
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 

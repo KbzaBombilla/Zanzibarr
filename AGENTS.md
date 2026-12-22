@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-22)
 
+- iOS IPA uses the explicit macOS 26 Intel runner; the duplicate Linux preflight was removed at the owner's request. Native regression gates remain.
+
 - iOS major-franchise candidate: 28 focused tests passed; macOS 26 job cancelled before starting twice. Trying macOS 15.
 
 - Marea iOS candidate uses curated major cinematic franchises (shared home/discovery) and lazy artwork on arrivals; no change to stored media.
@@ -293,6 +295,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Repeated macOS jobs wait without starting; runner capacity is suspected, not proven. Intel image retry pending, and physical iPhone test still required.
+
 - macOS runner allocation failure is suspected, not confirmed; no build logs were available. Check runner startup and IPA packaging before device testing.
 
 - Major saga/arrival tests and physical iOS validation pending; DC continuities explicitly separate, and curated film membership must be maintained as releases change.
@@ -374,6 +378,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Try explicit macOS 26 Intel hosted runner for the unsigned device IPA. If unavailable, use a dedicated trusted Mac runner or local build.
 
 - Retry unsigned iOS package with macOS 15 and log Xcode/iphoneos SDK versions; retain all existing regression gates.
 
@@ -655,6 +661,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-22 — Major cinematic franchise candidate:** editorial allowlist, MCU and DC guides, no generic sub-sagas, lazy cached arrival artwork, tests and Linux verification gate. No release or Worker deployment.
 
 - **2026-12-22 — iOS build retry:** switched the unsigned IPA job from macOS 26 to macOS 15 after two pre-start cancellations. Linux gate passed; no app source or release changes.
+
+- **2026-12-22 — iOS direct build retry:** explicit macos-26-intel label, no separate Linux preflight; retained full native analysis, Flutter and Worker tests. No application changes or release deployment.
 
 ## 10. Onboarding order for a fresh agent
 

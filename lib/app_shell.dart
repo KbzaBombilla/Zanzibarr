@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'catalog/catalog_screen.dart';
 import 'accounts/account_service.dart';
 import 'accounts/account_gate.dart';
+import 'accounts/profile_picker_screen.dart';
 import 'accounts/profile_sync.dart';
 import 'l10n/app_localizations.dart';
 import 'library/local_library_screen.dart';
@@ -213,7 +214,9 @@ class ZanzibarrApp extends StatelessWidget {
               )
             : null,
         home: home ?? (requireAccount
-            ? AccountGate(tv: MareaTv.enabled, child: HomeScreen(uiPreferences: controller))
+            ? AccountGate(tv: MareaTv.enabled,
+                showProfilePicker: !PlaybackTabsCoordinator.isEnabled,
+                child: HomeScreen(uiPreferences: controller))
             : HomeScreen(uiPreferences: controller)),
       ),
     );
@@ -647,6 +650,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return LocalLibraryScreen(
         catalogHome: true,
         cinematicHome: true,
+        onProfiles: ProfilePickerAccess.maybeOf(context),
         onPlay: (path) => _openPath(path),
         onSettings: _openMobileSettings,
         homeContinue: _history.isEmpty
@@ -688,6 +692,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ? () => _openLibrary(context)
             : null,
         onSettings: () => _openSettings(context),
+        onProfiles: ProfilePickerAccess.maybeOf(context),
         onOpen: (entry) => _openPath(entry.nzbPath, entryKey: entry.entryKey),
         onRemove: _removeHistoryEntry,
       ));
@@ -841,6 +846,7 @@ class _TvHome extends StatelessWidget {
     required this.onPickFile,
     required this.onLibrary,
     required this.onSettings,
+    this.onProfiles,
     required this.onOpen,
     required this.onRemove,
   });
@@ -855,6 +861,7 @@ class _TvHome extends StatelessWidget {
   final VoidCallback? onPickFile;
   final VoidCallback? onLibrary;
   final VoidCallback onSettings;
+  final VoidCallback? onProfiles;
   final ValueChanged<PlaybackHistoryEntry> onOpen;
   final ValueChanged<PlaybackHistoryEntry> onRemove;
 
@@ -945,6 +952,11 @@ class _TvHome extends StatelessWidget {
                     children: [
                       const MareaLockup(size: 44),
                       const Spacer(),
+                      if (onProfiles != null) MareaFocusHalo(radius: 40, child: IconButton(
+                        tooltip: es ? 'Cambiar de perfil' : 'Switch profile',
+                        iconSize: 40, onPressed: onProfiles,
+                        icon: const Icon(Icons.account_circle_outlined),
+                      )),
                       MareaFocusHalo(
                         radius: 40,
                         child: Tooltip(

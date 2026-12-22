@@ -1,0 +1,13 @@
+name: Marea unified iOS IPA
+on:
+  push:
+    branches:
+      - main
+      - dev/ios-real-sagas-ipa
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    uses: ./.github/workflows/ios-fixed-build.yml
+    secrets: inherit

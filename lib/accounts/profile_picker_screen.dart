@@ -108,7 +108,7 @@ class _ProfilePickerScreenState extends State<ProfilePickerScreen> {
       body: Stack(fit: StackFit.expand, children: [
         if (widget.artwork) Positioned.fill(child: IgnorePointer(child: Align(
           alignment: Alignment.topCenter,
-          child: Opacity(opacity: .5, child: WelcomePosters(wide: widget.tv))),
+          child: Opacity(opacity: .5, child: WelcomePosters(wide: widget.tv, height: MediaQuery.sizeOf(context).height * .68))),
         )),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
           begin: Alignment.topCenter, end: Alignment.bottomCenter,

@@ -1,0 +1,26 @@
+name: Marea real sagas tests
+on:
+  push:
+    branches:
+      - dev/ios-real-sagas
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - run: flutter pub get
+      - run: flutter gen-l10n
+      - name: Analyze Flutter
+        run: flutter analyze --no-fatal-infos lib test
+      - name: Real sagas and cinematic regressions
+        if: always()
+        run: flutter test test/saga_discovery_test.dart test/saga_metadata_test.dart test/saga_progress_test.dart test/cinematic_home_test.dart test/marea_home_test.dart test/home_history_test.dart test/local_library_screen_test.dart test/tv_library_navigation_test.dart

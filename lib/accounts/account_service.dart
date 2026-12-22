@@ -188,6 +188,10 @@ class AccountService {
     if(profiles is! List || !profiles.any((p)=>p is Map && p['id']==id)) {
       throw const FormatException('Unknown profile');
     }
+    final latest = await session();
+    if (latest?.sessionId != current.sessionId || latest?.endpoint != current.endpoint) {
+      throw const FormatException('Session changed');
+    }
     await _storage.write(key:_profileKey,value:id);
     changes.value++;
   }

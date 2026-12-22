@@ -1,0 +1,16 @@
+name: Marea iOS Cinematic E preview IPA
+
+on:
+  push:
+    branches:
+      - dev/ios-cinematic-home-e-ipa
+    paths:
+      - .github/workflows/marea-cinematic-ipa.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-preview:
+    uses: ./.github/workflows/ios-fixed-build.yml

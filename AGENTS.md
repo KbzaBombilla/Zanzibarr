@@ -104,6 +104,8 @@ Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open
 
 ## 6. Current state (updated 2026-12-22)
 
+**2026-12-22 — Unified Marea iOS candidate:** owner requested integrating validated profile A, Cinematic E and real sagas into fork default branch `main`. The profile test head `9631d77` already contains the real-sagas source (`e8b4028`); the separate IPA branch `05d73e2` adds only its workflow. Profile CI 51143346780 completed with 81 Flutter + 7 Worker tests passing, analyzer informational lints only. Unified IPA pipeline adds profile, Cinematic E and saga progress regressions plus analyzer. No version/bundle-ID changes, release publication, Worker deployment or TV Cinematic A integration. Packaging and physical iPhone validation pending; full Rust/Flutter gate not rerun here.
+
 **2026-12-22 — `dev/ios-cinematic-home-e` (test branch only):** iOS entry opts into Cinematic E home; daily stable hero, existing continue watching, global arrival order, weekly TMDB movie chart intersection, curated available sagas, rotating genre/decade/seasonal collections and vote-qualified ratings. Existing routes, cloud storage, profiles and TV unchanged. Analyzer passed after syntax correction; 26 targeted tests passed including all new E cases, two legacy quality tests exposed old labels and narrow overflow. Updated the obsolete test expectations to current resolution policy and responsive layout for quality controls; final CI/device validation pending; no release or version bump.
 
 **2026-12-21 — Marea build 48 (TV):** explicitly focus the home catalog when it mounts, set directional navigation, route native Back aliases through the navigator before default system handling, retain player focus when controls hide, and reveal controls with Up/Down or OK. Local TV focus and navigation tests use fake playback; CI and owner LG validation pending.
@@ -287,6 +289,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- Unified IPA must pass the expanded iOS regression gate and unsigned packaging; physical iPhone testing is still needed. TV Cinematic A stays separate pending its own test results and LG validation.
+
 - Cinematic E: verify iPhone layout, artwork loading, scroll and playback actions on a real device after CI. Public TMDB chart can be empty or unavailable; hide the ranking rather than invent counts. Generated title fallback is shown when art is unavailable.
 
 - Build 48: owner reports remote navigation unavailable until Settings, invisible playback controls, and Back exiting the app. Dart focus and routing fixes added; verify real LG input delivery and hardware behavior (no physical TV available).
@@ -362,6 +366,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Unified iOS candidate: verify CI artifact, install with Sideloadly, test profile selection, progress, real sagas and playback on iPhone before any release.
 
 - Cinematic E iOS: isolated test branch, analyzer and offline widget/selection tests before requesting owner approval for integration; no release yet.
 
@@ -631,6 +637,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-21 — Marea build 48:** TV-only remote focus and Back handling, controls focus recovery and fake player/route regression tests. No release publication; LG hardware verification pending.
 
 - **2026-12-22 — Cinematic E home (iOS development only):** owner approved prototype. Added explicit iOS opt-in, local-only curated shelves, real TMDB chart intersection and offline tests. No changes to player, cloud, version or release. CI pending.
+
+- **2026-12-22 — Unified iOS candidate:** prepared default-branch integration of Cinematic E, real sagas and mandatory profile A, reusing verified source and extending the existing unsigned IPA workflow. No TV redesign or deployment in this integration.
 
 ## 10. Onboarding order for a fresh agent
 

@@ -43,7 +43,7 @@ typedef CinematicCollection = ({
 /// Genre/year collections are based on existing metadata, never title guesses
 /// for genres. Holiday titles require an explicit holiday-related title.
 List<CinematicCollection> cinematicCollections(
-  Iterable<DiscoveryEntry> library, DateTime now, {required bool spanish},
+  Iterable<DiscoveryEntry> library, DateTime now, {required bool spanish,}
 ) {
   final items = library.toList();
   bool genre(DiscoveryEntry e, List<String> names) =>

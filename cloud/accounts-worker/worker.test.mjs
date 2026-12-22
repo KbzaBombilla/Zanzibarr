@@ -157,3 +157,32 @@ test('only root token can grant the first owner; password session manages accoun
   assert.equal((await f.req('/v1/owner/accounts/'+b.accountId+'/disable','POST',{},owner)).status,200);
   assert.equal((await f.req('/v1/me','GET',undefined,normal)).status,401);
 });
+
+test('same account profiles and linked devices keep independent progress, watched and favorites',async()=>{
+  const f=fixture(), a=await f.account('family@example.com');
+  const first=(await f.activate(a.code)).data.token;
+  const invitation=await f.req('/v1/admin/accounts/'+a.accountId+'/invites','POST',{},f.admin);
+  const second=(await f.activate(invitation.data.code)).data.token;
+  const other=await f.req('/v1/profiles','POST',{name:'Pareja'},first);
+  assert.equal(other.status,201);
+  const list=await f.req('/v1/me','GET',undefined,second);
+  assert.deepEqual(new Set(list.data.profiles.map(p=>p.id)),new Set([a.profileId,other.data.id]));
+  const id='marea_cloud/'+'a'.repeat(64)+'/files/'+'b'.repeat(64)+'.nzb';
+  for(const [kind,value] of [
+    ['progress',{id,entryKey:null,data:{title:'Synthetic',updatedAtMs:Date.now(),positionSeconds:25,durationSeconds:100}}],
+    ['watched',{id,entryKey:null,data:{title:'Synthetic',updatedAtMs:Date.now()}}],
+    ['favorite',{id:'favorite:tmdb:123',entryKey:null,data:true}],
+  ]){
+    const key=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([value.id,value.entryKey])))),x=>x.toString(16).padStart(2,'0')).join('');
+    const base='/v1/profiles/'+a.profileId+'/sync/'+kind;
+    const separate='/v1/profiles/'+other.data.id+'/sync/'+kind;
+    assert.equal((await f.req(base+'/'+key,'PUT',{expectedVersion:0,value},first)).status,200);
+    assert.deepEqual((await f.req(base,'GET',undefined,second)).data.items[0].value,value);
+    assert.deepEqual((await f.req(separate,'GET',undefined,second)).data.items,[]);
+    assert.equal((await f.req(separate+'/'+key,'PUT',{expectedVersion:0,value},second)).status,200);
+    assert.equal((await f.req(base+'/'+key,'PUT',{expectedVersion:1,value:{...value,data:null}},first)).status,200);
+    assert.deepEqual((await f.req(separate,'GET',undefined,first)).data.items[0].value,value);
+  }
+  for(let i=2;i<8;i++) assert.equal((await f.req('/v1/profiles','POST',{name:'Profile '+i},first)).status,201);
+  assert.equal((await f.req('/v1/profiles','POST',{name:'Ninth'},first)).status,409);
+});

@@ -35,8 +35,9 @@ Future<List<MapEntry<String, T>>> prepareWelcomePosterGroup<T>(
 
 /// Public TMDB artwork only. It never uses the private local library.
 class WelcomePosters extends StatefulWidget {
-  const WelcomePosters({super.key, required this.wide, this.load});
+  const WelcomePosters({super.key, required this.wide, this.load, this.height});
   final bool wide;
+  final double? height;
   final Future<List<String>> Function()? load;
   @override
   State<WelcomePosters> createState() => _WelcomePostersState();
@@ -177,7 +178,7 @@ class _WelcomePostersState extends State<WelcomePosters> {
   @override
   Widget build(BuildContext context) {
     final theme=Theme.of(context), color=theme.scaffoldBackgroundColor;
-    final height=widget.wide?260.0:164.0;
+    final height=widget.height ?? (widget.wide?260.0:164.0);
     return ExcludeSemantics(child: ClipRect(child: SizedBox(height:height,width:double.infinity,
       child: Stack(fit:StackFit.expand,children:[
         LayoutBuilder(builder:(context,constraints){

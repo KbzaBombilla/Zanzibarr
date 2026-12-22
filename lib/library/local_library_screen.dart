@@ -1209,26 +1209,40 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     final series = _seriesGroups().where((series) =>
         series.episodes.any((e) => (_arrivals[e.nzbPath] ?? 0) > 0)).toList()
       ..sort((a, b) => _lastArrival(b.episodes).compareTo(_lastArrival(a.episodes)));
+    final rows = <Widget Function(BuildContext)>[
+      if (movies.isEmpty && series.isEmpty)
+        (_) => Text(_label('Los nuevos archivos aparecerán aquí tras sincronizar la biblioteca. El seguimiento comienza con esta actualización.',
+            'New files will appear here after library synchronization. Tracking starts with this update.')),
+      if (movies.isNotEmpty)
+        (ctx) => Text(_label('Películas añadidas', 'New movies'), style: Theme.of(ctx).textTheme.titleLarge),
+      for (final versions in movies)
+        (_) => NewArrivalTile(
+          key: ValueKey(_movieKey(versions.first)),
+          metadata: _movieMeta(versions.first),
+          initialMetadata: _resolved[_movieKey(versions.first)],
+          title: versions.first.title,
+          subtitle: _arrivalDate(_lastArrival(versions)),
+          icon: Icons.movie_outlined,
+          onTap: () => _openMovie(versions.first, versions)),
+      if (series.isNotEmpty)
+        (ctx) => Text(_label('Nuevos capítulos', 'New episodes'), style: Theme.of(ctx).textTheme.titleLarge),
+      for (final item in series)
+        (_) => NewArrivalTile(
+          key: ValueKey(_seriesKey(item)),
+          metadata: _seriesMeta(item),
+          initialMetadata: _resolved[_seriesKey(item)],
+          title: _seriesTitle(item),
+          subtitle: '${item.episodes.where((e) => (_arrivals[e.nzbPath] ?? 0) > 0).map((e) => (e.season, e.episode)).toSet().length} '
+              '${_label("capítulos", "episodes")} · ${_arrivalDate(_lastArrival(item.episodes))}',
+          icon: Icons.tv_rounded,
+          onTap: () => _openSeries(item)),
+    ];
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (ctx) => Scaffold(
       appBar: AppBar(title: Text(_label('Novedades', 'New arrivals'))),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        if (movies.isEmpty && series.isEmpty)
-          Text(_label('Los nuevos archivos aparecerán aquí tras sincronizar la biblioteca. El seguimiento comienza con esta actualización.',
-              'New files will appear here after library synchronization. Tracking starts with this update.')),
-        if (movies.isNotEmpty) Text(_label('Películas añadidas', 'New movies'), style: Theme.of(ctx).textTheme.titleLarge),
-        for (final versions in movies)
-          ListTile(leading: const Icon(Icons.movie_outlined),
-            title: Text(_resolved[_movieKey(versions.first)]?.title ?? versions.first.title),
-            subtitle: Text(_arrivalDate(_lastArrival(versions))),
-            onTap: () => _openMovie(versions.first, versions)),
-        if (series.isNotEmpty) Text(_label('Nuevos capítulos', 'New episodes'), style: Theme.of(ctx).textTheme.titleLarge),
-        for (final item in series)
-          ListTile(leading: const Icon(Icons.tv_rounded),
-            title: Text(_resolved[_seriesKey(item)]?.title ?? _seriesTitle(item)),
-            subtitle: Text('${item.episodes.where((e) => (_arrivals[e.nzbPath] ?? 0) > 0).map((e) => (e.season, e.episode)).toSet().length} '
-                '${_label("capítulos", "episodes")} · ${_arrivalDate(_lastArrival(item.episodes))}'),
-            onTap: () => _openSeries(item)),
-      ]),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: rows.length,
+        itemBuilder: (ctx, index) => rows[index](ctx)),
     )));
   }
 
@@ -3897,5 +3911,47 @@ class _CinematicCollectionCard extends StatelessWidget {
           fontWeight: FontWeight.w700))),
       Material(color: Colors.transparent, child: InkWell(onTap: onTap)),
     ]),
+  );
+}
+
+
+/// Artwork and navigation match the weekly popularity list; metadata is
+/// requested only when the lazy arrival row is built.
+class NewArrivalTile extends StatelessWidget {
+  const NewArrivalTile({
+    super.key,
+    required this.metadata,
+    this.initialMetadata,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final Future<MediaMetadata?> metadata;
+  final MediaMetadata? initialMetadata;
+  final String title, subtitle;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<MediaMetadata?>(
+    future: metadata,
+    initialData: initialMetadata,
+    builder: (context, snapshot) {
+      final info = snapshot.data ?? initialMetadata;
+      final name = info?.title ?? title;
+      return ListTile(
+        contentPadding: const EdgeInsets.symmetric(vertical: 6),
+        leading: SizedBox(width: 40, height: 60,
+          child: ClipRRect(borderRadius: BorderRadius.circular(5),
+            child: CatalogPoster(path: info?.posterUrl(width: 185),
+              title: name, year: info?.year, icon: icon))),
+        title: Text(name),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      );
+    },
   );
 }

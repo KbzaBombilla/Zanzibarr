@@ -74,41 +74,7 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
     List<SagaDefinition> definitions;
     try { definitions = await SagaDefinition.load(); }
     catch (_) { definitions = []; }
-    final grouped = <String,List<DiscoveryEntry>>{};
-    final names = <String,String>{};
-    for (final entry in _entries.values) {
-      final id = entry.metadata?.collectionId;
-      final name = entry.metadata?.collectionName;
-      if (!entry.movie || id == null || name == null) continue;
-      final key = 'tmdb:$id';
-      grouped.putIfAbsent(key, () => []).add(entry);
-      names[key] = name;
-    }
-    final merged = <SagaDefinition>[];
-    for (final saga in definitions) {
-      final extra = grouped.remove(saga.id) ?? [];
-      final added = extra.where((entry) => !saga.narrative.contains(entry.id)).toList()
-        ..sort((a,b) => a.releaseDate.compareTo(b.releaseDate));
-      final ids = [...saga.narrative, ...added.map((entry) => entry.id)];
-      final release = [...saga.release, ...added.map((entry) => entry.id)];
-      if (added.isNotEmpty) {
-        release.sort((a,b) {
-          final da = _entries[a]?.releaseDate ?? '9999';
-          final db = _entries[b]?.releaseDate ?? '9999';
-          final order = da.compareTo(db);
-          return order != 0 ? order : a.compareTo(b);
-        });
-      }
-      merged.add(SagaDefinition(saga.id, names[saga.id] ?? saga.name,
-        saga.mode, ids, release));
-    }
-    for (final row in grouped.entries) {
-      row.value.sort((a,b) => a.releaseDate.compareTo(b.releaseDate));
-      final ids = row.value.map((entry) => entry.id).toList();
-      merged.add(SagaDefinition(row.key,names[row.key]!, 'estreno', ids, ids));
-    }
-    final available = _entries.keys.toSet();
-    return normalizeMovieSagas(merged, available);
+    return normalizeMovieSagas(definitions, _entries.keys.toSet());
   }
 
   Widget _poster(DiscoveryEntry entry, {double width = 48}) => SizedBox(
@@ -159,8 +125,7 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
                     ChoiceChip(label: Text(_t('Por estreno', 'Release order')),
                       selected: releaseOrder, onSelected: (_) => setPageState(() => releaseOrder = true)),
                   ]),
-                  Text(_t('Orden orientativo de las películas.',
-                    'Suggested movie order.')),
+                  Text(saga.viewingNote(widget.spanish)),
                 ],
               ])),
             for (var i = 0; i < ids.length; i++) _item(_entries[ids[i]]!, i+1),
@@ -181,8 +146,8 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
       final sagas = snapshot.data!;
       if (sagas.isEmpty) {
         return Center(child: Padding(padding: const EdgeInsets.all(24),
-          child: Text(_t('No hay sagas con dos títulos identificados en el catálogo.',
-            'No sagas with two identified titles in your library.'))));
+          child: Text(_t('No hay grandes sagas con dos títulos identificados en el catálogo.',
+            'No major franchises with two identified titles in your library.'))));
       }
       return ListView.builder(itemCount: sagas.length, itemBuilder: (_,i) {
         final saga = sagas[i];

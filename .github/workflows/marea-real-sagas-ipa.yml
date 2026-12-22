@@ -8,6 +8,23 @@ on:
 permissions:
   contents: read
 jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.6"
+          channel: stable
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - run: flutter pub get
+      - run: flutter gen-l10n
+      - name: Analyze Flutter
+        run: flutter analyze --no-fatal-infos lib test
+      - name: Major sagas, arrivals and home regressions
+        run: flutter test test/saga_discovery_test.dart test/new_arrival_tile_test.dart test/saga_progress_test.dart test/saga_metadata_test.dart test/marea_home_test.dart test/cinematic_home_test.dart
   preview:
+    needs: verify
     uses: ./.github/workflows/ios-fixed-build.yml
     secrets: inherit

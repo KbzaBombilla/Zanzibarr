@@ -367,6 +367,7 @@ class _SagaDetailPageState extends State<SagaDetailPage> {
             ChoiceChip(label: Text(_t('Por estreno', 'Release order')),
                 selected: _releaseOrder, onSelected: (_) => setState(() => _releaseOrder = true)),
           ]),
+          Text(saga.viewingNote(widget.spanish), style: TextStyle(color: muted)),
         ],
         if (_loadingMetadata)
           const Padding(

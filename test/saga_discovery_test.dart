@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/library/saga_discovery.dart';
 
@@ -9,80 +10,80 @@ void main() {
     expect(saga.available(local, releaseOrder:true), [11,1893]);
     expect(saga.available({-82856}), [-82856]);
   });
-  test('real sagas exclude even populated universe guides and series', () {
+  test('major universes replace sub-sagas and arbitrary TMDB collections', () {
     const definitions = [
-      SagaDefinition('harry', 'Harry Potter', 'narrativo', [1, 2, 3], [1, 2, 3]),
-      SagaDefinition('tmdb:1241', 'Harry Potter - Colección', 'estreno', [3, 2, 1], [1, 2, 3]),
-      SagaDefinition('wizard', 'Mundo mágico', 'narrativo', [4, 5, 1, 2, 3], [1, 2, 3, 4, 5]),
-      SagaDefinition('tmdb:435259', 'Animales fantásticos', 'estreno', [4, 5], [4, 5]),
+      SagaDefinition('mcu', 'Marvel', 'narrativo', [3, 1, 2, 4], [1, 2, 3, 4]),
+      SagaDefinition('harry', 'Harry', 'narrativo', [5, 6, 7], [5, 6, 7]),
+      SagaDefinition('dc', 'DC', 'continuidades separadas', [8, 9, 10], [9, 8, 10]),
+      SagaDefinition('avengers', 'Vengadores', 'estreno', [1, 2, 3], [1, 2, 3]),
+      SagaDefinition('spidermcu', 'Spider-Man', 'estreno', [2, 3, 4], [2, 3, 4]),
+      SagaDefinition('tmdb:1241', 'Harry alias', 'estreno', [5, 6, 7], [5, 6, 7]),
+      SagaDefinition('tmdb:42', 'Collection', 'estreno', [11, 12, 13], [11, 12, 13]),
+      SagaDefinition('tmdb:295', 'Two films', 'estreno', [14, 15], [14, 15]),
       SagaDefinition('swat', 'S.W.A.T.', 'estreno', [-6, -7], [-6, -7]),
-      SagaDefinition('chicago', 'One Chicago', 'estreno', [-8, -9], [-8, -9]),
-      SagaDefinition('tmdb:42', 'Real collection', 'estreno', [-10, 11, 12, 12], [-10, 12, 11]),
-      SagaDefinition('mcu', 'Marvel — UCM', 'narrativo', [1, 4, 11, 12], [1, 4, 11, 12]),
     ];
-    final sagas = normalizeMovieSagas(definitions, {1, 2, 4, 5, -6, -7, -8, -9, 11, 12});
-    expect(sagas.map((s) => s.id), containsAll(['harry', 'tmdb:435259', 'tmdb:42']));
-    expect(sagas.length, 3);
-    final mixed = sagas.singleWhere((s) => s.id == 'tmdb:42');
-    expect(mixed.narrative, [11, 12]);
-    expect(mixed.release, [12, 11]);
-    final extended = normalizeMovieSagas(definitions, {1, 2, 4, 11, 12});
-    expect(extended.map((s) => s.id), unorderedEquals(['harry', 'tmdb:42']));
+    final sagas = normalizeMovieSagas(definitions, {
+      1, 2, 5, 6, 8, 9, 11, 12, 13, 14, 15, -6, -7,
+    });
+    expect(sagas.map((s) => s.id), ['mcu', 'harry', 'dc']);
+    expect(sagas.first.narrative, [3, 1, 2, 4]);
+    expect(sagas.first.available({1, 2}), [1, 2]);
+    expect(sagas.first.release, [1, 2, 3, 4]);
   });
 
-  test('canonical order wins even when TMDB collection is listed first', () {
+  test('editorial order and identity survive aliases, duplicates and TV IDs', () {
     const definitions = [
-      SagaDefinition('tmdb:1241', 'Collection', 'estreno', [2, 1, 3], [2, 1, 3]),
-      SagaDefinition('harry', 'Saga', 'narrativo', [1, 2], [2, 1]),
+      SagaDefinition('tmdb:1241', 'Alias', 'estreno', [2, 1, 3, 99], [2, 1, 3, 99]),
+      SagaDefinition('harry', 'Saga', 'narrativo', [3, 1, 2, 2, -7], [1, 3, 1, -7]),
+      SagaDefinition('harry', 'Duplicate', 'estreno', [1, 2, 3, 99], [1, 2, 3, 99]),
     ];
-    final sagas = normalizeMovieSagas(definitions, {1, 2});
+    final sagas = normalizeMovieSagas(definitions, {1, 2, 3, 99, -7});
     expect(sagas.single.id, 'harry');
-    expect(sagas.single.narrative, [1, 2, 3]);
-    expect(sagas.single.release, [2, 1, 3]);
+    expect(sagas.single.narrative, [3, 1, 2]);
+    expect(sagas.single.release, [1, 3, 2]);
+    expect(normalizeMovieSagas(definitions, {1}), isEmpty);
   });
 
-  test('Spider-Man partial library cannot resurrect mixed or subset aliases', () {
-    const definitions = [
-      SagaDefinition('spider', 'Spider-Man universos', 'narrativo', [557, 558, 559, 315635, 429617, 634649], [557, 558, 559, 315635, 429617, 634649]),
-      SagaDefinition('raimi', 'Raimi', 'narrativo', [557, 558, 559], [557, 558, 559]),
-      SagaDefinition('amazing', 'Amazing', 'narrativo', [1930, 102382], [1930, 102382]),
-      SagaDefinition('spidermcu', 'UCM', 'narrativo', [315635, 429617, 634649], [315635, 429617, 634649]),
-      SagaDefinition('spiderverse', 'Spider-Verse', 'narrativo', [324857, 569094], [324857, 569094]),
-      SagaDefinition('tmdb:556', 'Spider-Man - Colección', 'estreno', [557, 558, 559, 1930, 102382, 315635, 429617, 634649], [557, 558, 559, 1930, 102382, 315635, 429617, 634649]),
-      SagaDefinition('tmdb:999', 'Spider-Man (Vengadores)', 'estreno', [315635, 429617], [315635, 429617]),
-    ];
-    final sagas = normalizeMovieSagas(definitions, {557, 315635, 429617, 634649});
-    expect(sagas.single.id, 'spidermcu');
-    expect(sagas.single.name, 'Spider-Man (Tom Holland)');
-    final complete = normalizeMovieSagas(definitions, {557, 558, 559, 1930, 102382, 315635, 429617, 634649, 324857, 569094});
-    expect(complete.map((s) => s.id), ['raimi', 'amazing', 'spidermcu', 'spiderverse']);
-    final ids = complete.expand((s) => s.narrative).toList();
+  test('bundled major sagas are cinematic, ordered and non-overlapping', () {
+    final definitions = SagaDefinition.parse(
+        File('assets/marea_sagas.json').readAsStringSync());
+    final all = definitions.expand((s) => s.narrative).toSet();
+    final sagas = normalizeMovieSagas(definitions, all);
+    expect(sagas.map((s) => s.id), containsAll([
+      'mcu', 'harry', 'dc', 'starwars', 'hobbitlotr', 'tmdb:295',
+      'tmdb:9485', 'tmdb:328', 'tmdb:87359', 'tmdb:404609',
+    ]));
+    expect(sagas.map((s) => s.id), isNot(contains('spidermcu')));
+    expect(sagas.map((s) => s.id), isNot(contains('avengers')));
+    final ids = sagas.expand((s) => s.narrative).toList();
     expect(ids.length, ids.toSet().length);
+    for (final saga in sagas) {
+      expect(saga.narrative.length, greaterThanOrEqualTo(3));
+      expect(saga.narrative.every((id) => id > 0), isTrue);
+      expect(saga.release, unorderedEquals(saga.narrative));
+    }
+    final mcu = sagas.first;
+    expect(mcu.id, 'mcu');
+    expect(mcu.narrative, containsAll([1726, 24428, 315635, 634649, 969681]));
+    expect(mcu.narrative.first, 1771);
+    expect(mcu.release.first, 1726);
+    final dc = sagas.singleWhere((s) => s.id == 'dc');
+    expect(dc.narrative, containsAll([49521, 1061474, 1081003]));
+    expect(dc.viewingNote(true), contains('continuidades distintas'));
+    final star = sagas.singleWhere((s) => s.id == 'starwars');
+    expect(star.narrative.first, 1893);
+    expect(star.release.first, 11);
   });
 
-  test('official collections deduplicate by identity, not translated name', () {
+  test('DC chooses an available Justice League cut without counting two films', () {
     const definitions = [
-      SagaDefinition('tmdb:5', 'Nombre', 'estreno', [1, 2], [1, 2]),
-      SagaDefinition('tmdb:5', 'Other name', 'estreno', [1, 2, 3], [1, 2, 3]),
-      SagaDefinition('tmdb:6', 'Alias', 'estreno', [1, 2], [1, 2]),
-      SagaDefinition('tmdb:7', 'Nombre', 'estreno', [4, 5], [4, 5]),
-      SagaDefinition('tmdb:8', 'Different name, same movies', 'estreno', [2, 3], [2, 3]),
-      SagaDefinition('invented', 'Unknown guide', 'estreno', [6, 7], [6, 7]),
+      SagaDefinition('dc', 'DC', 'continuidades separadas',
+          [49521, 141052, 1061474], [49521, 141052, 1061474]),
     ];
-    final sagas = normalizeMovieSagas(definitions, {1, 2, 3, 4, 5, 6, 7});
-    expect(sagas.map((s) => s.id), ['tmdb:5', 'tmdb:7']);
-    expect(sagas.first.narrative, [1, 2, 3]);
-  });
-
-  test('Star Wars keeps official film membership and narrative order', () {
-    const definitions = [
-      SagaDefinition('starwars', 'Guía', 'narrativo', [-1, 1893, 11, 999], [11, 1893, -1, 999]),
-      SagaDefinition('tmdb:10', 'Star Wars Collection', 'estreno', [11, 1893, 1894], [11, 1893, 1894]),
-    ];
-    final sagas = normalizeMovieSagas(definitions, {11, 1893, 1894, 999, -1});
-    expect(sagas.single.name, 'Star Wars');
-    expect(sagas.single.narrative, [1893, 11, 1894]);
-    expect(sagas.single.release, [11, 1893, 1894]);
+    final alternate = normalizeMovieSagas(definitions, {49521, 791373});
+    expect(alternate.single.narrative, [49521, 791373, 1061474]);
+    final both = normalizeMovieSagas(definitions, {49521, 791373, 141052});
+    expect(both.single.narrative, [49521, 141052, 1061474]);
   });
 
   test('monthly rank combines observations, removes duplicate and TV IDs', () {

@@ -47,6 +47,7 @@ class LocalLibraryScreen extends StatefulWidget {
     this.metadata,
     this.catalogHome = false,
     this.cinematicHome = false,
+    this.televisionHome = false,
     this.cinematicTrendLoader,
     this.managementOnly = false,
     this.onSettings,
@@ -62,6 +63,7 @@ class LocalLibraryScreen extends StatefulWidget {
   final MetadataService? metadata;
   final bool catalogHome;
   final bool cinematicHome;
+  final bool televisionHome;
   final Future<List<int>> Function()? cinematicTrendLoader;
   final bool managementOnly;
   final Future<void> Function()? onSettings;
@@ -126,8 +128,9 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   bool _busy = false;
   bool _postersAvailable = true;
   final _searchController = TextEditingController();
-  bool get _tvCatalog => MareaTv.enabled || _store.isNativeTv;
+  bool get _tvCatalog => widget.televisionHome || MareaTv.enabled || _store.isNativeTv;
   final _tvSearchFocus = FocusNode(debugLabel: 'TV search');
+  final _tvHomeFocus = FocusNode(debugLabel: 'TV cinematic home');
   final _tvMovieFirst = FocusNode(debugLabel: 'TV first movie');
   final _tvSeriesFirst = FocusNode(debugLabel: 'TV first series');
   final _tvMovieScroll = ScrollController();
@@ -623,6 +626,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     _metadataRefresh?.cancel();
     _searchController.dispose();
     _tvSearchFocus.dispose();
+    _tvHomeFocus.dispose();
     _tvMovieFirst.dispose();
     _tvSeriesFirst.dispose();
     _tvMovieScroll.dispose();
@@ -1323,6 +1327,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         ]),
       );
     }
+    if (widget.televisionHome) return _buildTvShell(context, l10n, hasItems);
     return DefaultTabController(
       length: 2,
       // İçerik yalnızca dizilerse doğrudan Diziler sekmesi açılsın.
@@ -1451,6 +1456,100 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
             : null,
       )),
     );
+  }
+
+  Widget _buildTvShell(BuildContext context, AppLocalizations l10n, bool hasItems) {
+    final home = _destination == _home;
+    void goHome() {
+      _selectDestination(_home);
+      _tvHomeFocus.requestFocus();
+    }
+    Widget nav(String label, VoidCallback action, {bool selected = false,
+        bool autofocus = false}) => MareaFocusHalo(
+      radius: 12, scale: 1.03,
+      child: TextButton(
+        autofocus: autofocus,
+        focusNode: autofocus ? _tvHomeFocus : null,
+        style: TextButton.styleFrom(
+          foregroundColor: selected ? MareaColors.coral : Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+        ),
+        onPressed: action,
+        child: Text(label),
+      ),
+    );
+    return HolidayOverlay(child: PopScope(
+      canPop: home,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !home) goHome();
+      },
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (_, event) {
+          if (!home && event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+            goHome();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Scaffold(
+        backgroundColor: const Color(0xFF0D1217),
+        body: SafeArea(child: Column(children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+            color: const Color(0xFF101820),
+            child: Row(children: [
+              const MareaLockup(),
+              const SizedBox(width: 24),
+              Expanded(child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  nav(_label('Inicio', 'Home'), goHome,
+                    selected: home, autofocus: true),
+                  nav(_label('Películas', 'Movies'), () => _seeAll(0),
+                    selected: _destination == 0 && _catalogTab == 0),
+                  nav(_label('Series', 'Series'), () => _seeAll(1),
+                    selected: _destination == 0 && _catalogTab == 1),
+                  nav(_label('Mi lista', 'My list'), () => _selectDestination(2),
+                    selected: _destination == 2),
+                  nav(_label('Seguir viendo', 'Continue watching'), () => _selectDestination(1),
+                    selected: _destination == 1),
+                  nav(_label('Sagas', 'Sagas'), () => _openSagaDiscovery()),
+                  if (hasItems) nav(_label('Buscar', 'Search'), () {
+                    if (_destination != 0 && _destination != 2) _seeAll(0);
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) unawaited(_openTvSearch());
+                    });
+                  }),
+                  if (widget.onProfiles != null)
+                    nav(_label('Perfil', 'Profile'), widget.onProfiles!),
+                  nav(_label('Ajustes', 'Settings'), () => unawaited(_openSettings())),
+                ]),
+              )),
+            ]),
+          ),
+          if (_refreshing) const LinearProgressIndicator(minHeight: 2),
+          Expanded(child: home
+            ? hasItems ? _buildHome(context, l10n) : _buildBody(context, l10n, false)
+            : _destination == 1
+              ? widget.historyContent ?? const SizedBox.shrink()
+              : DefaultTabController(
+                  length: 2,
+                  initialIndex: _catalogTab,
+                  key: ValueKey((_destination, _catalogTabRequest)),
+                  child: Builder(builder: (context) => Column(children: [
+                    if (_destination == 2) TabBar(tabs: [
+                      Tab(text: _label('Películas', 'Movies')),
+                      Tab(text: _label('Series', 'Series')),
+                    ]),
+                    Expanded(child: _buildBody(context, l10n, false)),
+                  ])),
+                )),
+        ])),
+      )),
+    ));
   }
 
   /// Home tint behind the whole catalog scaffold; flat page colour on the
@@ -1641,6 +1740,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       _destination = 0;
       _query = '';
       _catalogTab = tab;
+      if (widget.televisionHome) _clearFilters();
       _catalogTabRequest++;
     });
   }
@@ -1862,7 +1962,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
 
     Widget rail(String es, String en, List<Widget> children, VoidCallback open) =>
         _HomeRail(title: _label(es, en), seeAll: _label('Ver todo', 'See all'),
-          onSeeAll: open, children: children);
+          onSeeAll: open, children: children, television: widget.televisionHome);
     Widget discoveryTile(DiscoveryEntry entry, {int? rank}) => Stack(
       children: [
         _PosterTile(metadata: Future.value(entry.metadata),
@@ -1903,11 +2003,13 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       onRefresh: _refreshLibrary,
       child: ListView(
         key: const PageStorageKey('marea-cinematic-home'),
+        cacheExtent: widget.televisionHome ? 600 : null,
         padding: EdgeInsets.only(bottom: 30 + MediaQuery.paddingOf(context).bottom),
         children: [
           if (_refreshing) const LinearProgressIndicator(minHeight: 2),
           if (hero.isNotEmpty)
             _CinematicSpotlight(
+              television: widget.televisionHome,
               entries: hero,
               watchNow: _label('Reproducir', 'Play'),
               openSeries: _label('Ver serie', 'View series'),
@@ -1915,6 +2017,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
               inMyList: _label('En mi lista', 'In my list'),
             ),
           if (widget.homeContinue != null) widget.homeContinue!,
+          if (widget.televisionHome && movies.isNotEmpty)
+            rail('Películas', 'Movies', [for (final m in movies.take(20)) movieTile(m)], () => _seeAll(0)),
+          if (widget.televisionHome && series.isNotEmpty)
+            rail('Series', 'Series', [for (final x in series.take(20)) seriesTile(x)], () => _seeAll(1)),
           if (arrivals.isNotEmpty)
             rail('Recién añadidos', 'Recently added',
               [for (final row in arrivals.take(20)) row.tile()], _openNewArrivals),
@@ -1966,10 +2072,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                 onPressed: () => _openSagaDiscovery(1)),
             ],
           )),
-          if (movies.isNotEmpty)
+          if (!widget.televisionHome && movies.isNotEmpty)
             rail('${l10n.libraryMovies} (${movies.length})', '${l10n.libraryMovies} (${movies.length})',
               [for (final m in movies.take(20)) movieTile(m)], () => _seeAll(0)),
-          if (series.isNotEmpty)
+          if (!widget.televisionHome && series.isNotEmpty)
             rail('${l10n.librarySeries} (${series.length})', '${l10n.librarySeries} (${series.length})',
               [for (final x in series.take(20)) seriesTile(x)], () => _seeAll(1)),
           if (movies.any((m) => (groups[_movieGroupKey(m)] ?? [m]).any(_isMovieFavorite)) ||
@@ -3341,8 +3447,10 @@ class _HomeRail extends StatelessWidget {
     required this.seeAll,
     required this.onSeeAll,
     required this.children,
+    this.television = false,
   });
 
+  final bool television;
   final String title;
   final String seeAll;
   final VoidCallback onSeeAll;
@@ -3366,14 +3474,15 @@ class _HomeRail extends StatelessWidget {
           ),
         ),
         SizedBox(
-          height: 268,
+          height: television ? 294 : 268,
           child: ListView.separated(
+            cacheExtent: television ? 400 : null,
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
             itemCount: children.length,
             separatorBuilder: (_, _) => const SizedBox(width: 12),
             itemBuilder: (_, index) =>
-                SizedBox(width: 132, child: children[index]),
+                SizedBox(width: television ? 150 : 132, child: children[index]),
           ),
         ),
       ],
@@ -3769,7 +3878,9 @@ class _SpotlightPoster extends StatelessWidget {
 /// automatic audio, timers, metadata writes or changes to playback state.
 class _CinematicSpotlight extends StatefulWidget {
   const _CinematicSpotlight({required this.entries, required this.watchNow,
-    required this.openSeries, required this.myList, required this.inMyList});
+    required this.openSeries, required this.myList, required this.inMyList,
+    this.television = false});
+  final bool television;
   final List<_SpotlightEntry> entries;
   final String watchNow, openSeries, myList, inMyList;
 
@@ -3796,8 +3907,81 @@ class _CinematicSpotlightState extends State<_CinematicSpotlight> {
     super.dispose();
   }
 
+  Widget _buildTelevision(BuildContext context) {
+    final entry = widget.entries[_index.clamp(0, widget.entries.length - 1).toInt()];
+    final height = (MediaQuery.sizeOf(context).height * .55).clamp(280.0, 460.0).toDouble();
+    return FutureBuilder<MediaMetadata?>(
+      future: entry.metadata,
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        final title = data?.title ?? entry.title;
+        return SizedBox(height: height, child: Stack(fit: StackFit.expand, children: [
+          Positioned.fill(left: MediaQuery.sizeOf(context).width * .20,
+            child: CatalogPoster(path: data?.backdropUrl(width: 1280) ??
+                data?.posterUrl(width: 780), icon: entry.icon, title: title)),
+          const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+            colors: [Color(0xFF0D1217), Color(0xF00D1217), Color(0x000D1217)],
+            stops: [0, .28, .90],
+          ))),
+          const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+            begin: Alignment.topCenter, end: Alignment.bottomCenter,
+            colors: [Colors.transparent, Colors.transparent, Color(0xFF0D1217)],
+          ))),
+          Positioned(left: 32, bottom: 32, width: MediaQuery.sizeOf(context).width * .46,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 40, height: 1.05,
+                  fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              Text([if ((data?.year ?? entry.year) != null) '${data?.year ?? entry.year}',
+                ...?data?.genres.take(2)].join(' · '),
+                style: const TextStyle(color: Colors.white70, fontSize: 16)),
+              if (data?.overview?.isNotEmpty == true) ...[
+                const SizedBox(height: 10),
+                Text(data!.overview!, maxLines: 3, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 16)),
+              ],
+              const SizedBox(height: 18),
+              Wrap(spacing: 12, runSpacing: 8, children: [
+                MareaFocusHalo(radius: 12, child: FilledButton.icon(
+                  onPressed: () => unawaited(entry.play()),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: Text(entry.icon == Icons.tv_rounded ? widget.openSeries : widget.watchNow),
+                )),
+                MareaFocusHalo(radius: 12, child: OutlinedButton.icon(
+                  onPressed: entry.open, icon: const Icon(Icons.info_outline),
+                  label: Text(Localizations.localeOf(context).languageCode == 'es' ? 'Más información' : 'More information'),
+                )),
+                MareaFocusHalo(radius: 12, child: IconButton.outlined(
+                  tooltip: entry.favorite ? widget.inMyList : widget.myList,
+                  onPressed: () => unawaited(entry.toggleFavorite()),
+                  icon: Icon(entry.favorite ? Icons.check : Icons.add),
+                )),
+              ]),
+            ]),
+          ),
+          if (widget.entries.length > 1)
+            Positioned(right: 32, bottom: 24, child: Row(children: [
+              MareaFocusHalo(radius: 20, child: IconButton(
+                tooltip: MaterialLocalizations.of(context).previousPageTooltip,
+                icon: const Icon(Icons.chevron_left, color: Colors.white),
+                onPressed: () => setState(() => _index = (_index + widget.entries.length - 1) % widget.entries.length),
+              )),
+              Text('${_index + 1} / ${widget.entries.length}', style: const TextStyle(color: Colors.white)),
+              MareaFocusHalo(radius: 20, child: IconButton(
+                tooltip: MaterialLocalizations.of(context).nextPageTooltip,
+                icon: const Icon(Icons.chevron_right, color: Colors.white),
+                onPressed: () => setState(() => _index = (_index + 1) % widget.entries.length),
+              )),
+            ])),
+        ]));
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.television) return _buildTelevision(context);
     final height = (MediaQuery.sizeOf(context).height * .49).clamp(360.0, 530.0);
     return Column(children: [
       SizedBox(height: height, child: PageView.builder(

@@ -1,0 +1,67 @@
+name: Marea TV Cinematic A webOS IPK
+on:
+  push:
+    branches:
+      - dev/tv-cinematic-a-ipk
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  webos:
+    name: webOS 26
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      MAREA_ACCOUNTS_URL: ${{ vars.MAREA_ACCOUNTS_URL }}
+      FLUTTER_WEBOS_HOME: /home/runner/work/flutter-webos
+      WEBOS_FLUTTER_NDK_ENV: /usr/local/starfish-sdk-x86_64/environment-setup-ca9v1-webosmllib32-linux-gnueabi
+      WEBOS_NDK_ACCEPT_EULA: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-gnueabi
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl unzip cmake pkg-config file libgtk-3-0 \
+            libgtk-3-dev ninja-build clang git-lfs rsync
+
+      - name: Install webOS NDK (owner-approved LG SDK license)
+        run: |
+          curl -fsSL https://github.com/lg-flutter-webos/ndk/releases/download/11.2.0/webos-ndk-flutter-starfish-x86_64-ca9v1-11.2.0.sh -o /tmp/webos-ndk.sh
+          chmod +x /tmp/webos-ndk.sh
+          sudo --preserve-env=WEBOS_NDK_ACCEPT_EULA /tmp/webos-ndk.sh -y
+          rm /tmp/webos-ndk.sh
+
+      - name: Install ares and flutter-webOS
+        run: |
+          npm install -g @webos-tools/cli
+          ares -V
+          # Pinned: flutter-webos HEAD moved to Flutter 3.47.9 on 2026-12-16, whose
+          # engine LG only publishes for NDK 11.4+. This commit (Flutter 3.38.10,
+          # NDK 11.2) is the one verified on the owner's LG OLED48C4.
+          git clone https://github.com/lg-flutter-webos/flutter-webos.git "$FLUTTER_WEBOS_HOME"
+          git -C "$FLUTTER_WEBOS_HOME" checkout --quiet 950398131830e9bd5dc91e588c3db8f5c42322be
+          export PATH="$FLUTTER_WEBOS_HOME/bin:$PATH"
+          flutter-webos doctor -v
+
+      - name: Build webOS IPK
+        run: |
+          export PATH="$FLUTTER_WEBOS_HOME/bin:$PATH"
+          tools/build_webos.sh
+
+      - name: Verify native engine in IPK
+        run: tools/verify_tv_package.sh webos "dist/webos/zanzibarr-webos26-arm.ipk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zanzibarr-webos26-arm
+          path: dist/webos/zanzibarr-webos26-arm.ipk
+          retention-days: 14

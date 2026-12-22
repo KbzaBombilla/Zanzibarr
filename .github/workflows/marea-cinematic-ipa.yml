@@ -6,6 +6,7 @@ on:
       - dev/ios-cinematic-home-e-ipa
     paths:
       - .github/workflows/marea-cinematic-ipa.yml
+      - test/tv_navigation_test.dart
   workflow_dispatch:
 
 permissions:

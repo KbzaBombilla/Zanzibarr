@@ -635,6 +635,30 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _openTvSettings() async {
+    final es = Localizations.localeOf(context).languageCode == 'es';
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(es ? 'Ajustes de Marea' : 'Marea settings'),
+        children: [
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'library'),
+            child: Text(es ? 'Cuenta y biblioteca Cloud' : 'Account and cloud library')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'settings'),
+            child: Text(es ? 'Proveedor y reproductor' : 'Provider and player')),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'library') {
+      await Navigator.of(context).push(_fadeRoute(LocalLibraryScreen(
+        onPlay: (path) => _openPath(path), managementOnly: true,
+      )));
+    } else if (choice == 'settings') {
+      await Navigator.of(context).push(_fadeRoute(SettingsScreen(uiPreferences: widget.uiPreferences)));
+    }
+  }
+
   void _openSettings(BuildContext context) {
     Navigator.of(
       context,
@@ -674,6 +698,48 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
+      );
+    }
+    if ((widget.tvLayout ?? isNativeTvBuild()) && _nativeTvOs.isNotEmpty) {
+      final es = Localizations.localeOf(context).languageCode == 'es';
+      Widget history() => _ContinueWatchingSection(
+        entries: _history,
+        onOpen: (entry) => _openPath(entry.nzbPath, entryKey: entry.entryKey),
+        onRemove: _removeHistoryEntry,
+      );
+      return LocalLibraryScreen(
+        catalogHome: true,
+        cinematicHome: true,
+        televisionHome: true,
+        onProfiles: ProfilePickerAccess.maybeOf(context),
+        onPlay: (path) => _openPath(path),
+        onSettings: _openTvSettings,
+        homeContinue: _history.isEmpty ? null : Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(padding: const EdgeInsets.fromLTRB(32, 16, 32, 8),
+              child: Text(es ? 'Seguir viendo' : 'Continue watching',
+                style: Theme.of(context).textTheme.titleLarge)),
+            SizedBox(height: 236, child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 8),
+              scrollDirection: Axis.horizontal,
+              itemCount: _history.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 20),
+              itemBuilder: (_, index) {
+                final entry = _history[index];
+                return SizedBox(width: 280, child: _HistoryCard(
+                  key: ValueKey('tv:${entry.nzbPath}:${entry.entryKey}'),
+                  entry: entry,
+                  onOpen: () => _openPath(entry.nzbPath, entryKey: entry.entryKey),
+                  onRemove: () => _removeHistoryEntry(entry),
+                ));
+              },
+            )),
+          ],
+        ),
+        historyContent: _history.isEmpty
+            ? Center(child: Text(es ? 'No tienes contenido empezado.' : 'Nothing in progress.'))
+            : ListView(padding: const EdgeInsets.all(24), children: [history()]),
       );
     }
     if (widget.tvLayout ?? isNativeTvBuild()) {

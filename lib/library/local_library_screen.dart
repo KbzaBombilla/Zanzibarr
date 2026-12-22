@@ -50,6 +50,7 @@ class LocalLibraryScreen extends StatefulWidget {
     this.cinematicTrendLoader,
     this.managementOnly = false,
     this.onSettings,
+    this.onProfiles,
     this.historyContent,
     this.homeContinue,
   });
@@ -64,6 +65,7 @@ class LocalLibraryScreen extends StatefulWidget {
   final Future<List<int>> Function()? cinematicTrendLoader;
   final bool managementOnly;
   final Future<void> Function()? onSettings;
+  final VoidCallback? onProfiles;
   final Widget? historyContent;
 
   /// Marea home: "continue watching" hero + rail, built by the app shell
@@ -1345,6 +1347,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                       ? _label('Mi lista', 'My list')
                       : _store.isNativeTv ? _label('Biblioteca Cloud', 'Cloud library') : l10n.libraryCardTitle),
           actions: [
+            if (widget.onProfiles != null && widget.catalogHome && _destination == _home)
+              IconButton(tooltip: _label('Cambiar de perfil', 'Switch profile'),
+                icon: const Icon(Icons.account_circle_outlined),
+                onPressed: _busy || _loading ? null : widget.onProfiles),
             if (_tvCatalog && !widget.catalogHome)
               TextButton.icon(
                 onPressed: _loading ? null : () => _selectDestination(_destination == 2 ? 0 : 2),

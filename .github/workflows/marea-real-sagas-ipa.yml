@@ -1,0 +1,10 @@
+name: Marea real sagas iOS IPA
+on:
+  push:
+    branches:
+      - dev/ios-real-sagas-ipa
+  workflow_dispatch:
+jobs:
+  preview:
+    uses: ./.github/workflows/ios-fixed-build.yml
+    secrets: inherit

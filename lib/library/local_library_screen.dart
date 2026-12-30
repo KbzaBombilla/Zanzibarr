@@ -36,6 +36,7 @@ import 'version_picker.dart';
 import 'saga_discovery_screen.dart';
 import 'saga_discovery.dart';
 import 'cinematic_home.dart';
+import 'addon_library_preview.dart';
 
 /// "NZB kitaplığım": kitaplık klasöründeki (ve Windows/Linux'ta eklenen
 /// klasörlerdeki) NZB'leri afiş ızgarası olarak gösterir; dokununca oynatır.
@@ -1361,6 +1362,15 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                       ? _label('Mi lista', 'My list')
                       : _store.isNativeTv ? _label('Biblioteca Cloud', 'Cloud library') : l10n.libraryCardTitle),
           actions: [
+            if (addonsPreviewEnabled && widget.catalogHome)
+              IconButton(
+                key: const ValueKey('open-addons-preview'),
+                tooltip: 'Addons',
+                icon: const Icon(Icons.extension_outlined),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const AddonLibraryPreviewScreen(),
+                )),
+              ),
             if (widget.onProfiles != null && widget.catalogHome && _destination == _home)
               IconButton(tooltip: _label('Cambiar de perfil', 'Switch profile'),
                 icon: const Icon(Icons.account_circle_outlined),

@@ -1,0 +1,3 @@
+# Marea authorized add-on catalog test
+
+On the isolated `dev/addons-catalog-test` build (`MAREA_ADDONS_PREVIEW=true`), the puzzle icon opens Addons. Paste an authorized installation URL, ending in manifest.json; it remains in the device secure store and is not included in R2 or logs. The add-on must declare a standard movie/series catalog. Only the manifest and an explicitly selected catalog page are requested; further pages require the user to click Cargar más. An HTTP 429 or access denial is shown without retries. The screen displays actual returned metadata; fixtures exist only in tests. No media or NZB download, stream endpoint, external playback, bulk export or R2 changes. Real playback requires documented authorization and a separate review; no stable release.

@@ -162,9 +162,14 @@ void main() {
       }
       expect(find.text('Elegir calidad'), findsOneWidget);
     });
-    await tester.pumpAndSettle();
+    // The title retains a progress indicator behind the open modal/route.
+    // Wait for the transition, not for every animated frame to stop.
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.widgetWithText(FilledButton, 'Reproducir').last);
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+      if (find.text('Native fixture: AAA External').evaluate().isNotEmpty) break;
+    }
     expect(find.text('Native fixture: AAA External'), findsOneWidget);
     expect(played, [Uri.parse('https://media.example/fixture.mp4')]);
     expect(libraryPlayed, 0);

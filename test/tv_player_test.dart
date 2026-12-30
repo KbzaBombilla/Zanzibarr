@@ -190,7 +190,8 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(video.pauseCalls, before + 1);
-    await tester.sendKeyEvent(LogicalKeyboardKey.goBack);
+    await tester.sendKeyEvent(LogicalKeyboardKey.goBack, platform: 'web',
+        physicalKey: PhysicalKeyboardKey.escape);
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 80));
     }

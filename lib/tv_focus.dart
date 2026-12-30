@@ -365,9 +365,10 @@ class _TvRootBackScopeState extends State<TvRootBackScope> {
 }
 
 class TvRemoteNavigation extends StatefulWidget {
-  const TvRemoteNavigation({super.key, required this.child, this.navigatorKey});
+  const TvRemoteNavigation({super.key, required this.child, this.navigatorKey, this.onPlatformBack});
   final Widget child;
   final GlobalKey<NavigatorState>? navigatorKey;
+  final Future<void> Function()? onPlatformBack;
 
   @override
   State<TvRemoteNavigation> createState() => _TvRemoteNavigationState();
@@ -381,13 +382,21 @@ class _TvRemoteNavigationState extends State<TvRemoteNavigation> {
   void initState() {
     super.initState();
     FocusManager.instance.addEarlyKeyEventHandler(_back);
+    HardwareKeyboard.instance.addHandler(_unfocusedBack);
   }
 
   @override
   void dispose() {
     FocusManager.instance.removeEarlyKeyEventHandler(_back);
+    HardwareKeyboard.instance.removeHandler(_unfocusedBack);
     super.dispose();
   }
+
+  // FocusManager skips early handlers when there is no primary focus.
+  bool _unfocusedBack(KeyEvent event) =>
+      FocusManager.instance.primaryFocus == null &&
+      isTvBackKey(event.logicalKey) &&
+      _back(event) == KeyEventResult.handled;
 
   KeyEventResult _back(KeyEvent event) {
     if (!isTvBackKey(event.logicalKey)) {
@@ -427,7 +436,25 @@ class _TvRemoteNavigationState extends State<TvRemoteNavigation> {
     // A shell destination is not a pushed route. Navigator.canPop is false,
     // but that must not send Back to the platform until we are on Home.
     _backHeld = _rootHandlers.toList().reversed.any((scope) => scope.handleBack());
-    return _backHeld ? KeyEventResult.handled : KeyEventResult.ignored;
+    if (_backHeld) return KeyEventResult.handled;
+    final platformBack = widget.onPlatformBack ??
+        (_nativeTvOs == 'webos' ? _platformBack : null);
+    if (platformBack == null) return KeyEventResult.ignored;
+    _backHeld = true;
+    unawaited(platformBack());
+    return KeyEventResult.handled;
+  }
+
+  // Official webOS 26 MR4 navigation channel. It asks the OS for the exit
+  // confirmation only after all in-app routes and destinations are exhausted.
+  Future<void> _platformBack() async {
+    try {
+      await const MethodChannel('webos/system').invokeMethod<void>('platformBack');
+    } on PlatformException catch (error) {
+      debugPrint('webOS platformBack: $error');
+    } on MissingPluginException catch (error) {
+      debugPrint('webOS platformBack: $error');
+    }
   }
 
   @override

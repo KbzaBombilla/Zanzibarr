@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/main.dart';
+import 'package:zanzibarr/accounts/account_service.dart';
 import 'package:zanzibarr/player/media_preferences.dart';
 import 'package:zanzibarr/player/playback_history.dart';
 import 'package:zanzibarr/player/player_launcher.dart';
@@ -211,7 +214,70 @@ Future<void> _sendTvBackKey(WidgetTester tester, LogicalKeyboardKey key) async {
   );
 }
 
+class _DeferredHistory extends PlaybackHistoryStore {
+  _DeferredHistory() : super(storage: _MemoryPreferenceStorage());
+  final reads = <Completer<List<PlaybackHistoryEntry>>>[];
+  @override
+  Future<List<PlaybackHistoryEntry>> load() {
+    final c = Completer<List<PlaybackHistoryEntry>>();
+    reads.add(c);
+    return c.future;
+  }
+}
+
 void main() {
+  testWidgets('TV ignores history read from previously selected profile', (tester) async {
+    tester.view.physicalSize = const Size(1920,1080);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final previous = PlayerLauncher.supportsFileSelection;
+    PlayerLauncher.supportsFileSelection = false;
+    addTearDown(() => PlayerLauncher.supportsFileSelection = previous);
+    final store = _DeferredHistory();
+    await tester.pumpWidget(l10nTestApp(HomeScreen(
+      tvLayout:true, historyStore:store, updateService:_NullUpdateService(),
+    )));
+    expect(store.reads, hasLength(1));
+    AccountService.changes.value++;
+    await tester.pump();
+    expect(store.reads, hasLength(2));
+    store.reads.last.complete([const PlaybackHistoryEntry(
+      nzbPath:'/tv/valeria.nzb', title:'Valeria Faro (2023) 1080p.mkv',
+      positionSeconds:10, durationSeconds:600, updatedAtMs:2,
+    )]);
+    await tester.pumpAndSettle();
+    store.reads.first.complete([const PlaybackHistoryEntry(
+      nzbPath:'/tv/juan.nzb', title:'Juan Faro (2022) 1080p.mkv',
+      positionSeconds:10, durationSeconds:600, updatedAtMs:1,
+    )]);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Valeria Faro'), findsWidgets);
+    expect(find.textContaining('Juan Faro'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('TV history refreshes after a local playback save', (tester) async {
+    tester.view.physicalSize = const Size(1920,1080);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final previous = PlayerLauncher.supportsFileSelection;
+    PlayerLauncher.supportsFileSelection = false;
+    addTearDown(() => PlayerLauncher.supportsFileSelection = previous);
+    final store = PlaybackHistoryStore(storage:_MemoryPreferenceStorage());
+    await tester.pumpWidget(l10nTestApp(HomeScreen(
+      tvLayout:true, historyStore:store, updateService:_NullUpdateService(),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Valeria Faro'), findsNothing);
+    await store.save(const PlaybackHistoryEntry(
+      nzbPath:'/tv/valeria.nzb', title:'Valeria Faro (2023) 1080p.mkv',
+      positionSeconds:10, durationSeconds:600, updatedAtMs:2,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Valeria Faro'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('TV Back returns through routes and OK activates focused controls',
       (tester) async {
     final navigator = GlobalKey<NavigatorState>();

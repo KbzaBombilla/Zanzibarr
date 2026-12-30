@@ -363,6 +363,8 @@ class _HomeScreenState extends State<HomeScreen> {
   late final UpdateService _updateService =
       widget.updateService ?? UpdateService();
   List<PlaybackHistoryEntry> _history = const [];
+  int _historyReadGeneration = 0;
+  bool get _isTvHistory => widget.tvLayout ?? isNativeTvBuild();
 
   @override
   void initState() {
@@ -375,8 +377,9 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     }
     _loadHistory();
-    AccountService.changes.addListener(_onProfileChanged);
+    AccountService.changes.addListener(_onAccountChanged);
     ProfileSync.shared.changes.addListener(_onProfileChanged);
+    if (_isTvHistory) PlaybackHistoryStore.changes.addListener(_onProfileChanged);
     _profileTimer = Timer.periodic(const Duration(seconds: 45), (_) => unawaited(ProfileSync.shared.syncAll()));
     // Native TV packages are installed through their platform-specific test /
     // store flow. Avoid a startup PackageInfo + HTTP + secure-storage chain for
@@ -386,12 +389,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Timer? _profileTimer;
   void _onProfileChanged() => unawaited(_loadHistory());
+  void _onAccountChanged() {
+    if (!mounted) return;
+    if (_isTvHistory) setState(() => _history = const []);
+    unawaited(_loadHistory());
+  }
   @override
   void dispose() {
     _profileTimer?.cancel();
     _tvCatalogFocus.dispose();
-    AccountService.changes.removeListener(_onProfileChanged);
+    AccountService.changes.removeListener(_onAccountChanged);
     ProfileSync.shared.changes.removeListener(_onProfileChanged);
+    PlaybackHistoryStore.changes.removeListener(_onProfileChanged);
     super.dispose();
   }
 
@@ -415,6 +424,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadHistory() async {
+    final generation = ++_historyReadGeneration;
     List<PlaybackHistoryEntry> entries;
     try {
       entries = await _historyStore.load();
@@ -422,7 +432,9 @@ class _HomeScreenState extends State<HomeScreen> {
       // Geçmiş okunamazsa bölüm gizli kalır.
       return;
     }
-    if (mounted) setState(() => _history = entries);
+    if (mounted && (!_isTvHistory || generation == _historyReadGeneration)) {
+      setState(() => _history = entries);
+    }
   }
 
   Future<void> _removeHistoryEntry(PlaybackHistoryEntry entry) async {
@@ -715,25 +727,19 @@ class _HomeScreenState extends State<HomeScreen> {
             Padding(padding: const EdgeInsets.fromLTRB(32, 16, 32, 8),
               child: Text(es ? 'Seguir viendo' : 'Continue watching',
                 style: Theme.of(context).textTheme.titleLarge)),
-            SizedBox(height: 260, child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 8),
-              scrollDirection: Axis.horizontal,
-              itemCount: _history.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 20),
+            TvHistoryRail(
+              count: _history.length,
               itemBuilder: (_, index) {
                 final entry = _history[index];
-                return SizedBox(width: 250, child: Align(
-                  alignment: Alignment.topCenter,
-                  child: _HistoryCard(
-                    key: ValueKey('tv:${entry.nzbPath}:${entry.entryKey}'),
-                    entry: entry,
-                    inlineRemove: false,
-                    onOpen: () => _openPath(entry.nzbPath, entryKey: entry.entryKey),
-                    onRemove: () => _removeHistoryEntry(entry),
-                  ),
-                ));
+                return _HistoryCard(
+                  key: ValueKey('tv:${entry.nzbPath}:${entry.entryKey}'),
+                  entry: entry,
+                  inlineRemove: false,
+                  onOpen: () => _openPath(entry.nzbPath, entryKey: entry.entryKey),
+                  onRemove: () => _removeHistoryEntry(entry),
+                );
               },
-            )),
+            ),
           ],
         ),
         historyContent: _history.isEmpty
@@ -1499,6 +1505,32 @@ class _ContinueWatchingSection extends StatelessWidget {
   }
 }
 
+/// Compact landscape cards on the native-TV home, independent of mobile.
+class TvHistoryRail extends StatelessWidget {
+  const TvHistoryRail({super.key, required this.count, required this.itemBuilder});
+
+  final int count;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 236,
+    child: ListView.separated(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+      scrollDirection: Axis.horizontal,
+      itemCount: count,
+      separatorBuilder: (_, _) => const SizedBox(width: 14),
+      itemBuilder: (context, index) => SizedBox(
+        width: 208,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(width: 208, child: itemBuilder(context, index)),
+        ),
+      ),
+    ),
+  );
+}
+
 /// The full TV history never stretches one entry to the whole viewport.
 class TvHistoryGrid extends StatelessWidget {
   const TvHistoryGrid({super.key, required this.count, required this.itemBuilder});
@@ -1510,15 +1542,15 @@ class TvHistoryGrid extends StatelessWidget {
   Widget build(BuildContext context) => GridView.builder(
     padding: const EdgeInsets.all(24),
     gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-      maxCrossAxisExtent: 270,
-      mainAxisExtent: 300,
-      crossAxisSpacing: 20,
+      maxCrossAxisExtent: 208,
+      mainAxisExtent: 276,
+      crossAxisSpacing: 14,
       mainAxisSpacing: 12,
     ),
     itemCount: count,
     itemBuilder: (context, index) => Align(
       alignment: Alignment.topCenter,
-      child: itemBuilder(context, index),
+      child: SizedBox(width: 208, child: itemBuilder(context, index)),
     ),
   );
 }
@@ -1672,13 +1704,13 @@ class _HistoryCardState extends State<_HistoryCard> {
       final backdrop = metadata.data?.backdropUrl(width: 780);
       return Material(
         color: theme.colorScheme.surfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: _focused ? theme.colorScheme.primary : theme.dividerColor)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: _focused ? theme.colorScheme.primary : theme.dividerColor, width: MareaTv.enabled && _focused ? 2 : 1)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(onTap: widget.onOpen,
           focusColor: MareaTv.enabled ? Colors.transparent : null,
           hoverColor: MareaTv.enabled ? Colors.transparent : null,
           onFocusChange: (value) => setState(() => _focused = value),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          child: Column(mainAxisSize: MareaTv.enabled ? MainAxisSize.min : MainAxisSize.max, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             AspectRatio(aspectRatio: 16 / 9, child: Stack(fit: StackFit.expand, children: [
               FutureBuilder<Uint8List?>(future: _thumbnail, builder: (context, frame) {
                 // Without art: the generated Marea poster, full width.

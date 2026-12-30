@@ -156,6 +156,18 @@ void main() {
       }
     }
 
+    testWidgets('webOS saves profile playback on direct route disposal', (tester) async {
+      await pumpPlayer(tester, entryKey: 'direct:e1', platform: TvPlatform.webos);
+      video.position = const Duration(seconds: 12);
+      await tester.pump(const Duration(milliseconds: 600));
+      final store = PlaybackHistoryStore(storage: history);
+      expect(await store.load(), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect((await store.entryFor('/tmp/show.nzb', entryKey: 'direct:e1'))?.positionSeconds, 12);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
     testWidgets('webOS video uses full panel layout while chrome remains enlarged', (tester) async {
       final oldTv = MareaTv.enabled;
       MareaTv.enabled = true;

@@ -102,7 +102,9 @@ Release pipeline (v1.4+):
 
 Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open NZB directly at startup), `ZANZIBARR_DEBUG_PROBE=1` (dump video params + audio tracks to stdout).
 
-## 6. Current state (updated 2026-12-22)
+## 6. Current state (updated 2026-12-30)
+
+**2026-12-30 — LG TV test branch only:** official webOS 26 MR4 navigation support (Flutter 3.47.9/NDK 11.4.0), root-only platform Back, narrower 208 logical pixel landscape history cards and immediate local history refresh with player-bound profile persistence. Added TV tests; CI and owner hardware validation pending; no release or iOS changes.
 
 **2026-12-22 — TV Cinematic A remote fix:** LG owner reports pale focus backgrounds, intermittent D-pad navigation, oversized history, Back exiting app. TV header owns stable focus nodes and explicit horizontal traversal; root shell registers Back with global dispatcher, native pop uses PopScope, nested routes take precedence. Compact TV history grid, single coral focus ring, no TV focus zoom. Accounts, engine, package identity and data untouched. CI and physical LG pending.
 
@@ -289,6 +291,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- LG Magic Remote Back is intercepted by old webOS 26 MR2 Flutter SDK; native escape delivery requires MR4 firmware. Confirm native event, dialogs/player/sections and exit only at Home on the physical TV. Confirm profile switching and separate resume state, 720p/1080p card geometry. No claim until device test.
+
 - TV Cinematic A remote fix: verify actual LG Back input delivery, navigation and focus after pointer use/settings, compact history, and retained credentials. Offline widget tests cannot verify LG firmware behavior.
 
 - Cinematic E: verify iPhone layout, artwork loading, scroll and playback actions on a real device after CI. Public TMDB chart can be empty or unavailable; hide the ranking rather than invent counts. Generated title fallback is shown when art is unavailable.
@@ -366,6 +370,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- Run targeted TV regressions and package integrity checks on the isolated webOS test branch; keep stable release and non-TV platforms untouched. Await owner review before publishing.
 
 - Validate TV Cinematic A remote fix through targeted Flutter tests and native IPK build, then install over existing package on owner LG; no release or iOS changes.
 
@@ -639,6 +645,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-22 — Cinematic E home (iOS development only):** owner approved prototype. Added explicit iOS opt-in, local-only curated shelves, real TMDB chart intersection and offline tests. No changes to player, cloud, version or release. CI pending.
 
 - **2026-12-22 — TV Cinematic A follow-up:** fixed root Back dispatcher, stable D-pad header focus, focused button styling and compact history; added root/nested and sizing regressions. CI/device validation pending.
+
+- **2026-12-30 — LG TV only:** pinned official Back-capable SDK/NDK, added root-only platform exit, fixed local progress visibility and pinned the player's history to its starting profile, shrunk history rail/grid. Tests and owner review pending.
 
 ## 10. Onboarding order for a fresh agent
 

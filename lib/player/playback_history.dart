@@ -29,9 +29,11 @@ Future<void> _serializedHistoryMutation(
 }
 
 Future<void> _serializedHistoryMutationInner(PlayerPreferenceStorage storage, Future<void> Function() operation) {
-  final scope = storage is FlutterSecurePlayerPreferenceStorage
-      ? _secureHistoryScope
-      : storage;
+  final scope = storage is ProfilePlaybackStorage
+      ? ProfilePlaybackStorage.shared
+      : storage is FlutterSecurePlayerPreferenceStorage
+          ? _secureHistoryScope
+          : storage;
   final previous = _historyMutationTails[scope];
   final next = previous == null
       ? Future<void>.sync(operation)
@@ -329,6 +331,7 @@ class PlaybackHistoryStore {
     : _storage = storage ?? ProfilePlaybackStorage.shared;
 
   final PlayerPreferenceStorage _storage;
+  static final changes = ValueNotifier<int>(0);
 
   static const storageKey = 'zanzibarr.playback_history.v1';
   static const _maxEntries = 25;
@@ -397,6 +400,7 @@ class PlaybackHistoryStore {
           'entries': [for (final e in entries) e.toJson()],
         }),
       );
+      changes.value++;
     });
   }
 
@@ -407,6 +411,7 @@ class PlaybackHistoryStore {
         'version': 1,
         'entries': [for (final e in entries) e.toJson()],
       }));
+      changes.value++;
     });
   }
 
@@ -423,6 +428,7 @@ class PlaybackHistoryStore {
           'entries': [for (final e in entries) e.toJson()],
         }),
       );
+      changes.value++;
     });
   }
 }

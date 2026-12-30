@@ -9,6 +9,7 @@
   "iconColor": "#ffffff",
   "largeIcon": "icon.png",
   "handlesRelaunch": true,
+  "disableBackHistoryAPI": true,
   "visible": true,
   "defaultWindowType": "card",
   "trustLevel": "default",

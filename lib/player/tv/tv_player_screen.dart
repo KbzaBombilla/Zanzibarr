@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../accounts/profile_sync.dart';
 import '../../l10n/app_localizations.dart';
 import '../../remote/remote_playback_hub.dart';
 import '../../remote/remote_protocol.dart';
@@ -84,10 +85,24 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   late final MediaPreferencesStore _preferenceStore =
       widget.preferenceStore ?? MediaPreferencesStore();
   late final IntroMarkerController _intro = IntroMarkerController(_preferenceStore);
-  late final PlaybackHistoryStore _historyStore =
-      widget.historyStore ?? PlaybackHistoryStore();
-  late final WatchedEpisodeStore _watchedStore =
-      widget.watchedStore ?? WatchedEpisodeStore();
+  late PlaybackHistoryStore _historyStore;
+  late WatchedEpisodeStore _watchedStore;
+  bool _historyEnabled = true;
+  late final Future<void> _historyBinding = _bindHistory();
+
+  Future<void> _bindHistory() async {
+    _historyStore = widget.historyStore ?? PlaybackHistoryStore();
+    _watchedStore = widget.watchedStore ?? WatchedEpisodeStore();
+    if (widget.historyStore != null || widget.watchedStore != null) return;
+    try {
+      final storage = await ProfilePlaybackStorage.captureActive();
+      _historyStore = PlaybackHistoryStore(storage: storage);
+      _watchedStore = WatchedEpisodeStore(storage: storage);
+    } catch (_) {
+      // Never write to a different profile if the original cannot be read.
+      _historyEnabled = false;
+    }
+  }
   late final OpenSubtitlesSettingsStore _osStore =
       widget.osStore ?? OpenSubtitlesSettingsStore();
   late final OpenSubtitlesSearchFn _osSearchFn =
@@ -143,6 +158,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   @override
   void initState() {
     super.initState();
+    unawaited(_historyBinding);
     RemotePlaybackHub.instance.attach(_remote);
     FocusManager.instance.addListener(_recoverKeyboardFocus);
     WidgetsBinding.instance.addPostFrameCallback((_) => _recoverKeyboardFocus());
@@ -206,6 +222,8 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
 
   Future<void> _start() async {
     try {
+      await _historyBinding;
+      if (!mounted || _disposing) return;
       await _loadPreferences();
       final store = widget.store ?? ProviderSettingsStore();
       _providerSettings = await store.load();
@@ -230,7 +248,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
       if (entryKey == null && entries.length > 1) {
         Set<String> watchedKeys = const {};
         try {
-          watchedKeys = await _watchedStore.watchedKeys(widget.nzbPath);
+          if (_historyEnabled) watchedKeys = await _watchedStore.watchedKeys(widget.nzbPath);
         } catch (_) {}
         if (!mounted) return;
         entryKey = await showPlayableEntryPicker(
@@ -388,6 +406,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   }
 
   Future<void> _resumeHistory() async {
+    if (!_historyEnabled) return;
     final controller = _controller;
     if (controller == null) return;
     try {
@@ -405,6 +424,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   }
 
   Future<void> _saveHistory({bool finished = false}) async {
+    if (!_historyEnabled) return;
     final info = _info;
     if (info == null || !_ready) return;
     if (!finished && _duration <= Duration.zero) return;
@@ -432,7 +452,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
 
   final Set<String?> _recordedWatched = {};
   Future<void> _recordWatched(String? entryKey, String title) async {
-    if (!_recordedWatched.add(entryKey)) return;
+    if (!_historyEnabled || !_recordedWatched.add(entryKey)) return;
     final path = widget.nzbPath;
     try {
       final isEpisode = entryKey == null && (LibraryEpisodeRun.contains(path) ||
@@ -577,6 +597,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   Future<void> _close({bool saveHistory = true}) async {
     if (_disposing) return;
     _disposing = true;
+    _historyTimer?.cancel();
     if (saveHistory) await _saveHistory();
     await _stopSession();
     await _disposeController();
@@ -890,6 +911,10 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     }
     _controlsTimer?.cancel();
     _historyTimer?.cancel();
+    if (!_disposing) {
+      _disposing = true;
+      unawaited(_saveHistory());
+    }
     _keyboardFocusNode.dispose();
     _playButtonFocusNode.dispose();
     _upNextFocusNode.dispose();

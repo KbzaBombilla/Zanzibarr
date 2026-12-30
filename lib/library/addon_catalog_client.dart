@@ -4,10 +4,15 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 /// Standard Stremio catalog, metadata and direct HTTPS playback negotiation.
-/// No NZB exports, credential extraction, bulk enumeration or automatic retries.
+/// No NZB exports, credential extraction, undeclared discovery or stream prefetch.
+/// The foreground catalog session may advance manifest-declared pages.
+enum AddonCatalogFailure { transient, rateLimit, authorization, other }
+
 class AddonCatalogException implements Exception {
-  const AddonCatalogException(this.message);
+  const AddonCatalogException(this.message, {this.failure = AddonCatalogFailure.other, this.retryAfter});
   final String message;
+  final AddonCatalogFailure failure;
+  final Duration? retryAfter;
   @override
   String toString() => message;
 }
@@ -16,6 +21,7 @@ class AddonCatalog {
   const AddonCatalog({
     required this.type, required this.id, required this.name,
     required this.search, required this.skip, required this.searchRequired,
+    this.skipRequired = false, this.skipOptions = const [],
   });
   final String type;
   final String id;
@@ -23,6 +29,8 @@ class AddonCatalog {
   final bool search;
   final bool skip;
   final bool searchRequired;
+  final bool skipRequired;
+  final List<int> skipOptions;
 }
 
 class AddonManifest {
@@ -175,19 +183,38 @@ class AddonCatalogClient {
     return text.length > limit ? text.substring(0, limit) : text;
   }
 
+  static Duration _retryAfter(String? value) {
+    final seconds = int.tryParse(value ?? '');
+    if (seconds != null && seconds >= 0) return Duration(seconds: seconds);
+    // Retry-After also permits an IMF-fixdate. Use a conservative fallback
+    // for missing/invalid hints; never advance pagination during a rate limit.
+    final match = RegExp(r'^\w{3}, (\d{2}) ([A-Za-z]{3}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$').firstMatch(value ?? '');
+    final months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    if (match != null && months.contains(match.group(2))) {
+      final date = DateTime.utc(int.parse(match.group(3)!), months.indexOf(match.group(2)!) + 1,
+          int.parse(match.group(1)!), int.parse(match.group(4)!), int.parse(match.group(5)!), int.parse(match.group(6)!));
+      final remaining = date.difference(DateTime.now().toUtc());
+      return remaining.isNegative ? Duration.zero : remaining;
+    }
+    return const Duration(minutes: 5);
+  }
+
   Future<Map<String, dynamic>> _get(Uri uri) async {
     try {
       final request = http.Request('GET', uri)..followRedirects = false;
       request.headers['Accept'] = 'application/json';
       final response = await _client.send(request).timeout(const Duration(seconds: 15));
       if (response.statusCode == 429) {
-        throw const AddonCatalogException('El addon ha alcanzado su límite de solicitudes. Inténtalo más tarde.');
+        throw AddonCatalogException('El addon ha alcanzado su límite de solicitudes. Inténtalo más tarde.',
+            failure: AddonCatalogFailure.rateLimit, retryAfter: _retryAfter(response.headers['retry-after']));
       }
       if (response.statusCode == 401 || response.statusCode == 403) {
-        throw const AddonCatalogException('El addon no autoriza esta consulta. Revisa tu acceso.');
+        throw const AddonCatalogException('El addon no autoriza esta consulta. Revisa tu acceso.',
+            failure: AddonCatalogFailure.authorization);
       }
       if (response.statusCode != 200) {
-        throw const AddonCatalogException('No se pudo consultar el addon.');
+        throw AddonCatalogException('No se pudo consultar el addon.',
+            failure: response.statusCode >= 500 ? AddonCatalogFailure.transient : AddonCatalogFailure.other);
       }
       const max = 2 * 1024 * 1024;
       if ((response.contentLength ?? 0) > max) {
@@ -207,6 +234,10 @@ class AddonCatalogClient {
       return json;
     } on AddonCatalogException {
       rethrow;
+    } on TimeoutException {
+      throw const AddonCatalogException('El addon ha tardado demasiado en responder.', failure: AddonCatalogFailure.transient);
+    } on http.ClientException {
+      throw const AddonCatalogException('No se pudo conectar al addon.', failure: AddonCatalogFailure.transient);
     } catch (_) {
       // Do not surface exceptions containing a private installation URL.
       throw const AddonCatalogException('No se pudo conectar al addon o la respuesta no es válida.');
@@ -233,12 +264,27 @@ class AddonCatalogClient {
             (item['extraSupported'] is List && (item['extraSupported'] as List).contains('search'));
         final skip = options.any((e) => e['name'] == 'skip') ||
             (item['extraSupported'] is List && (item['extraSupported'] as List).contains('skip'));
-        final searchRequired = options.any((e) => e['name'] == 'search' && e['isRequired'] == true);
-        final anyOtherRequired = options.any((e) => e['isRequired'] == true && e['name'] != 'search' && e['name'] != 'skip');
-        if (anyOtherRequired) continue;
+        final legacyRequired = item['extraRequired'] is List
+            ? (item['extraRequired'] as List).whereType<String>().toSet()
+            : <String>{};
+        final searchRequired = legacyRequired.contains('search') ||
+            options.any((e) => e['name'] == 'search' && e['isRequired'] == true);
+        final skipRequired = legacyRequired.contains('skip') ||
+            options.any((e) => e['name'] == 'skip' && e['isRequired'] == true);
+        final anyOtherRequired = legacyRequired.any((name) => name != 'search' && name != 'skip') ||
+            options.any((e) => e['isRequired'] == true && e['name'] != 'search' && e['name'] != 'skip');
+        if (anyOtherRequired || (skipRequired && !skip) || (searchRequired && !search)) continue;
+        final declaredSkip = options.where((e) => e['name'] == 'skip').firstOrNull;
+        final rawSkip = declaredSkip?['options'];
+        final skipOptions = rawSkip is List
+            ? rawSkip.map((value) => int.tryParse('$value')).whereType<int>().where((value) => value >= 0).toSet().toList()
+            : <int>[];
+        final usableSkip = skip && (rawSkip is! List || rawSkip.isEmpty || skipOptions.isNotEmpty);
+        if (skipRequired && (!usableSkip || (skipOptions.isNotEmpty && !skipOptions.contains(0)))) continue;
         catalogs.add(AddonCatalog(type: type as String, id: id,
-          name: _text(item['name']) ?? id, search: search, skip: skip,
-          searchRequired: searchRequired));
+          name: _text(item['name']) ?? id, search: search, skip: usableSkip,
+          searchRequired: searchRequired, skipRequired: skipRequired,
+          skipOptions: List.unmodifiable(skipOptions)));
       }
     }
     List<String> strings(Object? value) => value is List
@@ -261,7 +307,8 @@ class AddonCatalogClient {
 
   Future<AddonPage> page(Uri uri, AddonCatalog catalog,
       {int skip = 0, String search = ''}) async {
-    if (skip < 0 || (skip != 0 && !catalog.skip)) {
+    if (skip < 0 || (skip != 0 && (!catalog.skip ||
+        (catalog.skipOptions.isNotEmpty && !catalog.skipOptions.contains(skip))))) {
       throw const AddonCatalogException('Este catálogo no ofrece paginación.');
     }
     final query = search.trim();
@@ -273,11 +320,11 @@ class AddonCatalogClient {
     }
     final extra = [
       if (query.isNotEmpty) 'search=${Uri.encodeQueryComponent(query)}',
-      if (skip != 0) 'skip=$skip',
+      if (skip != 0 || catalog.skipRequired) 'skip=$skip',
     ].join('&');
     final base = uri.pathSegments.take(uri.pathSegments.length - 1).toList();
     // Only the standardized manifest-declared catalog resource is requested,
-    // from the same origin. Additional pages require an explicit user action.
+    // from the same origin. Only the declared skip parameter advances pages.
     final path = [
       ...base.map(Uri.encodeComponent), 'catalog', Uri.encodeComponent(catalog.type),
       if (extra.isEmpty) '${Uri.encodeComponent(catalog.id)}.json'
@@ -306,8 +353,11 @@ class AddonCatalogClient {
         episodes: _episodes(item['videos']),
       ));
     }
+    final candidate = skip + metas.length;
     return AddonPage(List.unmodifiable(results.values),
-      catalog.skip && metas.isNotEmpty ? skip + metas.length : null);
+      catalog.skip && metas.isNotEmpty &&
+          (catalog.skipOptions.isEmpty || catalog.skipOptions.contains(candidate))
+          ? candidate : null);
   }
 
 

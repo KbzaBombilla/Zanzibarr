@@ -304,16 +304,17 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       final local = _localIdentities();
       List<AddonTitle> unmatched<T>(List<AddonTitle> titles, ExactCatalogIndex<T> localIndex) {
         final external = ExactCatalogIndex<AddonTitle>();
-        return [
-          for (final title in titles)
-            if (() {
-              final identity = _addonIdentity(title);
-              final matched = localIndex.find(imdb: identity.imdb, tmdb: identity.tmdb) != null ||
-                  external.find(imdb: identity.imdb, tmdb: identity.tmdb) != null;
-              if (!matched) external.add(title, imdb: identity.imdb, tmdb: identity.tmdb);
-              return !matched;
-            })()) title,
-        ];
+        final unmatchedTitles = <AddonTitle>[];
+        for (final title in titles) {
+          final identity = _addonIdentity(title);
+          final matched = localIndex.find(imdb: identity.imdb, tmdb: identity.tmdb) != null ||
+              external.find(imdb: identity.imdb, tmdb: identity.tmdb) != null;
+          if (!matched) {
+            external.add(title, imdb: identity.imdb, tmdb: identity.tmdb);
+            unmatchedTitles.add(title);
+          }
+        }
+        return unmatchedTitles;
       }
       return (movies: unmatched(_knownMovies, local.movies),
           series: unmatched(_knownSeries, local.series));

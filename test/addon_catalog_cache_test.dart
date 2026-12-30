@@ -297,4 +297,145 @@ void main() {
     expect(calls, hasLength(2));
   });
 
+  test('explicit search waits for an in-flight browse page, honors distinct declared search catalogs, and resumes cursor', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_search_priority_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cache = AddonCatalogCache(directory: dir);
+    final calls = <String>[];
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final client = AddonCatalogClient(client: MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('manifest.json')) {
+        return _json({
+          'name':'Fixture', 'resources':['catalog'],
+          'catalogs': [
+            {'type':'movie','id':'all','name':'All','extra':[{'name':'skip'}]},
+            {'type':'movie','id':'lookup','name':'Search','extra':[{'name':'search','isRequired':true}]},
+            {'type':'series','id':'all','name':'All','extra':[{'name':'skip'},{'name':'search'}]},
+          ],
+        });
+      }
+      calls.add(path.substring(path.indexOf('/catalog/')));
+      if (path.endsWith('/movie/all.json')) {
+        started.complete();
+        await release.future;
+        return _json(_page([_meta('cached-movie')]));
+      }
+      if (path.endsWith('/movie/lookup/search=Needle.json')) {
+        return _json(_page([_meta('uncached-result')]));
+      }
+      if (path.endsWith('/series/all/search=Needle.json')) {
+        return _json(_page([{'id':'fixture:uncached-series','type':'series','name':'Needle series'}]));
+      }
+      if (path.contains('/skip=') || path.endsWith('/series/all.json')) return _json(_page([]));
+      return _json({}, status:400);
+    }));
+    final session = AddonCatalogSession(client:client, cache:cache, pageInterval:Duration.zero);
+    addTearDown(session.dispose);
+    await session.restore();
+    final scan = session.syncCatalogs();
+    await started.future;
+    final superseded = session.searchCatalogs('Obsolete');
+    final search = session.searchCatalogs('Needle');
+    expect(session.searching, isTrue);
+    expect(calls, ['/catalog/movie/all.json']);
+    release.complete();
+    await superseded;
+    await search;
+    await scan;
+    // The restarted browse pass is intentionally asynchronous.
+    if (session.syncing || session.searching || session.busy.isNotEmpty) {
+      final settled = Completer<void>();
+      void check() {
+        if (!session.syncing && !session.searching && session.busy.isEmpty &&
+            !settled.isCompleted) settled.complete();
+      }
+      session.addListener(check);
+      check();
+      await settled.future;
+      session.removeListener(check);
+    }
+    expect(calls.take(3), [
+      '/catalog/movie/all.json',
+      '/catalog/movie/lookup/search=Needle.json',
+      '/catalog/series/all/search=Needle.json',
+    ]);
+    expect(calls, contains('/catalog/movie/all/skip=1.json'));
+    expect(calls.where((path) => path == '/catalog/movie/all.json'), hasLength(1));
+    expect(calls.where((path) => path.contains('Obsolete')), isEmpty);
+    expect(session.selected['movie']?.id, 'all');
+    expect(session.selected['series']?.id, 'all');
+    expect(session.knownTitles('movie').map((item) => item.id), contains('fixture:uncached-result'));
+    expect(session.knownTitles('series').map((item) => item.id), contains('fixture:uncached-series'));
+    for (final entity in await dir.list(recursive:true).toList()) {
+      if (entity is File) expect(await entity.readAsString(), isNot(contains('Needle')));
+    }
+  });
+
+  test('a queued search never runs after the in-flight provider request returns rate limited', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_search_limit_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cache = AddonCatalogCache(directory: dir);
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final calls = <String>[];
+    final client = AddonCatalogClient(client: MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('manifest.json')) {
+        return _json({'name':'Fixture', 'resources':['catalog'], 'catalogs': [
+          {'type':'movie','id':'all','name':'All','extra':[{'name':'skip'},{'name':'search'}]},
+        ]});
+      }
+      calls.add(path);
+      if (path.endsWith('/all.json')) {
+        started.complete();
+        await release.future;
+        return _json({},status:429,headers:{'retry-after':'3600'});
+      }
+      return _json({},status:400);
+    }));
+    final session = AddonCatalogSession(client:client,cache:cache,pageInterval:Duration.zero);
+    addTearDown(session.dispose);
+    await session.restore();
+    final scan = session.syncCatalogs();
+    await started.future;
+    final search = session.searchCatalogs('Needle');
+    release.complete();
+    await scan;
+    await search;
+    expect(calls, hasLength(1));
+    expect(session.errors['movie'], contains('límite'));
+    expect(session.searching, isFalse);
+  });
+
+  test('explicit search falls back to known metadata if no search resource is advertised', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_no_search_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final calls = <String>[];
+    final client = AddonCatalogClient(client: MockClient((req) async {
+      calls.add(req.url.path);
+      if (req.url.path.endsWith('manifest.json')) {
+        return _json({'name':'Fixture', 'resources':['catalog'], 'catalogs': [
+          {'type':'movie','id':'all','name':'All'},
+        ]});
+      }
+      return _json(_page([_meta('cached')]));
+    }));
+    final session = AddonCatalogSession(client:client,
+      cache:AddonCatalogCache(directory:dir),pageInterval:Duration.zero);
+    addTearDown(session.dispose);
+    await session.restore();
+    await session.syncCatalogs();
+    await session.searchCatalogs('Needle');
+    expect(session.knownTitles('movie').single.id, 'fixture:cached');
+    expect(calls, [
+      '/private-fixture-token/manifest.json',
+      '/private-fixture-token/catalog/movie/all.json',
+    ]);
+  });
+
 }

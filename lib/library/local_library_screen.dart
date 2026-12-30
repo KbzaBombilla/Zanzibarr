@@ -2292,14 +2292,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
 
   Future<void> _searchAddons(String value) async {
     final session = _addons;
-    if (session == null || value.trim().isEmpty || session.busy.isNotEmpty) return;
-    for (final type in ['movie', 'series']) {
-      if (!mounted) return;
-      if (session.selected[type]?.search == true) {
-        await session.load(type, search: value);
-        if (session.errors.containsKey(type)) break;
-      }
-    }
+    if (session == null || value.trim().isEmpty || !mounted) return;
+    await session.searchCatalogs(value);
   }
 
   final _unifiedRowsMemo = CatalogProjection<({List<({String name, int? year, double? rating, Widget Function(FocusNode?) tile})> movies, List<({String name, int? year, double? rating, Widget Function(FocusNode?) tile})> series})>();
@@ -2377,15 +2371,19 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
 
     Widget tab(String type, List<({String name, int? year, double? rating, Widget Function(FocusNode?) tile})> rows) {
       final catalog = session.selected[type];
-      final busy = session.busy.isNotEmpty || session.syncing;
-      final searchMore = (session.searches[type]?.isNotEmpty ?? false) && session.next[type] != null;
+      final busy = session.busy.isNotEmpty || session.syncing || session.searching;
+      final submittedQuery = session.searches[type] ?? '';
+      final searchMore = submittedQuery.isNotEmpty &&
+          submittedQuery == _query.trim() && session.next[type] != null;
+      final searchAction = searchMore || (_query.trim().isNotEmpty && session.canSearch(type));
       final error = session.errors[type];
       return Column(children: [
         if (busy) ...[
           const LinearProgressIndicator(minHeight: 2),
-          Padding(padding: const EdgeInsets.all(6), child: Text(_label(
-              'Sincronizando · ${rows.length} títulos disponibles',
-              'Syncing · ${rows.length} titles available'))),
+          Padding(padding: const EdgeInsets.all(6), child: Text(session.searching
+              ? _label('Buscando en el catálogo…', 'Searching the catalog…')
+              : _label('Sincronizando · ${rows.length} títulos disponibles',
+                  'Syncing · ${rows.length} titles available'))),
         ],
         if (session.cacheWarning != null) Padding(padding: const EdgeInsets.all(6),
           child: Text(session.cacheWarning!, style: Theme.of(context).textTheme.bodySmall)),
@@ -2401,11 +2399,11 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         if (catalog != null && (error != null || searchMore))
           Padding(padding: const EdgeInsets.only(bottom: 12),
             child: TextButton(
-              onPressed: busy ? null : () {
+              onPressed: (searchAction ? session.searching : busy) ? null : () {
                 final query = _query.trim();
                 if (searchMore) {
                   unawaited(session.load(type, append: true));
-                } else if (query.isNotEmpty && catalog.search == true) {
+                } else if (query.isNotEmpty && session.canSearch(type)) {
                   unawaited(session.load(type, search: query));
                 } else if (!catalog.searchRequired) {
                   unawaited(session.syncCatalogs(refresh: true));

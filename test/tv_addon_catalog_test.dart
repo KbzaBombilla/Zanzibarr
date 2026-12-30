@@ -161,23 +161,39 @@ void main() {
         if (find.text('Elegir calidad').evaluate().isNotEmpty) break;
       }
       expect(find.text('Elegir calidad'), findsOneWidget);
+      // Keep selection and the resolver's continuation in the same real
+      // async zone, and target the quality sheet rather than the detail button.
+      await tester.pump(const Duration(milliseconds: 400));
+      final play = find.descendant(of: find.byType(BottomSheet),
+          matching: find.widgetWithText(FilledButton, 'Reproducir'));
+      expect(play, findsOneWidget);
+      await tester.tap(play);
+      final playDeadline = DateTime.now().add(const Duration(seconds: 5));
+      while (DateTime.now().isBefore(playDeadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump(const Duration(milliseconds: 40));
+        if (find.text('Native fixture: AAA External').evaluate().isNotEmpty) break;
+      }
+      expect(find.text('Native fixture: AAA External'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 400));
     });
-    // The title retains a progress indicator behind the open modal/route.
-    // Wait for the transition, not for every animated frame to stop.
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.widgetWithText(FilledButton, 'Reproducir').last);
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 80));
-      if (find.text('Native fixture: AAA External').evaluate().isNotEmpty) break;
-    }
     expect(find.text('Native fixture: AAA External'), findsOneWidget);
     expect(played, [Uri.parse('https://media.example/fixture.mp4')]);
     expect(libraryPlayed, 0);
     expect(requests.where((u) => u.pathSegments.contains('stream')).length, 1);
-    await tester.sendKeyEvent(LogicalKeyboardKey.goBack, platform: 'web',
-        physicalKey: PhysicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(find.text('Native fixture: AAA External'), findsNothing);
+    await tester.runAsync(() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.goBack, platform: 'web',
+          physicalKey: PhysicalKeyboardKey.escape);
+      final backDeadline = DateTime.now().add(const Duration(seconds: 5));
+      while (DateTime.now().isBefore(backDeadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump(const Duration(milliseconds: 40));
+        if (find.text('Native fixture: AAA External').evaluate().isEmpty &&
+            find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+      }
+      expect(find.text('Native fixture: AAA External'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+    });
     await tester.sendKeyEvent(LogicalKeyboardKey.goBack, platform: 'web',
         physicalKey: PhysicalKeyboardKey.escape);
     await tester.pumpAndSettle();

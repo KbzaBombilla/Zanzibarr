@@ -255,8 +255,19 @@ void main() {
           builder:(_)=>AddonTitleDetails(
             client:client,uri:Uri.parse('https://addon.example/fixture/manifest.json'),
             manifest:manifest,title:title,watchedStore:watchedStore,
-            headerBuilder:(actions)=>Padding(padding:const EdgeInsets.only(top:80),
-                child:actions),
+            headerBuilder:(actions)=>Padding(
+              padding:const EdgeInsets.fromLTRB(56,80,56,0),
+              child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                const SizedBox(width:240,height:360),
+                const SizedBox(width:48),
+                Expanded(child:Align(alignment:Alignment.topLeft,
+                  child:ConstrainedBox(
+                    constraints:const BoxConstraints(maxWidth:760),
+                    child:actions,
+                  ),
+                )),
+              ]),
+            ),
           )));
       },child:const Text('Open series')),
     )))) as MaterialApp;
@@ -276,10 +287,17 @@ void main() {
             FocusManager.instance.primaryFocus?.debugLabel=='addon first episode') break;
       }
     });
+    // The metadata/focus loop can finish while the route is still sliding.
+    // Wait for the real transition before testing the Magic Remote pointer.
+    await tester.pumpAndSettle();
     expect(find.text('Pilot synopsis'),findsOneWidget);
     expect(FocusManager.instance.primaryFocus?.debugLabel,'addon first episode');
     expect(requests,isEmpty);
     final mark=find.byKey(const ValueKey('addon-watched:1:1'));
+    expect(tester.widget<IconButton>(mark).onPressed,isNotNull);
+    expect(tester.getRect(mark).right,lessThanOrEqualTo(1280.0));
+    expect(tester.getRect(mark).bottom,lessThanOrEqualTo(720.0));
+    expect(mark.hitTestable(),findsOneWidget);
     await tester.tap(mark);
     await tester.pumpAndSettle();
     expect(find.text('1/2 watched'),findsOneWidget);

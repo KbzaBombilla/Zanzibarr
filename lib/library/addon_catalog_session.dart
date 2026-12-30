@@ -15,12 +15,17 @@ class _Browse {
   _Browse(this.catalog);
   AddonCatalog catalog;
   final Map<String, AddonTitle> items = {};
+  // Sanitized maps built once for each changed title, not re-encoded for
+  // both media types on every page.
+  final Map<String, Map<String,dynamic>> cached = {};
   final Set<String> seen = {};
   int? cursor = 0;
   int completedAt = 0;
+  bool capped = false;
 
   void restart() {
     cursor = 0;
+    capped = false;
     seen.clear();
     // Keep the last snapshot visible until the replacement finishes.
   }
@@ -63,6 +68,8 @@ class AddonCatalogSession extends ChangeNotifier {
   bool _accessDenied = false;
   bool _paused = false;
   int _notBefore = 0;
+  bool _rateCheckpointed = false;
+  final Set<String> _dirtyCache = {};
   int _generation = 0;
   bool _disposed = false;
   int _searchEpoch = 0;
@@ -81,6 +88,7 @@ class AddonCatalogSession extends ChangeNotifier {
   final Map<String, String> searches = {};
 
   List<AddonTitle> knownTitles(String type) => _known[type] ?? const [];
+  bool isCapped(String type) => _browse[type]?.capped ?? false;
   bool _current(int generation) => !_disposed && generation == _generation;
   void _wakeIdle() {
     final signal = _idleSignal;
@@ -150,21 +158,43 @@ class AddonCatalogSession extends ChangeNotifier {
     errors.clear();
     searches.clear();
     _notBefore = 0;
+    _rateCheckpointed = false;
+    _dirtyCache.clear();
     cacheWarning = null;
   }
 
-  void _publish(String type) {
+  void _publish(String type, {bool contentChanged = true}) {
     final browse = _browse[type];
-    _known[type] = List.unmodifiable(<String, AddonTitle>{
-      if (browse != null) ...browse.items,
-      ...?_searchKnown[type],
-    }.values);
+    if (contentChanged || !_known.containsKey(type)) {
+      _known[type] = List.unmodifiable(<String, AddonTitle>{
+        if (browse != null) ...browse.items,
+        ...?_searchKnown[type],
+      }.values);
+    }
     if ((searches[type] ?? '').isEmpty && browse != null) {
-      titles[type] = List.unmodifiable(browse.items.values);
+      if (contentChanged || !titles.containsKey(type)) {
+        titles[type] = List.unmodifiable(browse.items.values);
+      }
       next[type] = browse.cursor;
       searches[type] = '';
     }
   }
+
+  bool _sameTitle(AddonTitle a, AddonTitle b) {
+    if (a.id != b.id || a.type != b.type || a.name != b.name ||
+        a.poster != b.poster || a.description != b.description ||
+        a.releaseInfo != b.releaseInfo || a.imdbId != b.imdbId ||
+        a.tmdbId != b.tmdbId || a.episodes.length != b.episodes.length) return false;
+    for (var i = 0; i < a.episodes.length; i++) {
+      final left = a.episodes[i], right = b.episodes[i];
+      if (left.id != right.id || left.title != right.title ||
+          left.season != right.season || left.episode != right.episode) return false;
+    }
+    return true;
+  }
+
+  static const _capMessage =
+      'Límite local del catálogo alcanzado. Se conservan los títulos cargados.';
 
   Future<void> _hydrate(String scope, int generation) async {
     try {
@@ -172,6 +202,7 @@ class AddonCatalogSession extends ChangeNotifier {
       if (!_current(generation) || raw == null) return;
       final rate = raw['notBefore'];
       if (rate is int && rate >= 0) _notBefore = rate;
+      _rateCheckpointed = raw['v2Rate'] == true;
       final catalogs = raw['catalogs'];
       if (catalogs is! Map) return;
       for (final type in ['movie', 'series']) {
@@ -180,14 +211,31 @@ class AddonCatalogSession extends ChangeNotifier {
         final catalog = decodeCachedCatalog(row['catalog'], type);
         if (catalog == null || row['items'] is! List) continue;
         final state = _Browse(catalog);
+        var decoded = 0;
         for (final rawTitle in (row['items'] as List).take(AddonCatalogCache.maxTitles)) {
           final title = decodeCachedTitle(rawTitle, type);
-          if (title != null) state.items[_identity(title)] = title;
+          if (title != null) {
+            final key = _identity(title);
+            state.items[key] = title;
+            final safe = encodeCachedTitle(title);
+            if (safe != null) state.cached[key] = safe;
+          }
+          // Avoid monopolizing the main isolate when restoring 29k titles
+          // on a TV or phone. The metadata is already on disk, no request.
+          if (++decoded % 512 == 0) {
+            await Future<void>.delayed(Duration.zero);
+            if (!_current(generation)) return;
+          }
         }
         final cursor = row['cursor'];
         state.cursor = cursor is int && cursor >= 0 && (catalog.skip || cursor == 0) ? cursor : null;
         final completed = row['completedAt'];
         if (completed is int && completed >= 0) state.completedAt = completed;
+        // V1 did not distinguish a hard cap from a completed traversal.
+        // Infer it conservatively only for an old full-limit snapshot.
+        state.capped = row['capped'] == true || (!row.containsKey('capped') &&
+            state.cursor == null && state.items.length >= AddonCatalogCache.maxTitles);
+        if (state.capped) errors[type] = _capMessage;
         if (row['seen'] is List) {
           state.seen.addAll((row['seen'] as List).whereType<String>()
               .where(state.items.containsKey).take(AddonCatalogCache.maxTitles));
@@ -195,9 +243,8 @@ class AddonCatalogSession extends ChangeNotifier {
         _browse[type] = state;
         selected[type] = catalog;
         _publish(type);
-      }
-      if (selected.isNotEmpty) {
         // Cached declarations only, never cached playback permissions.
+        // Publish each restored category as soon as its local data is ready.
         manifest = AddonManifest('Addon', List.unmodifiable(selected.values));
         _changed();
       }
@@ -206,34 +253,36 @@ class AddonCatalogSession extends ChangeNotifier {
     }
   }
 
-  Future<void> _persist(int generation) async {
+  Future<void> _persistType(String type, int generation) async {
     final scope = _scope;
-    if (scope == null || !_current(generation)) return;
-    final rows = <String, dynamic>{};
-    for (final entry in _browse.entries) {
-      final state = entry.value;
-      final catalog = encodeCachedCatalog(state.catalog);
-      if (catalog == null) continue;
-      final cached = <String, dynamic>{};
-      for (final item in state.items.entries) {
-        final value = encodeCachedTitle(item.value);
-        if (value != null) cached[item.key] = value;
-      }
-      rows[entry.key] = {
+    final state = _browse[type];
+    if (scope == null || state == null || !_current(generation)) return;
+    final catalog = encodeCachedCatalog(state.catalog);
+    if (catalog == null) return;
+    try {
+      final compact = await _cache.writeType(scope, type, {
         'catalog': catalog,
-        'items': cached.values.toList(growable: false),
+        'items': state.cached.values.toList(growable:false),
         'cursor': state.cursor,
         'completedAt': state.completedAt,
-        'seen': state.seen.where(cached.containsKey).toList(growable: false),
-      };
-    }
-    try {
-      await _cache.write(scope, {
-        'version': 1, 'notBefore': _notBefore, 'catalogs': rows,
+        'capped': state.capped,
+        'seen': state.seen.where(state.cached.containsKey).toList(growable:false),
       });
-      if (_current(generation)) cacheWarning = null;
+      if (!_current(generation)) return;
+      if (!_rateCheckpointed) {
+        await _cache.writeRateLimit(scope, _notBefore);
+        if (!_current(generation)) return;
+        _rateCheckpointed = true;
+      }
+      _dirtyCache.remove(type);
+      cacheWarning = _dirtyCache.isNotEmpty
+          ? 'No se pudo guardar el catálogo en este dispositivo.'
+          : compact ? 'Se guardó el catálogo con fichas resumidas para ahorrar espacio.' : null;
     } catch (_) {
-      if (_current(generation)) cacheWarning = 'No se pudo guardar el catálogo en este dispositivo.';
+      if (_current(generation)) {
+        _dirtyCache.add(type);
+        cacheWarning = 'No se pudo guardar el catálogo en este dispositivo.';
+      }
     }
   }
 
@@ -246,7 +295,15 @@ class AddonCatalogSession extends ChangeNotifier {
       // A zero-second hint still cannot cause a request loop.
       _notBefore = DateTime.now().add(delay < const Duration(seconds: 1)
           ? const Duration(seconds: 1) : delay).millisecondsSinceEpoch;
-      await _persist(generation);
+      final scope = _scope;
+      if (scope != null) {
+        try {
+          await _cache.writeRateLimit(scope, _notBefore);
+          if (_current(generation)) _rateCheckpointed = true;
+        } catch (_) {
+          if (_current(generation)) cacheWarning = 'No se pudo guardar el límite del addon.';
+        }
+      }
     } else if (error.failure == AddonCatalogFailure.authorization) {
       // The provider explicitly revoked/denied access. Never display
       // its cached snapshot in a different or rejected authorization scope.
@@ -328,9 +385,9 @@ class AddonCatalogSession extends ChangeNotifier {
           searches.remove(type);
           _searchKnown.remove(type);
         } else if (state != null) {
-          if (state.catalog.skip != catalog.skip ||
+          if (!state.capped && (state.catalog.skip != catalog.skip ||
               state.catalog.skipRequired != catalog.skipRequired ||
-              !listEquals(state.catalog.skipOptions, catalog.skipOptions)) state.restart();
+              !listEquals(state.catalog.skipOptions, catalog.skipOptions))) state.restart();
           state.catalog = catalog;
         }
         _publish(type);
@@ -404,15 +461,27 @@ class AddonCatalogSession extends ChangeNotifier {
     }
     if (_disposed || !_verified || connecting || syncing || busy.isNotEmpty || _limited) return;
     final generation = _generation;
+    if (refresh && _dirtyCache.isNotEmpty) {
+      // Retrying a failed local save needs no provider traffic.
+      for (final type in _dirtyCache.toList(growable:false)) {
+        if (!_current(generation)) return;
+        await _persistType(type,generation);
+      }
+    }
+    if (!_current(generation) || searching || syncing || busy.isNotEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     for (final type in ['movie', 'series']) {
       final catalog = selected[type];
       if (catalog == null || catalog.searchRequired) continue;
       final state = _browse.putIfAbsent(type, () => _Browse(catalog));
-      if (state.cursor == null &&
-          (refresh || now - state.completedAt >= _refreshAfter.inMilliseconds)) {
+      // A routine refresh or explicit retry must not replay a fresh,
+      // finished catalog. Only age expiry starts a new traversal, and a
+      // capped state stays bounded instead of repeatedly hitting the cap.
+      if (state.cursor == null && !state.capped &&
+          now - state.completedAt >= _refreshAfter.inMilliseconds) {
         state.restart();
       }
+      if (refresh && state.cursor != null) errors.remove(type);
     }
     if (!_browse.values.any((state) => state.cursor != null)) return;
     syncing = true;
@@ -467,29 +536,49 @@ class AddonCatalogSession extends ChangeNotifier {
       final page = await client.page(currentUri, state.catalog, skip: cursor);
       if (!_current(generation) || _browse[type] != state) return null;
       final before = state.seen.length;
+      var contentChanged = false;
+      var capHit = false;
       for (final item in page.titles) {
         final key = _identity(item);
-        if (!state.items.containsKey(key) && state.items.length >= AddonCatalogCache.maxTitles) break;
-        state.items[key] = item;
+        final previous = state.items[key];
+        if (previous == null && state.items.length >= AddonCatalogCache.maxTitles) {
+          capHit = true;
+          break;
+        }
+        if (previous == null || !_sameTitle(previous, item)) {
+          state.items[key] = item;
+          final cached = encodeCachedTitle(item);
+          if (cached == null) {
+            state.cached.remove(key);
+          } else {
+            state.cached[key] = cached;
+          }
+          contentChanged = true;
+        }
         state.seen.add(key);
       }
       final stalled = page.nextSkip != null &&
           (page.nextSkip! <= cursor || state.seen.length == before);
-      final capped = state.items.length >= AddonCatalogCache.maxTitles;
+      final capped = capHit || (state.items.length >= AddonCatalogCache.maxTitles &&
+          page.nextSkip != null);
       if (page.nextSkip == null || stalled || capped) {
         if (page.nextSkip == null && !capped) {
           // A true end of a new scan validates replacement of stale titles.
+          final priorCount = state.items.length;
           state.items.removeWhere((key, _) => !state.seen.contains(key));
+          state.cached.removeWhere((key, _) => !state.seen.contains(key));
+          contentChanged = contentChanged || state.items.length != priorCount;
         }
         state.cursor = null;
         state.completedAt = DateTime.now().millisecondsSinceEpoch;
         state.seen.clear();
-        if (capped) errors[type] = 'Se alcanzó el límite local del catálogo.';
+        state.capped = capped;
+        if (capped) errors[type] = _capMessage;
       } else {
         state.cursor = page.nextSkip;
       }
-      _publish(type);
-      await _persist(generation);
+      _publish(type, contentChanged: contentChanged);
+      await _persistType(type, generation);
       return null;
     } on AddonCatalogException catch (error) {
       if (_current(generation)) {
@@ -594,7 +683,12 @@ class AddonCatalogSession extends ChangeNotifier {
     final state = _browse.putIfAbsent(type, () => _Browse(catalog));
     searches[type] = '';
     _searchSources.remove(type);
-    if (!append) state.restart();
+    if (!append && state.cursor == null) {
+      final fresh = DateTime.now().millisecondsSinceEpoch -
+          state.completedAt < _refreshAfter.inMilliseconds;
+      if (state.capped || fresh) return;
+      state.restart();
+    }
     await _fetchBrowse(type, generation);
   }
 
@@ -621,17 +715,22 @@ class AddonCatalogSession extends ChangeNotifier {
       for (final item in page.titles) { unique.putIfAbsent(_identity(item), () => item); }
       titles[type] = List.unmodifiable(unique.values);
       final known = _searchKnown.putIfAbsent(type, () => {});
+      var contentChanged = false;
       for (final item in page.titles) {
         final key = _identity(item);
         if (!known.containsKey(key) && known.length >= AddonCatalogCache.maxTitles) {
           known.remove(known.keys.first);
         }
-        known[key] = item;
+        final previous = known[key];
+        if (previous == null || !_sameTitle(previous, item)) {
+          known[key] = item;
+          contentChanged = true;
+        }
       }
       _searchSources[type] = catalog;
       searches[type] = query;
       next[type] = append && unique.length == before ? null : page.nextSkip;
-      _publish(type);
+      _publish(type, contentChanged: contentChanged);
       return null;
     } on AddonCatalogException catch (error) {
       if (_current(generation)) {

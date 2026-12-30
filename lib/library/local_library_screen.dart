@@ -110,6 +110,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   int _addonGeneration = 0;
   int _addonRevision = 0;
   bool _addonIndexing = false;
+  Timer? _addonSnapshotTimer;
+  Object? _addonPresentationStatus;
   bool _checkingAddonScope = false;
   int _accountAddonCheck = 0;
   bool _warmingAddonCache = false;
@@ -134,9 +136,9 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       ));
 
   ({String? imdb, int? tmdb}) _addonIdentity(AddonTitle title) {
-    final data = _addonData(title);
-    return (imdb: title.identityImdb ?? data.imdbId,
-        tmdb: title.identityTmdb ?? int.tryParse(data.tmdbId ?? ''));
+    final data = _addonResolved[_addonKey(title)];
+    return (imdb: title.identityImdb ?? data?.imdbId,
+        tmdb: title.identityTmdb ?? int.tryParse(data?.tmdbId ?? ''));
   }
 
   void _invalidateAddonMetadata() {
@@ -151,7 +153,49 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     _addonRevision++;
   }
 
+  Object _addonStatus(AddonCatalogSession? session) => (
+    session?.manifest, session?.connecting, session?.connectionError,
+    session?.syncing, session?.searching, session?.cacheWarning,
+    session?.selected['movie'], session?.selected['series'],
+    // Browse already has a stable syncing indicator; per-page busy changes
+    // must not defeat the projection throttle.
+    _visibleAddonBusy(session, 'movie'), _visibleAddonBusy(session, 'series'),
+    session?.errors['movie'], session?.errors['series'],
+    session?.searches['movie'], session?.searches['series'],
+    _searchCursor(session, 'movie'), _searchCursor(session, 'series'),
+  );
+
+  bool _visibleAddonBusy(AddonCatalogSession? session, String type) =>
+      session?.syncing == true && session?.searching != true
+          ? false : session?.busy.contains(type) == true;
+
+  int? _searchCursor(AddonCatalogSession? session, String type) =>
+      (session?.searches[type] ?? '').isNotEmpty ? session?.next[type] : null;
+
   void _addonChanged() {
+    if (!mounted || _checkingAddonScope) return;
+    final session = _addons;
+    final scopeChanged = session?.scopeKey != _addonScope;
+    final movies = session?.knownTitles('movie') ?? const <AddonTitle>[];
+    final series = session?.knownTitles('series') ?? const <AddonTitle>[];
+    final changed = !identical(_knownMovies, movies) || !identical(_knownSeries, series);
+    final statusChanged = _addonStatus(session) != _addonPresentationStatus;
+    // Search, account switches, initial cache, errors and completion must be
+    // visible immediately. Only routine browse-page snapshots are batched.
+    final initial = _knownMovies.isEmpty && _knownSeries.isEmpty;
+    if (!scopeChanged && !statusChanged && !changed) return;
+    if (!scopeChanged && !statusChanged && !initial &&
+        session?.syncing == true && session?.searching != true) {
+      _addonSnapshotTimer ??= Timer(const Duration(milliseconds: 1500),
+          _publishAddonState);
+      return;
+    }
+    _publishAddonState();
+  }
+
+  void _publishAddonState() {
+    _addonSnapshotTimer?.cancel();
+    _addonSnapshotTimer = null;
     if (!mounted || _checkingAddonScope) return;
     final session = _addons;
     final scope = session?.scopeKey;
@@ -164,9 +208,14 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     if (!identical(_knownMovies, movies) || !identical(_knownSeries, series)) {
       _knownMovies = movies;
       _knownSeries = series;
-      _addonFallback.clear();
+      // Preserve memoized fallbacks for unchanged titles on appended pages.
+      // Bound the old-object cache across provider replacements/searches.
+      if (_addonFallback.length > (movies.length + series.length) * 2 + 1000) {
+        _addonFallback.clear();
+      }
       _addonRevision++;
     }
+    _addonPresentationStatus = _addonStatus(session);
     setState(() {});
     unawaited(_warmAddonCache());
   }
@@ -383,7 +432,9 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         center: const Alignment(0, -.9),
         child: AddonTitleDetails(client: session.client, uri: uri,
           manifest: manifest, title: title,
+          tmdbId: int.tryParse(data.tmdbId ?? ''),
           headerBuilder: (actions) => _MediaDetailsHeader(
+            tvActionsWidth: title.type == 'series' ? 760 : 520,
             data: data, title: data.title ?? title.name, fallbackYear: data.year,
             icon: title.type == 'movie' ? Icons.movie_outlined : Icons.tv_rounded,
             actions: actions,
@@ -530,6 +581,9 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     _onProfileChanged();
     if (_addons != null) {
       _checkingAddonScope = true;
+      _addonSnapshotTimer?.cancel();
+      _addonSnapshotTimer = null;
+      _addonPresentationStatus = null;
       final check = ++_accountAddonCheck;
       _addons!.pauseSync();
       setState(() {
@@ -1081,6 +1135,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     // Yalnızca kendi oluşturduğumuz servisi kapatırız.
     WidgetsBinding.instance.removeObserver(this);
     _homeTint.dispose();
+    _addonSnapshotTimer?.cancel();
     _addons?.removeListener(_addonChanged);
     _addons?.dispose();
     LocalLibraryStore.changes.removeListener(_onLibraryChanged);
@@ -1142,7 +1197,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     if (_pendingAddonMetadata.isNotEmpty) _scheduleMetadataFlush();
     if (mounted) {
       setState(() {
-      _loading = _movies.isEmpty && _series.isEmpty;
+      _loading = _movies.isEmpty && _series.isEmpty &&
+          _knownMovies.isEmpty && _knownSeries.isEmpty;
       _indexing = false;
     });
     }
@@ -1176,24 +1232,48 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     }
     _refreshing = false;
     if (!mounted || generation != _generation) return;
-    final nextMovies = items.where((i) => !i.isEpisode).toList();
-    final nextSeries = groupSeries(items);
+    // Refreshing Cloud/local storage must not invalidate the much larger
+    // fused catalog when the playable files and settings are unchanged.
+    final previousItems = <String, LocalLibraryItem>{
+      for (final item in _movies) item.nzbPath: item,
+      for (final series in _series)
+        for (final item in series.episodes) item.nzbPath: item,
+    };
+    bool sameItem(LocalLibraryItem item) {
+      final old = previousItems[item.nzbPath];
+      return old != null && old.releaseName == item.releaseName &&
+          old.title == item.title && old.year == item.year &&
+          old.imported == item.imported && old.folder == item.folder &&
+          old.tmdbId == item.tmdbId && old.season == item.season &&
+          old.episode == item.episode && old.episodeTitle == item.episodeTitle;
+    }
+    final catalogChanged = previousItems.length != items.length || !items.every(sameItem);
+    final settingsChanged = _openingSettings || _postersAvailable != postersAvailable;
+    final nextMovies = catalogChanged ? items.where((i) => !i.isEpisode).toList() : _movies;
+    final nextSeries = catalogChanged ? groupSeries(items) : _series;
     setState(() {
       _syncSignature = signature;
-      if (favoriteGeneration == _favoriteGeneration) _favorites = favorites;
-      _arrivals = arrivals;
-      _resolvedVersion++;
-      final previous = {for (final item in _movies) item.nzbPath: item.releaseName};
-      final valid = <String>{
-        for (final item in items)
-          if (!item.isEpisode && previous[item.nzbPath] == item.releaseName) _movieKey(item),
-        for (final series in nextSeries) _seriesKey(series),
-      };
-      if (!postersAvailable || _openingSettings) {
-        _resolved.clear();
-      } else {
-        _resolved.removeWhere((key, _) => !valid.contains(key));
+      if (favoriteGeneration == _favoriteGeneration && !setEquals(_favorites, favorites)) {
+        _favorites = favorites;
       }
+      if (!mapEquals(_arrivals, arrivals)) _arrivals = arrivals;
+      if (catalogChanged || settingsChanged) {
+        _resolvedVersion++;
+        final valid = <String>{
+          for (final item in items)
+            if (!item.isEpisode && sameItem(item)) _movieKey(item),
+          for (final series in nextSeries) _seriesKey(series),
+        };
+        if (!postersAvailable || _openingSettings) {
+          _resolved.clear();
+        } else {
+          _resolved.removeWhere((key, _) => !valid.contains(key));
+        }
+      } else if (_completedIndexGeneration == generation - 1) {
+        _completedIndexGeneration = generation;
+      }
+      // Discard unfinished futures from the superseded generation, but keep
+      // resolved values and their projection revision if nothing changed.
       _meta.clear();
       for (final entry in _resolved.entries) {
         _meta[entry.key] = Future<MediaMetadata?>.value(entry.value);
@@ -1507,7 +1587,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   Future<void> _refreshLibrary({bool refreshAddon = true}) async {
     if (_busy || _refreshing) return;
     final addon = _addons;
-    if (refreshAddon && addon != null) unawaited(addon.syncCatalogs(refresh: true));
+    if (refreshAddon && addon != null) unawaited(addon.syncCatalogs());
     if (_store.directory != null) {
       await _reload();
       return;
@@ -2377,6 +2457,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           submittedQuery == _query.trim() && session.next[type] != null;
       final searchAction = searchMore || (_query.trim().isNotEmpty && session.canSearch(type));
       final error = session.errors[type];
+      final canRetry = error != null && (!session.isCapped(type) || searchAction);
       return Column(children: [
         if (busy) ...[
           const LinearProgressIndicator(minHeight: 2),
@@ -2396,7 +2477,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
 
         // Browseable catalogs continue automatically. Keep an explicit retry
         // for failures and page continuation only for an intentional search.
-        if (catalog != null && (error != null || searchMore))
+        if (catalog != null && (canRetry || searchMore))
           Padding(padding: const EdgeInsets.only(bottom: 12),
             child: TextButton(
               onPressed: (searchAction ? session.searching : busy) ? null : () {

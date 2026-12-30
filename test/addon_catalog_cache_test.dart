@@ -130,7 +130,7 @@ void main() {
     expect(next.knownTitles('movie').single.id, 'fixture:new');
   });
 
-  test('rate-limit cooldown is durable and duplicate pages terminate', () async {
+  test('rate-limit cooldown is durable', () async {
     FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
     final dir = Directory.systemTemp.createTempSync('marea_catalog_limit_');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -212,6 +212,89 @@ void main() {
     await next.syncCatalogs();
     expect(next.knownTitles('movie'), hasLength(1590));
     expect(pages, 5);
+  });
+
+  test('movie and series browse catalogs alternate, finish, and both reopen complete', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_both_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cache = AddonCatalogCache(directory: dir);
+    final calls = <String>[];
+    final client = AddonCatalogClient(client: MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('manifest.json')) {
+        return _json({
+          'name':'Fixture', 'resources':['catalog'],
+          'catalogs': [
+            for (final type in ['movie','series'])
+              {'type':type,'id':'all','name':'All','extra':[{'name':'skip'}]},
+          ],
+        });
+      }
+      calls.add(path.substring(path.indexOf('/catalog/')));
+      final series = path.contains('/series/');
+      final type = series ? 'series' : 'movie';
+      final total = series ? 2 : 3;
+      final size = series ? 1 : 2;
+      final skip = int.tryParse(RegExp(r'skip=(\d+)').firstMatch(path)?.group(1) ?? '') ?? 0;
+      final count = (total - skip).clamp(0, size).toInt();
+      return _json(_page(List.generate(count, (i) => {
+        'id': 'fixture:$type:${skip + i}', 'type': type, 'name': 'Fixture $type ${skip + i}',
+      })));
+    }));
+    final first = AddonCatalogSession(client:client, cache:cache, pageInterval:Duration.zero);
+    await first.restore();
+    await first.syncCatalogs();
+    expect(first.knownTitles('movie'), hasLength(3));
+    expect(first.knownTitles('series'), hasLength(2));
+    expect(first.next['movie'], isNull);
+    expect(first.next['series'], isNull);
+    expect(calls, [
+      '/catalog/movie/all.json',
+      '/catalog/series/all.json',
+      '/catalog/movie/all/skip=2.json',
+      '/catalog/series/all/skip=1.json',
+      '/catalog/movie/all/skip=3.json',
+      '/catalog/series/all/skip=2.json',
+    ]);
+    first.dispose();
+
+    final reopened = AddonCatalogSession(client:client, cache:cache, pageInterval:Duration.zero);
+    addTearDown(reopened.dispose);
+    await reopened.restore();
+    expect(reopened.knownTitles('movie'), hasLength(3));
+    expect(reopened.knownTitles('series'), hasLength(2));
+    await reopened.syncCatalogs();
+    expect(calls, hasLength(6));
+  });
+
+  test('automatic pagination stops when a provider repeats the same page', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_repeat_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cache = AddonCatalogCache(directory: dir);
+    final calls = <String>[];
+    final client = AddonCatalogClient(client: MockClient((req) async {
+      if (req.url.path.endsWith('manifest.json')) return _json(_manifest());
+      calls.add(req.url.path);
+      return _json(_page([_meta('1'),_meta('2')]));
+    }));
+    final first = AddonCatalogSession(client:client, cache:cache, pageInterval:Duration.zero);
+    await first.restore();
+    await first.syncCatalogs();
+    expect(first.knownTitles('movie'), hasLength(2));
+    expect(first.next['movie'], isNull);
+    expect(calls, [
+      '/private-fixture-token/catalog/movie/all.json',
+      '/private-fixture-token/catalog/movie/all/skip=2.json',
+    ]);
+    first.dispose();
+    final reopened = AddonCatalogSession(client:client, cache:cache,pageInterval:Duration.zero);
+    addTearDown(reopened.dispose);
+    await reopened.restore();
+    await reopened.syncCatalogs();
+    expect(reopened.knownTitles('movie'), hasLength(2));
+    expect(calls, hasLength(2));
   });
 
 }

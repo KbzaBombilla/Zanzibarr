@@ -440,7 +440,7 @@ void main() {
     ]);
   });
 
-  test('large realistic catalog is durable above legacy combined size; capped and complete types do not replay', () async {
+  test('large realistic catalog is durable above legacy combined size; configured movie and series limits persist without replay', () async {
     FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
     final dir = Directory.systemTemp.createTempSync('marea_catalog_realistic_');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -458,7 +458,7 @@ void main() {
       }
       pages++;
       final type = path.contains('/series/') ? 'series' : 'movie';
-      final total = type == 'movie' ? 20098 : 9137;
+      final total = type == 'movie' ? 35098 : 15098;
       final cursor = int.tryParse(RegExp(r'skip=(\d+)').firstMatch(path)?.group(1) ?? '') ?? 0;
       final count = (total-cursor).clamp(0,1000).toInt();
       return _json(_page(List.generate(count,(i) => {
@@ -471,10 +471,10 @@ void main() {
     final first = AddonCatalogSession(client:client, cache:cache,pageInterval:Duration.zero);
     await first.restore();
     await first.syncCatalogs();
-    expect(first.knownTitles('movie'),hasLength(20000));
-    expect(first.knownTitles('series'),hasLength(9137));
+    expect(first.knownTitles('movie'),hasLength(35000));
+    expect(first.knownTitles('series'),hasLength(15000));
     expect(first.isCapped('movie'),isTrue);
-    expect(first.isCapped('series'),isFalse);
+    expect(first.isCapped('series'),isTrue);
     expect(first.next['movie'],isNull);
     expect(first.next['series'],isNull);
     expect(first.cacheWarning,isNull);
@@ -493,15 +493,81 @@ void main() {
     final reopened = AddonCatalogSession(client:client,cache:cache,pageInterval:Duration.zero);
     addTearDown(reopened.dispose);
     await reopened.restore();
-    expect(reopened.knownTitles('movie'),hasLength(20000));
-    expect(reopened.knownTitles('series'),hasLength(9137));
+    expect(reopened.knownTitles('movie'),hasLength(35000));
+    expect(reopened.knownTitles('series'),hasLength(15000));
     expect(reopened.isCapped('movie'),isTrue);
-    expect(reopened.isCapped('series'),isFalse);
+    expect(reopened.isCapped('series'),isTrue);
     await reopened.syncCatalogs();
     await reopened.syncCatalogs(refresh:true);
     await reopened.restoreIfChanged();
     expect(pages,before);
-  }, timeout:const Timeout(Duration(minutes:2)));
+  }, timeout:const Timeout(Duration(minutes:4)));
+
+  test('old 20k movie cap migrates once, preserves older series above new cap and search still works', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_cap_migration_');
+    addTearDown(() => dir.deleteSync(recursive:true));
+    final cache = AddonCatalogCache(directory:dir);
+    final calls = <String>[];
+    final client = AddonCatalogClient(client:MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('manifest.json')) {
+        return _json({'name':'Fixture', 'resources':['catalog'], 'catalogs':[
+          for (final type in ['movie','series'])
+            {'type':type,'id':'all','name':'All','extra':[{'name':'skip'},{'name':'search'}]},
+        ]});
+      }
+      calls.add(path);
+      final type = path.contains('/series/') ? 'series' : 'movie';
+      if (path.contains('search=')) {
+        return _json(_page([{'id':'fixture:remote:$type','type':type,'name':'Remote Needle'}]));
+      }
+      final cursor = int.tryParse(RegExp(r'skip=(\d+)').firstMatch(path)?.group(1) ?? '') ?? 0;
+      final count = (20001-cursor).clamp(0,1000).toInt();
+      return _json(_page(List.generate(count,(i) => {
+        'id':'fixture:$type:${cursor+i}', 'type':type, 'name':'Fixture $type ${cursor+i}',
+      })));
+    }));
+    final seed = AddonCatalogSession(client:client, cache:cache,pageInterval:Duration.zero);
+    await seed.restore();
+    final scope = seed.scopeKey!;
+    seed.dispose();
+    for (final type in ['movie','series']) {
+      final catalog = AddonCatalog(type:type,id:'all',name:'All',search:true,skip:true,searchRequired:false);
+      final count = type == 'movie' ? 20000 : 15005;
+      await cache.writeType(scope,type,{
+        'catalog':encodeCachedCatalog(catalog),
+        'items':List.generate(count,(i)=>encodeCachedTitle(AddonTitle(
+          id:'fixture:$type:$i',type:type,name:'Fixture $type $i'))),
+        'cursor':null,'completedAt':DateTime.now().millisecondsSinceEpoch,
+        'capped':type == 'movie','seen':<String>[],
+      });
+    }
+    final session = AddonCatalogSession(client:client,cache:cache,pageInterval:Duration.zero);
+    await session.restore();
+    expect(session.knownTitles('movie'),hasLength(20000));
+    expect(session.knownTitles('series'),hasLength(15005));
+    await session.syncCatalogs();
+    expect(session.knownTitles('movie'),hasLength(20001));
+    expect(session.knownTitles('series'),hasLength(15005));
+    expect(session.isCapped('movie'),isFalse);
+    expect(session.isCapped('series'),isTrue);
+    expect(calls.where((path)=>path.contains('/series/')),isEmpty);
+    expect(calls.where((path)=>path.endsWith('/all.json')),hasLength(1));
+    session.dispose();
+    final reopened = AddonCatalogSession(client:client,cache:cache,pageInterval:Duration.zero);
+    addTearDown(reopened.dispose);
+    final before = calls.length;
+    await reopened.restore();
+    await reopened.syncCatalogs(refresh:true);
+    expect(calls,hasLength(before));
+    expect(reopened.knownTitles('movie'),hasLength(20001));
+    expect(reopened.knownTitles('series'),hasLength(15005));
+    await reopened.searchCatalogs('Needle');
+    expect(reopened.knownTitles('movie').map((item)=>item.id),contains('fixture:remote:movie'));
+    expect(reopened.knownTitles('series').map((item)=>item.id),contains('fixture:remote:series'));
+    expect(calls,hasLength(before+2));
+  }, timeout:const Timeout(Duration(minutes:4)));
 
   test('v2 per-type checkpoint overlays only its type and preserves valid v1 data', () async {
     final dir = Directory.systemTemp.createTempSync('marea_catalog_migration_');

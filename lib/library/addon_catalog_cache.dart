@@ -16,7 +16,12 @@ class AddonCatalogCache {
 
   static final Map<String, Future<void>> _pending = {};
   static const maxBytes = 24 * 1024 * 1024; // Legacy combined JSON size.
-  static const maxTitles = 20000; // Unchanged per-type safety limit.
+  static const legacyMaxTitles = 20000;
+  static const maxMovies = 35000;
+  static const maxSeries = 15000;
+  static int maxTitlesFor(String type) => type == 'movie' ? maxMovies : maxSeries;
+  // Retain already downloaded series from the old, higher series cap.
+  static int restoreLimitFor(String type) => type == 'movie' ? maxMovies : legacyMaxTitles;
   static const maxCompressedBytes = 24 * 1024 * 1024;
   static const maxDecodedBytes = 64 * 1024 * 1024;
 
@@ -173,15 +178,17 @@ class AddonCatalogCache {
   if (full != null) return (bytes:full,compact:false);
   final row = value['row'];
   if (row is! Map || row['items'] is! List) throw const FormatException('Catalog cache limit');
-  for (final discardArt in [false,true]) {
+  for (final detailLevel in [0,1,2]) {
     final items = [
       for (final raw in row['items'] as List)
         if (raw is Map)
           <String,dynamic>{
             for (final entry in raw.entries)
               if (entry.key is String && entry.key != 'description' &&
-                  (!discardArt || (entry.key != 'poster' && entry.key != 'releaseInfo')))
-                (entry.key as String): entry.value,
+                  (detailLevel == 0 || (entry.key != 'poster' && entry.key != 'releaseInfo')))
+                (entry.key as String): detailLevel == 2 && entry.key == 'name' &&
+                    entry.value is String && (entry.value as String).length > 96
+                    ? (entry.value as String).substring(0,96) : entry.value,
           },
     ];
     final compact = pack({...value, 'row':{...row,'items':items}});

@@ -45,9 +45,9 @@ class _AddonFixture extends AddonCatalogSession {
       search: true, skip: true, searchRequired: false);
   static const seriesCatalog = AddonCatalog(type: 'series', id: 'fixture-series', name: 'Fixture series',
       search: true, skip: true, searchRequired: false);
-  List<AddonTitle> movies = List.generate(20098, (i) =>
+  List<AddonTitle> movies = List.generate(34997, (i) =>
       AddonTitle(id: 'tmdb:${i + 1}', type: 'movie', name: 'Movie ${i + 1}', tmdbId: i + 1));
-  List<AddonTitle> series = List.generate(9137, (i) =>
+  List<AddonTitle> series = List.generate(15000, (i) =>
       AddonTitle(id: 'tmdb:${i + 1}', type: 'series', name: 'Series ${i + 1}', tmdbId: i + 1));
   String scope = 'fixture-one';
   int syncCalls = 0;
@@ -119,7 +119,7 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Catalog'));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.byKey(const ValueKey('fused-catalog-count'))).data,
-        contains('20098 movies · 9137 series'));
+        contains('34997 movies · 15000 series'));
     expect(metadata.exactLookups, lessThan(200));
     expect(find.text('Cargar más títulos'), findsNothing);
     // Background page notifications are batched while the current catalog
@@ -127,16 +127,16 @@ void main() {
     final count = find.byKey(const ValueKey('fused-catalog-count'));
     session.startBrowse();
     await tester.pump(const Duration(milliseconds: 20));
-    session.moreMovies(20099);
-    session.moreMovies(20100);
+    session.moreMovies(34998);
+    session.moreMovies(34999);
     await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.widget<Text>(count).data, contains('20098 movies'));
+    expect(tester.widget<Text>(count).data, contains('34997 movies'));
     await tester.pump(const Duration(milliseconds: 1600));
-    expect(tester.widget<Text>(count).data, contains('20100 movies'));
-    session.moreMovies(20101);
+    expect(tester.widget<Text>(count).data, contains('34999 movies'));
+    session.moreMovies(35000);
     session.finishBrowse();
     await tester.pumpAndSettle();
-    expect(tester.widget<Text>(count).data, contains('20101 movies'));
+    expect(tester.widget<Text>(count).data, contains('35000 movies'));
     session.switchScope();
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.byKey(const ValueKey('fused-catalog-count'))).data,

@@ -9,6 +9,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:zanzibarr/library/addon_catalog_client.dart';
 import 'package:zanzibarr/library/addon_catalog_session.dart';
+import 'package:zanzibarr/library/addon_title_details.dart';
+import 'package:zanzibarr/player/media_preferences.dart';
+import 'package:zanzibarr/player/playback_history.dart';
 import 'package:zanzibarr/library/local_library.dart';
 import 'package:zanzibarr/library/local_library_screen.dart';
 import 'package:zanzibarr/library/quality_pills.dart';
@@ -22,6 +25,16 @@ import 'l10n_test_helper.dart';
 http.Response _json(Object value, [int status = 200]) =>
     http.Response(jsonEncode(value), status,
         headers: {'content-type': 'application/json'});
+
+class _EpisodeMemoryStorage implements PlayerPreferenceStorage {
+  final values = <String,String>{};
+  @override
+  Future<String?> read(String key) async => values[key];
+  @override
+  Future<void> write(String key,String value) async { values[key]=value; }
+  @override
+  Future<void> delete(String key) async { values.remove(key); }
+}
 
 void main() {
   testWidgets('TV merges known page into home and grid, with focused explicit playback',
@@ -210,4 +223,91 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+  testWidgets('TV external series rows keep focus, mark and select quality without autoplay',
+      (tester) async {
+    final oldTv = MareaTv.enabled;
+    MareaTv.enabled = true;
+    addTearDown(() => MareaTv.enabled = oldTv);
+    tester.view.physicalSize = const Size(1280,720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    FlutterSecureStorage.setMockInitialValues({'metadata.enabled':'false'});
+    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+    final requests = <Uri>[];
+    final client = AddonCatalogClient(client:MockClient((req) async {
+      requests.add(req.url);
+      return _json({'streams':[
+        {'url':'https://media.example/episode.mp4','name':'1080p'},
+      ]});
+    }));
+    final watchedStore = WatchedEpisodeStore(storage:_EpisodeMemoryStorage());
+    const manifest = AddonManifest('Fixture',[],id:'public.fixture',
+        resources:[AddonResource('stream',['series'],[])]);
+    const title = AddonTitle(id:'fixture:series',type:'series',name:'External series',
+        episodes:[
+          AddonEpisode('fixture:series:1:1','Pilot',1,1,overview:'Pilot synopsis'),
+          AddonEpisode('fixture:series:1:2','Second',1,2,overview:'Second synopsis'),
+        ]);
+    final navigator = GlobalKey<NavigatorState>();
+    final home = l10nTestApp(Scaffold(body:Builder(builder:(context)=>Center(
+      child:FilledButton(onPressed:(){
+        Navigator.of(context).push(MaterialPageRoute<void>(
+          builder:(_)=>AddonTitleDetails(
+            client:client,uri:Uri.parse('https://addon.example/fixture/manifest.json'),
+            manifest:manifest,title:title,watchedStore:watchedStore,
+            headerBuilder:(actions)=>Padding(padding:const EdgeInsets.only(top:80),
+                child:actions),
+          )));
+      },child:const Text('Open series')),
+    )))) as MaterialApp;
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey:navigator,localizationsDelegates:home.localizationsDelegates,
+      supportedLocales:home.supportedLocales,locale:home.locale,
+      builder:(_,child)=>TvRemoteNavigation(navigatorKey:navigator,child:child!),
+      home:home.home,
+    ));
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Open series'));
+      final deadline=DateTime.now().add(const Duration(seconds:5));
+      while(DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds:20));
+        await tester.pump(const Duration(milliseconds:40));
+        if(find.text('0/2 watched').evaluate().isNotEmpty &&
+            FocusManager.instance.primaryFocus?.debugLabel=='addon first episode') break;
+      }
+    });
+    expect(find.text('Pilot synopsis'),findsOneWidget);
+    expect(FocusManager.instance.primaryFocus?.debugLabel,'addon first episode');
+    expect(requests,isEmpty);
+    final mark=find.byKey(const ValueKey('addon-watched:1:1'));
+    await tester.tap(mark);
+    await tester.pumpAndSettle();
+    expect(find.text('1/2 watched'),findsOneWidget);
+    expect(tester.widget<IconButton>(mark).tooltip,'Mark unwatched');
+    final tile=find.byKey(const ValueKey('addon-episode:1:1'));
+    tester.widget<ListTile>(tile).focusNode!.requestFocus();
+    await tester.pump();
+    await tester.runAsync(() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      final deadline=DateTime.now().add(const Duration(seconds:5));
+      while(DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds:20));
+        await tester.pump(const Duration(milliseconds:40));
+        if(find.byType(MediaQualityPill).evaluate().isNotEmpty &&
+            FocusManager.instance.primaryFocus?.debugLabel=='Addon selected play') break;
+      }
+    });
+    expect(find.byType(MediaQualityPill),findsOneWidget);
+    expect(FocusManager.instance.primaryFocus?.debugLabel,'Addon selected play');
+    expect(requests.single.pathSegments.last,'fixture:series:1:1.json');
+    await tester.sendKeyEvent(LogicalKeyboardKey.goBack,platform:'web',
+        physicalKey:PhysicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Open series'),findsOneWidget);
+    expect(requests,hasLength(1));
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
 }

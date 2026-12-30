@@ -2,9 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../catalog/catalog_service.dart';
+import '../metadata/metadata_service.dart';
+import '../player/playback_history.dart';
 import '../player/player_launcher.dart';
 import '../theme/marea_tv.dart';
 import 'addon_catalog_client.dart';
+import 'addon_series_episodes.dart';
 import 'quality_pills.dart';
 import 'version_picker.dart' show formatVersionSize;
 
@@ -12,6 +16,7 @@ class AddonTitleDetails extends StatefulWidget {
   const AddonTitleDetails({
     super.key, required this.client, required this.uri,
     required this.manifest, required this.title, this.headerBuilder,
+    this.tmdbId, this.episodeCatalog, this.episodeMetadata, this.watchedStore,
   });
 
   final AddonCatalogClient client;
@@ -19,16 +24,16 @@ class AddonTitleDetails extends StatefulWidget {
   final AddonManifest manifest;
   final AddonTitle title;
   final Widget Function(Widget actions)? headerBuilder;
+  final int? tmdbId;
+  final CatalogService? episodeCatalog;
+  final MetadataService? episodeMetadata;
+  final WatchedEpisodeStore? watchedStore;
 
   @override
   State<AddonTitleDetails> createState() => _AddonTitleDetailsState();
 }
 
 class _AddonTitleDetailsState extends State<AddonTitleDetails> {
-  late final Future<List<AddonEpisode>> _episodes = widget.client.episodes(
-      widget.uri, widget.manifest, widget.title);
-  String? _selectedEpisode;
-
   Widget _playable(String id, String label) => _AddonPlayableOptions(
     key: ValueKey('addon-playable:$id'),
     client: widget.client, uri: widget.uri, manifest: widget.manifest,
@@ -38,8 +43,23 @@ class _AddonTitleDetailsState extends State<AddonTitleDetails> {
   @override
   Widget build(BuildContext context) {
     final title = widget.title;
-    final actions = title.type == 'movie'
-        ? _playable(title.id, title.name) : const SizedBox.shrink();
+    final series = title.type == 'series' ? AddonSeriesEpisodes(
+      key: ValueKey('addon-series:${title.id}'),
+      client: widget.client, uri: widget.uri, manifest: widget.manifest,
+      title: title, tmdbId: widget.tmdbId,
+      episodeCatalog: widget.episodeCatalog, episodeMetadata: widget.episodeMetadata,
+      watchedStore: widget.watchedStore,
+      playableBuilder: (episode) => _playable(episode.id,
+          '${title.name} · T${episode.season} E${episode.episode}'),
+    ) : null;
+    // As in the local series screen: on TV put the episode shelf beside the
+    // poster (inside the supplied header); on phones keep it below the ficha.
+    final episodesInHeader = series != null && MareaTv.enabled &&
+        widget.headerBuilder != null;
+    final Widget actions = title.type == 'movie'
+        ? _playable(title.id, title.name)
+        : series != null && MareaTv.enabled && widget.headerBuilder != null
+            ? series : const SizedBox.shrink();
     final header = widget.headerBuilder?.call(actions);
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -61,45 +81,9 @@ class _AddonTitleDetailsState extends State<AddonTitleDetails> {
           ],
           const SizedBox(height: 16), actions,
         ],
-        if (title.type == 'series')
-          Padding(padding: const EdgeInsets.all(20), child:
-          FutureBuilder<List<AddonEpisode>>(future: _episodes, builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const LinearProgressIndicator();
-            }
-            if (snapshot.hasError) {
-              return const Text('No se pudieron consultar los episodios del addon.');
-            }
-            final episodes = snapshot.data ?? const <AddonEpisode>[];
-            if (episodes.isEmpty) {
-              return const Text('El addon no proporciona una lista de episodios compatible.');
-            }
-            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (final season in episodes.map((e) => e.season).toSet())
-                ExpansionTile(
-                  title: Text('Temporada $season'),
-                  initiallyExpanded: season == episodes.first.season,
-                  children: [
-                    for (final episode in episodes.where((e) => e.season == season)) ...[
-                      ListTile(title: Text('${episode.episode}. ${episode.title}'),
-                          trailing: Icon(_selectedEpisode == episode.id
-                              ? Icons.expand_less : Icons.expand_more),
-                          onTap: () => setState(() => _selectedEpisode =
-                              _selectedEpisode == episode.id ? null : episode.id)),
-                      // Resolve exactly one explicitly selected episode. Never
-                      // enumerate the streams for all episodes on opening a series.
-                      if (_selectedEpisode == episode.id)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                          child: _playable(episode.id,
-                              '${title.name} · T$season E${episode.episode}'),
-                        ),
-                    ],
-                  ],
-                ),
-            ]);
-          }),
-          ),
+        if (series != null && !episodesInHeader) ...[
+          const SizedBox(height: 16), series,
+        ],
       ]),
     );
   }

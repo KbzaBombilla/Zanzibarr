@@ -78,19 +78,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('First item'), findsNothing);
     await tester.enterText(find.byKey(const ValueKey('addon-install-url')), _url);
-    await tester.tap(find.byKey(const ValueKey('addon-connect')));
-    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('addon-connect')));
+      for (var i = 0; i < 100; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        if (find.text('First item').evaluate().isNotEmpty) break;
+      }
+    });
     expect(find.text('Authorized test catalog'), findsOneWidget);
     expect(find.text('First item'), findsOneWidget);
     expect(find.text('Second item'), findsOneWidget);
     expect(calls, hasLength(2));
     final more = find.text('Cargar más');
     await tester.ensureVisible(more);
-    await tester.tap(more);
-    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(more);
+      for (var i = 0; i < 100; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        if (find.text('3 títulos').evaluate().isNotEmpty) break;
+      }
+    });
     expect(calls, hasLength(3));
     expect(calls.last.path, endsWith('/skip=2.json'));
     expect(find.text('3 títulos'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

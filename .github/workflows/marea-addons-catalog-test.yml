@@ -1,6 +1,6 @@
 name: Marea add-on catalog test
 
-# Development-only read-only catalog support. No release or R2 writes.
+# Development-only combined catalog and compatible direct playback. No release or R2 writes.
 on:
   push:
     branches:

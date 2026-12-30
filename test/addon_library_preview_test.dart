@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:zanzibarr/library/addon_catalog_client.dart';
+import 'package:zanzibarr/library/addon_catalog_session.dart';
 import 'package:zanzibarr/library/addon_library_preview.dart';
 
 const _url = 'https://addon.example/private-config/manifest.json';
@@ -23,6 +24,7 @@ http.Response _json(Object value, [int status = 200]) =>
     http.Response(jsonEncode(value), status, headers: {'content-type': 'application/json'});
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('validates HTTPS manifest URL and uses declared catalog only', () async {
     final calls = <Uri>[];
     final client = AddonCatalogClient(client: MockClient((request) async {
@@ -55,6 +57,102 @@ void main() {
     await expectLater(client.manifest(AddonCatalogClient.parseManifestUrl(_url)),
       throwsA(isA<AddonCatalogException>().having((e) => e.message,'message',contains('límite'))));
     expect(calls, 1);
+  });
+
+
+  test('matches only stable IDs and media type, not a title collision', () {
+    const title = AddonTitle(id: 'tt12345', type: 'movie', name: 'Same title', tmdbId: 7);
+    expect(title.matches(mediaType: 'movie', imdb: 'tt12345'), isTrue);
+    expect(title.matches(mediaType: 'movie', tmdb: 7), isTrue);
+    expect(title.matches(mediaType: 'series', imdb: 'tt12345', tmdb: 7), isFalse);
+    expect(title.matches(mediaType: 'movie', imdb: 'tt99999', tmdb: 7), isFalse);
+    expect(title.matches(mediaType: 'movie'), isFalse);
+  });
+
+  test('paginates only declared catalogs and stops on a repeated page', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _url});
+    final calls = <Uri>[];
+    final client = AddonCatalogClient(client: MockClient((request) async {
+      calls.add(request.url);
+      if (request.url.path.endsWith('/manifest.json')) return _json(_manifest());
+      return _json({'metas': [
+        {'id':'fixture:1','type':'movie','name':'First'},
+      ]});
+    }));
+    final session = AddonCatalogSession(client: client);
+    addTearDown(session.dispose);
+    await session.restore();
+    expect(calls, hasLength(1));
+    expect(session.selected['movie']?.skip, isTrue);
+    await session.load('movie');
+    expect(session.next['movie'], 1);
+    await session.load('movie', append: true);
+    expect(session.titles['movie'], hasLength(1));
+    expect(session.next['movie'], isNull);
+    await session.load('movie', append: true);
+    expect(calls, hasLength(3));
+  });
+
+  test('a provider without skip is not probed for hidden pages', () async {
+    final calls = <Uri>[];
+    final client = AddonCatalogClient(client: MockClient((request) async {
+      calls.add(request.url);
+      if (request.url.path.endsWith('/manifest.json')) {
+        return _json({'name': 'Fixture', 'resources': ['catalog'], 'catalogs': [
+          {'type':'movie','id':'all','name':'All'}
+        ]});
+      }
+      return _json({'metas': List.generate(100, (i) =>
+        {'id':'fixture:$i','type':'movie','name':'Sample $i'})});
+    }));
+    final uri = AddonCatalogClient.parseManifestUrl(_url);
+    final manifest = await client.manifest(uri);
+    final page = await client.page(uri, manifest.catalogs.single);
+    expect(page.titles, hasLength(100));
+    expect(page.nextSkip, isNull);
+    await expectLater(client.page(uri, manifest.catalogs.single, skip: 100),
+        throwsA(isA<AddonCatalogException>()));
+    expect(calls, hasLength(2));
+  });
+
+  test('only selected declared resources resolve episodes and direct HTTPS media', () async {
+    final calls = <Uri>[];
+    final client = AddonCatalogClient(client: MockClient((request) async {
+      calls.add(request.url);
+      if (request.url.path.endsWith('/manifest.json')) {
+        return _json({'name':'Fixture', 'resources': [
+          'catalog',
+          {'name':'meta','types':['series'],'idPrefixes':['fixture:']},
+          {'name':'stream','types':['movie','series'],'idPrefixes':['fixture:']},
+        ], 'catalogs': []});
+      }
+      if (request.url.path.contains('/meta/')) {
+        return _json({'meta':{'id':'fixture:series','type':'series','videos':[
+          {'id':'fixture:series:2:1','title':'Episode 1','season':2,'episode':1},
+          {'id':'fixture:series:1:2','title':'Episode 2','season':1,'episode':2},
+        ]}});
+      }
+      return _json({'streams':[
+        {'url':'https://media.example/sample-1080.mp4','name':'1080p'},
+        {'url':'https://media.example/sample-4k.mp4','name':'4K'},
+        {'url':'http://media.example/unsafe.mp4','name':'Unsafe'},
+        {'url':'https://media.example/sample-headers.mp4',
+          'behaviorHints':{'proxyHeaders':{'request':{'Authorization':'fixture'}}}},
+        {'infoHash':'fixture'},
+      ]});
+    }));
+    final uri = AddonCatalogClient.parseManifestUrl(_url);
+    final manifest = await client.manifest(uri);
+    await expectLater(client.streams(uri, manifest, 'movie', 'other:1'),
+        throwsA(isA<AddonCatalogException>()));
+    expect(calls, hasLength(1));
+    const series = AddonTitle(id:'fixture:series', type:'series', name:'Sample');
+    final episodes = await client.episodes(uri, manifest, series);
+    expect(episodes.map((e) => e.season), [1,2]);
+    final streams = await client.streams(uri, manifest, 'series', episodes.first.id);
+    expect(calls, hasLength(3));
+    expect(calls.last.pathSegments, ['private-config','stream','series','fixture:series:1:2.json']);
+    expect(streams.map((s) => s.quality), [2160,1080]);
   });
 
   testWidgets('a configured addon displays its returned titles, not demo data', (tester) async {

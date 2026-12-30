@@ -3,8 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-/// Read-only Stremio manifest/catalog negotiation. No video, NZB, stream
-/// endpoints, credentials extraction, bulk enumeration or automatic retries.
+/// Standard Stremio catalog, metadata and direct HTTPS playback negotiation.
+/// No NZB exports, credential extraction, bulk enumeration or automatic retries.
 class AddonCatalogException implements Exception {
   const AddonCatalogException(this.message);
   final String message;
@@ -26,15 +26,50 @@ class AddonCatalog {
 }
 
 class AddonManifest {
-  const AddonManifest(this.name, this.catalogs);
+  const AddonManifest(this.name, this.catalogs, {this.resources = const []});
   final String name;
   final List<AddonCatalog> catalogs;
+  final List<AddonResource> resources;
+
+  bool supports(String resource, String type, String id) => resources.any((r) =>
+      r.name == resource && (r.types.isEmpty || r.types.contains(type)) &&
+      (r.prefixes.isEmpty || r.prefixes.any(id.startsWith)));
+}
+
+class AddonResource {
+  const AddonResource(this.name, this.types, this.prefixes);
+  final String name;
+  final List<String> types;
+  final List<String> prefixes;
+}
+
+class AddonEpisode {
+  const AddonEpisode(this.id, this.title, this.season, this.episode);
+  final String id;
+  final String title;
+  final int season;
+  final int episode;
+}
+
+class AddonStream {
+  const AddonStream(this.uri, this.label);
+  final Uri uri;
+  final String label;
+
+  int get quality {
+    final s = label.toLowerCase();
+    if (RegExp(r'2160p|\b4k\b|\buhd\b').hasMatch(s)) return 2160;
+    if (s.contains('1080p')) return 1080;
+    if (s.contains('720p')) return 720;
+    return 0;
+  }
 }
 
 class AddonTitle {
   const AddonTitle({
     required this.id, required this.type, required this.name,
     this.poster, this.description, this.releaseInfo,
+    this.imdbId, this.tmdbId, this.episodes = const [],
   });
   final String id;
   final String type;
@@ -42,6 +77,21 @@ class AddonTitle {
   final Uri? poster;
   final String? description;
   final String? releaseInfo;
+  final String? imdbId;
+  final int? tmdbId;
+  final List<AddonEpisode> episodes;
+
+  String? get identityImdb => imdbId ??
+      (RegExp(r'^tt[0-9]+$').hasMatch(id) ? id : null);
+  int? get identityTmdb => tmdbId ??
+      (id.startsWith('tmdb:') ? int.tryParse(id.substring(5)) : null);
+
+  /// Only merge verified IDs within the same media type. No title-only matches.
+  bool matches({required String mediaType, String? imdb, int? tmdb}) {
+    if (mediaType != type) return false;
+    if (identityImdb != null && imdb != null) return identityImdb == imdb;
+    return identityTmdb != null && tmdb != null && identityTmdb == tmdb;
+  }
 }
 
 class AddonPage {
@@ -139,7 +189,22 @@ class AddonCatalogClient {
           searchRequired: searchRequired));
       }
     }
-    return AddonManifest(name, List.unmodifiable(catalogs));
+    List<String> strings(Object? value) => value is List
+        ? value.whereType<String>().toList(growable: false) : const [];
+    final types = strings(data['types']);
+    final prefixes = strings(data['idPrefixes']);
+    final declarations = <AddonResource>[
+      if (resources is List)
+        for (final resource in resources)
+          if (resource is String)
+            AddonResource(resource, types, prefixes)
+          else if (resource is Map && resource['name'] is String)
+            AddonResource(resource['name'] as String,
+                resource['types'] == null ? types : strings(resource['types']),
+                resource['idPrefixes'] == null ? prefixes : strings(resource['idPrefixes'])),
+    ];
+    return AddonManifest(name, List.unmodifiable(catalogs),
+        resources: List.unmodifiable(declarations));
   }
 
   Future<AddonPage> page(Uri uri, AddonCatalog catalog,
@@ -172,7 +237,7 @@ class AddonCatalogClient {
     final metas = data['metas'];
     if (metas is! List) throw const AddonCatalogException('El addon no devolvió un catálogo válido.');
     final results = <String, AddonTitle>{};
-    for (final item in metas.take(200)) {
+    for (final item in metas) {
       if (item is! Map) continue;
       final id = _text(item['id']), name = _text(item['name']);
       final type = item['type'];
@@ -184,10 +249,81 @@ class AddonCatalogClient {
         id: id, type: type as String, name: name, poster: poster,
         description: _text(item['description'], limit: 2000),
         releaseInfo: _text(item['releaseInfo'], limit: 80),
+        imdbId: _text(item['imdb_id'] ?? item['imdbId']),
+        tmdbId: int.tryParse('${item['tmdb_id'] ?? item['tmdbId'] ?? ''}'),
+        episodes: _episodes(item['videos']),
       ));
     }
     return AddonPage(List.unmodifiable(results.values),
       catalog.skip && metas.isNotEmpty ? skip + metas.length : null);
+  }
+
+
+  List<AddonEpisode> _episodes(Object? value) {
+    if (value is! List) return const [];
+    final episodes = <String, AddonEpisode>{};
+    for (final entry in value.take(5000)) {
+      if (entry is! Map) continue;
+      final id = _text(entry['id'], limit: 300);
+      final season = int.tryParse('${entry['season']}');
+      final episode = int.tryParse('${entry['episode']}');
+      if (id == null || season == null || season < 0 ||
+          episode == null || episode < 1) continue;
+      episodes.putIfAbsent(id, () => AddonEpisode(id,
+          _text(entry['title']) ?? 'Episodio $episode', season, episode));
+    }
+    return episodes.values.toList()
+      ..sort((a,b) => a.season != b.season
+          ? a.season.compareTo(b.season) : a.episode.compareTo(b.episode));
+  }
+
+  Uri _resourceUri(Uri uri, String resource, String type, String id) {
+    if (id.isEmpty || id == '.' || id == '..' || id.length > 300 ||
+        id.contains('/') || id.contains('\\')) {
+      throw const AddonCatalogException('Identificador de contenido no válido.');
+    }
+    final base = uri.pathSegments.take(uri.pathSegments.length - 1);
+    final path = [...base.map(Uri.encodeComponent), resource,
+      Uri.encodeComponent(type), '${Uri.encodeComponent(id)}.json'].join('/');
+    return Uri.parse('${uri.origin}/$path${uri.hasQuery ? '?'+uri.query : ''}');
+  }
+
+  Future<List<AddonEpisode>> episodes(Uri uri, AddonManifest manifest,
+      AddonTitle title) async {
+    if (title.episodes.isNotEmpty) return title.episodes;
+    if (!manifest.supports('meta', title.type, title.id)) return const [];
+    final data = await _get(_resourceUri(uri, 'meta', title.type, title.id));
+    final meta = data['meta'];
+    if (meta is! Map || meta['id'] != title.id || meta['type'] != title.type) {
+      throw const AddonCatalogException('El addon devolvió una ficha no compatible.');
+    }
+    return _episodes(meta['videos']);
+  }
+
+  /// Resolve only the selected item, through a declared resource. Accept
+  /// direct HTTPS media, not torrent, NZB, external apps or proxy credentials.
+  Future<List<AddonStream>> streams(Uri uri, AddonManifest manifest,
+      String type, String videoId) async {
+    if (!manifest.supports('stream', type, videoId)) {
+      throw const AddonCatalogException('Este addon no anuncia reproducción para este contenido.');
+    }
+    final data = await _get(_resourceUri(uri, 'stream', type, videoId));
+    final values = data['streams'];
+    if (values is! List) return const [];
+    final streams = <Uri, AddonStream>{};
+    for (final entry in values.take(100)) {
+      if (entry is! Map) continue;
+      final url = Uri.tryParse(_text(entry['url'], limit: 8192) ?? '');
+      if (url == null || url.scheme != 'https' || url.host.isEmpty ||
+          url.userInfo.isNotEmpty || url.hasFragment) continue;
+      final hints = entry['behaviorHints'];
+      if (hints is Map && hints['proxyHeaders'] != null) continue;
+      final label = [_text(entry['name']), _text(entry['title'] ?? entry['description'], limit: 500)]
+          .whereType<String>().join(' · ');
+      streams.putIfAbsent(url, () => AddonStream(url,
+          label.isEmpty ? 'Enlace directo' : label));
+    }
+    return streams.values.toList()..sort((a,b) => b.quality.compareTo(a.quality));
   }
 
   void close() {

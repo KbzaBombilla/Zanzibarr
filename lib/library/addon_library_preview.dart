@@ -5,6 +5,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../theme/marea_theme.dart';
 import 'addon_catalog_client.dart';
+import 'addon_catalog_session.dart';
+import 'addon_title_details.dart';
 
 /// Enabled in the experimental addons build only, not in stable Marea.
 const addonsPreviewEnabled = bool.fromEnvironment('MAREA_ADDONS_PREVIEW');
@@ -20,7 +22,7 @@ class AddonLibraryPreviewScreen extends StatefulWidget {
 }
 
 class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
-  static const _key = 'marea.addons.private_manifest.v1';
+  static const _key = addonManifestStorageKey;
   late final AddonCatalogClient _client = widget.client ?? AddonCatalogClient();
   late final FlutterSecureStorage _storage =
       widget.storage ?? const FlutterSecureStorage();
@@ -123,8 +125,8 @@ class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
         for (final title in page.titles) '${title.type}:${title.id}': title,
       };
       setState(() {
+        _nextSkip = append && unique.length == _titles.length ? null : page.nextSkip;
         _titles = unique.values.toList(growable: false);
-        _nextSkip = page.nextSkip;
         _busy = false;
       });
     } on AddonCatalogException catch (error) {
@@ -179,33 +181,13 @@ class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
   }
 
   void _details(AddonTitle title) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24,0,24,24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(title.name, style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 8),
-              Text(title.releaseInfo ?? (title.type == 'series' ? 'Serie' : 'Película')),
-              if (title.description != null) ...[
-                const SizedBox(height: 12),
-                Text(title.description!),
-              ],
-              const SizedBox(height: 18),
-              Text('Fuente: ${_manifest?.name ?? 'Addon'}'),
-              const SizedBox(height: 8),
-              const Text('Versión de catálogo. La reproducción externa aún no está conectada.'),
-            ],
-          ),
-        ),
-      ),
-    );
+    final uri = _manifestUrl;
+    final manifest = _manifest;
+    if (uri == null || manifest == null) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => AddonTitleDetails(client: _client, uri: uri,
+          manifest: manifest, title: title),
+    ));
   }
 
   @override
@@ -296,6 +278,10 @@ class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
                       ],
                       const SizedBox(height: 12),
                       Text('${_titles.length} títulos',style: theme.textTheme.titleMedium),
+                      if (catalog?.skip == false)
+                        const Text('El proveedor no anuncia más páginas.'),
+                      if (_nextSkip != null)
+                        const Text('Títulos cargados hasta ahora. Hay más páginas disponibles.'),
                     ],
                     if (_busy) const Padding(padding: EdgeInsets.symmetric(vertical: 12),child: LinearProgressIndicator()),
                     if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),

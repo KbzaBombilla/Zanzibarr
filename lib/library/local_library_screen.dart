@@ -37,6 +37,9 @@ import 'saga_discovery_screen.dart';
 import 'saga_discovery.dart';
 import 'cinematic_home.dart';
 import 'addon_library_preview.dart';
+import 'addon_catalog_client.dart';
+import 'addon_catalog_session.dart';
+import 'addon_title_details.dart';
 
 /// "NZB kitaplığım": kitaplık klasöründeki (ve Windows/Linux'ta eklenen
 /// klasörlerdeki) NZB'leri afiş ızgarası olarak gösterir; dokununca oynatır.
@@ -84,6 +87,75 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
   late final LocalLibraryStore _store = widget.store ?? LocalLibraryStore.shared;
   late final MetadataService _metadata = widget.metadata ?? MetadataService.shared;
   final Map<String, Future<MediaMetadata?>> _meta = {};
+  AddonCatalogSession? _addons;
+  bool get _addonCatalogEnabled => addonsPreviewEnabled && widget.catalogHome &&
+      !widget.managementOnly && !MareaTv.enabled;
+
+  void _addonChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _restoreAddons() async {
+    final session = _addons;
+    if (session == null) return;
+    await session.restore();
+    if (mounted && _destination == 0) await _loadAddonInitial();
+  }
+
+  Future<void> _loadAddonInitial() async {
+    final session = _addons;
+    if (session == null || session.connecting || session.busy.isNotEmpty) return;
+    for (final type in ['movie', 'series']) {
+      if (!mounted || _destination != 0) return;
+      final catalog = session.selected[type];
+      if (catalog != null && !catalog.searchRequired &&
+          !session.titles.containsKey(type) && !session.errors.containsKey(type)) {
+        await session.load(type);
+        if (session.errors.containsKey(type)) break;
+      }
+    }
+  }
+
+  Future<void> _openAddons() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => const AddonLibraryPreviewScreen(),
+    ));
+    if (!mounted) return;
+    await _restoreAddons();
+    if (mounted && _addons?.manifest != null && _destination != 0) {
+      _selectDestination(0);
+    }
+  }
+
+  AddonTitle? _movieAddon(LocalLibraryItem item, [MediaMetadata? metadata]) {
+    final data = metadata ?? _resolved[_movieKey(item)];
+    for (final candidate in _addons?.titles['movie'] ?? const <AddonTitle>[]) {
+      if (candidate.matches(mediaType: 'movie', imdb: data?.imdbId,
+          tmdb: item.tmdbId ?? int.tryParse(data?.tmdbId ?? ''))) return candidate;
+    }
+    return null;
+  }
+
+  AddonTitle? _seriesAddon(LocalSeries item, [MediaMetadata? metadata]) {
+    final data = metadata ?? _resolved[_seriesKey(item)];
+    for (final candidate in _addons?.titles['series'] ?? const <AddonTitle>[]) {
+      if (candidate.matches(mediaType: 'series', imdb: data?.imdbId,
+          tmdb: item.tmdbId ?? int.tryParse(data?.tmdbId ?? ''))) return candidate;
+    }
+    return null;
+  }
+
+  void _openAddon(BuildContext pageContext, AddonTitle title) {
+    final session = _addons;
+    final uri = session?.uri;
+    final manifest = session?.manifest;
+    if (session == null || uri == null || manifest == null) return;
+    Navigator.of(pageContext).push(MaterialPageRoute<void>(
+      builder: (_) => AddonTitleDetails(client: session.client, uri: uri,
+          manifest: manifest, title: title),
+    ));
+  }
+
   List<LocalLibraryItem> _movies = const [];
   List<LocalSeries> _series = const [];
   bool _loading = true;
@@ -596,6 +668,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     ProfileSync.shared.changes.addListener(_onProfileChanged);
     WatchedEpisodeStore.changes.addListener(_onWatchedChanged);
     unawaited(_refreshWatched());
+    if (_addonCatalogEnabled) {
+      _addons = AddonCatalogSession()..addListener(_addonChanged);
+      unawaited(_restoreAddons());
+    }
     if (widget.catalogHome && _store.supportsSyncFolder) {
       _syncTimer = Timer.periodic(const Duration(seconds: 30),
           (_) => unawaited(_pollFolder()));
@@ -615,6 +691,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     // Yalnızca kendi oluşturduğumuz servisi kapatırız.
     WidgetsBinding.instance.removeObserver(this);
     _homeTint.dispose();
+    _addons?.removeListener(_addonChanged);
+    _addons?.dispose();
     LocalLibraryStore.changes.removeListener(_onLibraryChanged);
     AccountService.changes.removeListener(_onProfileChanged);
     ProfileSync.shared.changes.removeListener(_onProfileChanged);
@@ -1151,6 +1229,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         metadata: metadata,
         versions: versions,
         onPlay: _play,
+        addonAction: _addons == null ? null : (ctx, data) {
+          final title = _movieAddon(item, data);
+          return title == null ? null : () => _openAddon(ctx, title);
+        },
         onRemove: _confirmRemove,
         favorite: _isMovieFavorite(item),
         onFavorite: () => _toggleFavorite(_movieFavorite(item),
@@ -1166,6 +1248,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           series: series,
           metadata: _seriesMeta(series),
           onPlay: _play,
+          addonAction: _addons == null ? null : (ctx, data) {
+            final title = _seriesAddon(series, data);
+            return title == null ? null : () => _openAddon(ctx, title);
+          },
           onActions: _showActions,
           favorite: _isSeriesFavorite(series),
           onFavorite: () => _toggleSeriesFavorite(series),
@@ -1262,9 +1348,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     final l10n = AppLocalizations.of(context);
     final canImport = PlayerLauncher.supportsFileSelection && !_store.cloudOnly;
     final hasItems = _movies.isNotEmpty || _series.isNotEmpty;
+    final hasAddon = _addons?.manifest != null && _destination == 0;
 
     final showTabs =
-        !_loading && hasItems && _destination != 1 && _destination != _home;
+        !_loading && (hasItems || hasAddon) && _destination != 1 && _destination != _home;
     if (widget.managementOnly) {
       return Scaffold(
         appBar: AppBar(title: Text(_label('Gestionar biblioteca', 'Manage library'))),
@@ -1362,14 +1449,12 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
                       ? _label('Mi lista', 'My list')
                       : _store.isNativeTv ? _label('Biblioteca Cloud', 'Cloud library') : l10n.libraryCardTitle),
           actions: [
-            if (addonsPreviewEnabled && widget.catalogHome)
+            if (_addonCatalogEnabled)
               IconButton(
                 key: const ValueKey('open-addons-preview'),
                 tooltip: 'Addons',
                 icon: const Icon(Icons.extension_outlined),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => const AddonLibraryPreviewScreen(),
-                )),
+                onPressed: _openAddons,
               ),
             if (widget.onProfiles != null && widget.catalogHome && _destination == _home)
               IconButton(tooltip: _label('Cambiar de perfil', 'Switch profile'),
@@ -1428,8 +1513,8 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
           bottom: showTabs
               ? TabBar(
                   tabs: [
-                    Tab(text: '${l10n.libraryMovies} (${_tvCatalog && _destination == 2 ? _movieGroups().values.where((versions) => versions.any(_isMovieFavorite)).length : _movieGroups().length})'),
-                    Tab(text: '${l10n.librarySeries} (${_tvCatalog && _destination == 2 ? _seriesGroups().where(_isSeriesFavorite).length : _seriesGroups().length})'),
+                    if (hasAddon) Tab(text: l10n.libraryMovies) else Tab(text: '${l10n.libraryMovies} (${_tvCatalog && _destination == 2 ? _movieGroups().values.where((versions) => versions.any(_isMovieFavorite)).length : _movieGroups().length})'),
+                    if (hasAddon) Tab(text: l10n.librarySeries) else Tab(text: '${l10n.librarySeries} (${_tvCatalog && _destination == 2 ? _seriesGroups().where(_isSeriesFavorite).length : _seriesGroups().length})'),
                   ],
                 )
               : null,
@@ -1510,6 +1595,9 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     final theme = Theme.of(context);
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
+    }
+    if (_destination == 0 && _addons?.manifest != null) {
+      return _buildUnifiedCatalog(context, l10n);
     }
     if (_movies.isEmpty && _series.isEmpty) {
       return Center(
@@ -1634,6 +1722,157 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
     );
   }
 
+
+  Widget _buildUnifiedCatalog(BuildContext context, AppLocalizations l10n) {
+    final session = _addons!;
+    final view = _view();
+    final movies = view.movies;
+    final series = view.series;
+    final movieAddons = session.titles['movie'] ?? const <AddonTitle>[];
+    final seriesAddons = session.titles['series'] ?? const <AddonTitle>[];
+    final allMovies = _movieGroups().values.map((versions) => versions.first).toList();
+    final allSeries = _seriesGroups();
+    bool movieMatch(AddonTitle title, LocalLibraryItem item) {
+      final data = _resolved[_movieKey(item)];
+      return title.matches(mediaType: 'movie', imdb: data?.imdbId,
+          tmdb: item.tmdbId ?? int.tryParse(data?.tmdbId ?? ''));
+    }
+    bool seriesMatch(AddonTitle title, LocalSeries item) {
+      final data = _resolved[_seriesKey(item)];
+      return title.matches(mediaType: 'series', imdb: data?.imdbId,
+          tmdb: item.tmdbId ?? int.tryParse(data?.tmdbId ?? ''));
+    }
+    final movieOnly = movieAddons.where((title) =>
+        !allMovies.any((item) => movieMatch(title, item))).toList();
+    final seriesOnly = seriesAddons.where((title) =>
+        !allSeries.any((item) => seriesMatch(title, item))).toList();
+
+    int? yearOf(AddonTitle title) =>
+        int.tryParse(RegExp(r'[0-9]{4}').firstMatch(title.releaseInfo ?? '')?.group(0) ?? '');
+    bool visible(AddonTitle title) {
+      if (_resolutionFilter != null || _hdrFilter || _genreFilter != null) return false;
+      final year = yearOf(title);
+      if (_decadeFilter != null && (year == null || year ~/ 10 * 10 != _decadeFilter)) {
+        return false;
+      }
+      return title.name.toLowerCase().contains(_query.trim().toLowerCase());
+    }
+
+    final movieRows = <({String name, int? year, double? rating, Widget Function() tile})>[];
+    final seriesRows = <({String name, int? year, double? rating, Widget Function() tile})>[];
+    for (final item in movies) {
+      final versions = view.groups[_movieGroupKey(item)]!;
+      final data = _resolved[_movieKey(item)];
+      final both = movieAddons.any((title) => movieMatch(title, item));
+      movieRows.add((name: data?.title ?? item.title, year: data?.year ?? item.year,
+        rating: data?.tmdbRating, tile: () => _PosterTile(
+          key: ValueKey(_movieKey(item)), metadata: _movieMeta(item),
+          fallbackTitle: item.title,
+          subtitle: both ? 'Biblioteca + Addon' :
+              (versions.length > 1 ? _qualityCount(context, versions) : (data?.year ?? item.year)?.toString()),
+          icon: Icons.movie_outlined, onTap: () => _openMovie(item, versions),
+          onLongPress: versions.length == 1 ? () => _showActions(item) : null,
+        )));
+    }
+    for (final item in series) {
+      final data = _resolved[_seriesKey(item)];
+      final both = seriesAddons.any((title) => seriesMatch(title, item));
+      seriesRows.add((name: data?.title ?? _seriesTitle(item), year: data?.year,
+        rating: data?.tmdbRating, tile: () => _PosterTile(
+          key: ValueKey(_seriesKey(item)), metadata: _seriesMeta(item),
+          fallbackTitle: _seriesTitle(item),
+          subtitle: both ? 'Biblioteca + Addon' : _seriesSubtitle(item),
+          icon: Icons.tv_rounded, onTap: () => _openSeries(item),
+        )));
+    }
+
+    for (final title in [...movieOnly, ...seriesOnly].where(visible)) {
+      final row = (name: title.name, year: yearOf(title), rating: null as double?,
+        tile: () => _PosterTile(
+          key: ValueKey('addon:${title.type}:${title.id}'),
+          metadata: Future.value(MediaMetadata(
+            title: title.name, year: yearOf(title), posterPath: title.poster?.toString(),
+          )),
+          fallbackTitle: title.name, subtitle: 'Addon',
+          icon: title.type == 'movie' ? Icons.movie_outlined : Icons.tv_rounded,
+          onTap: () => _openAddon(context, title),
+        ));
+      (title.type == 'movie' ? movieRows : seriesRows).add(row);
+    }
+    int compare(({String name, int? year, double? rating, Widget Function() tile}) a,
+        ({String name, int? year, double? rating, Widget Function() tile}) b) {
+      final name = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      final value = switch (_sort) {
+        _LibrarySort.nameAsc => name,
+        _LibrarySort.nameDesc => -name,
+        _LibrarySort.yearDesc => (b.year ?? -1).compareTo(a.year ?? -1),
+        _LibrarySort.yearAsc => (a.year ?? 9999).compareTo(b.year ?? 9999),
+        _LibrarySort.rating => (b.rating ?? -1).compareTo(a.rating ?? -1),
+      };
+      return value == 0 ? name : value;
+    }
+    movieRows.sort(compare);
+    seriesRows.sort(compare);
+
+    Widget tab(String type, List<({String name, int? year, double? rating, Widget Function() tile})> rows) {
+      final catalog = session.selected[type];
+      final choices = session.manifest!.catalogs.where((c) => c.type == type).toList();
+      final busy = session.busy.isNotEmpty;
+      final loaded = session.titles[type]?.length ?? 0;
+      final more = session.next[type] != null;
+      final error = session.errors[type];
+      return Column(children: [
+        if (catalog != null)
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Expanded(child: DropdownButton<AddonCatalog>(
+                  value: catalog, isExpanded: true,
+                  items: [for (final c in choices)
+                    DropdownMenuItem(value: c, child: Text(c.name,
+                        overflow: TextOverflow.ellipsis))],
+                  onChanged: busy ? null : (value) {
+                    if (value != null) unawaited(session.select(type, value));
+                  },
+                )),
+                if (catalog.search)
+                  IconButton(icon: const Icon(Icons.search),
+                    tooltip: 'Buscar en el addon',
+                    onPressed: busy || _query.trim().isEmpty ? null :
+                        () => unawaited(session.load(type, search: _query))),
+                if (more)
+                  TextButton(onPressed: busy ? null :
+                      () => unawaited(session.load(type, append: true)),
+                      child: const Text('Cargar más')),
+                if ((!session.titles.containsKey(type) || (session.searches[type]?.isNotEmpty ?? false)) && !catalog.searchRequired)
+                  IconButton(icon: const Icon(Icons.refresh), tooltip: 'Cargar catálogo',
+                    onPressed: busy ? null : () => unawaited(session.load(type))),
+              ]),
+              Text('${rows.length} títulos visibles · $loaded del addon cargados',
+                  style: Theme.of(context).textTheme.bodySmall),
+              if (!catalog.skip)
+                const Text('El proveedor no anuncia paginación.'),
+              if (catalog.searchRequired && loaded == 0)
+                const Text('Escribe un título y pulsa la lupa del addon.'),
+              if (error != null) Text(error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              if (busy) const LinearProgressIndicator(minHeight: 2),
+            ]),
+          ),
+        Expanded(child: _grid(count: rows.length, emptyText: l10n.libraryTabEmpty,
+          builder: (index) => rows[index].tile())),
+      ]);
+    }
+
+    return Column(children: [
+      _libraryControls(context, movieRows.length, seriesRows.length,
+          view.movieTotal + movieOnly.length, view.seriesTotal + seriesOnly.length),
+      Expanded(child: TabBarView(children: [
+        tab('movie', movieRows), tab('series', seriesRows),
+      ])),
+    ]);
+  }
+
   void _selectDestination(int index) {
     if (index == 3) {
       if (!_busy && !_loading) unawaited(_openSettings());
@@ -1657,6 +1896,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
         }
       }
     });
+    if (index == 0) unawaited(_loadAddonInitial());
   }
 
   void _seeAll(int tab) {
@@ -1667,6 +1907,7 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       _catalogTab = tab;
       _catalogTabRequest++;
     });
+    unawaited(_loadAddonInitial());
   }
 
   String _greeting() {
@@ -2751,8 +2992,9 @@ class _FavoriteButtonState extends State<_FavoriteButton> {
 class _MovieDetailsScreen extends StatefulWidget {
   const _MovieDetailsScreen({required this.item, required this.metadata,
     required this.versions, required this.onPlay, required this.onRemove,
-    required this.favorite, required this.onFavorite});
+    required this.favorite, required this.onFavorite, this.addonAction});
   final LocalLibraryItem item;
+  final VoidCallback? Function(BuildContext, MediaMetadata?)? addonAction;
   final Future<MediaMetadata?> metadata;
   final List<LocalLibraryItem> versions;
   final Future<void> Function(LocalLibraryItem) onPlay;
@@ -2796,6 +3038,7 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
       builder: (context, snapshot) {
         final data = snapshot.data;
         final title = data?.title ?? widget.item.title;
+        final addon = widget.addonAction?.call(context, data);
         if (_versions.isNotEmpty &&
             !visibleQualityVersions(_versions).any((v) => v.nzbPath == _selected.nzbPath)) {
           _selected = _bestVersion(_versions);
@@ -2820,14 +3063,19 @@ class _MovieDetailsScreenState extends State<_MovieDetailsScreen> {
                   autofocus: MareaTv.enabled,
                   onPressed: _removing ? null : () => widget.onPlay(selected),
                   icon: const Icon(Icons.play_arrow_rounded),
-                  label: Text(AppLocalizations.of(context).play),
+                  label: Text(addon == null ? AppLocalizations.of(context).play : 'Biblioteca · Reproducir'),
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
                 )),
                 const SizedBox(width: 10),
                 _FavoriteButton(selected: widget.favorite,
                     onToggle: widget.onFavorite, compact: true),
               ]),
-              if (SendToTv.enabled && !CloudLibrary.isCloudPath(selected.nzbPath)) ...[
+              if (addon != null) ...[
+                 const SizedBox(height: 8),
+                 OutlinedButton.icon(onPressed: addon, icon: const Icon(Icons.extension_outlined),
+                     label: const Text('Addon · Ver enlaces')),
+               ],
+               if (SendToTv.enabled && !CloudLibrary.isCloudPath(selected.nzbPath)) ...[
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: _removing ? null : () => unawaited(showSendToTv(context,
@@ -2905,9 +3153,11 @@ class _SeriesScreen extends StatefulWidget {
     required this.onActions,
     required this.favorite,
     required this.onFavorite,
+    this.addonAction,
   });
 
   final LocalSeries series;
+  final VoidCallback? Function(BuildContext, MediaMetadata?)? addonAction;
   final Future<MediaMetadata?> metadata;
   final Future<void> Function(LocalLibraryItem item) onPlay;
   final Future<bool> Function(LocalLibraryItem item) onActions;
@@ -3309,6 +3559,7 @@ class _SeriesScreenState extends State<_SeriesScreen> {
       future: widget.metadata,
       builder: (context, snapshot) {
         final data = snapshot.data;
+        final addon = widget.addonAction?.call(context, data);
         final title =
             data?.title ??
             (widget.series.title.isNotEmpty
@@ -3334,6 +3585,10 @@ class _SeriesScreenState extends State<_SeriesScreen> {
                         : CrossAxisAlignment.center,
                     children: [
                     _FavoriteButton(selected: widget.favorite, onToggle: widget.onFavorite),
+                    if (addon != null) OutlinedButton.icon(onPressed: addon,
+                        icon: const Icon(Icons.extension_outlined),
+                        label: const Text('Addon · Ver episodios')),
+                    if (addon != null) const Text('Biblioteca · Episodios guardados'),
                     // The series trailer, never an episode's.
                     CastilianTrailerButton(mediaType: 'tv',
                         tmdbId: widget.series.tmdbId ?? int.tryParse(data?.tmdbId ?? ''),

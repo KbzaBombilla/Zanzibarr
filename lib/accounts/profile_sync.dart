@@ -186,18 +186,23 @@ class ProfileSync {
 
 /// Capture the profile for a complete read-modify-write.
 class ProfilePlaybackStorage implements PlayerPreferenceStorage {
-  ProfilePlaybackStorage._();
+  ProfilePlaybackStorage._([this._fixed]);
   static final shared=ProfilePlaybackStorage._();
+  final _CapturedProfile? _fixed;
+  /// Bind a detail/player to the account profile which opened it.
+  static Future<ProfilePlaybackStorage> captureActive() async =>
+      ProfilePlaybackStorage._(_CapturedProfile(await shared._sync.profile()));
   final _guest=FlutterSecurePlayerPreferenceStorage();
   final _sync=ProfileSync.shared;
   static final _zoneKey=Object();
   Future<T> withScope<T>(Future<T> Function() task) async {
-    final p=await _sync.profile();
+    final p=_fixed == null ? await _sync.profile() : _fixed.profile;
     return runZoned(task,zoneValues:{_zoneKey:_CapturedProfile(p)});
   }
   Future<AccountProfile?> _profile() async {
     final c=Zone.current[_zoneKey];
     if (c is _CapturedProfile) return c.profile;
+    if (_fixed != null) return _fixed.profile;
     return _sync.profile();
   }
   String _kind(String key)=>key.contains('watched_episodes')?'watched':'progress';

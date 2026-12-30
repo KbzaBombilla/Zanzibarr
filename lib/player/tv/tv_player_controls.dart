@@ -25,6 +25,7 @@ class TvPlayerControls extends StatelessWidget {
     required this.volumeSupported,
     required this.audioTracks,
     required this.subtitleEnabled,
+    this.subtitlesSupported = true,
     required this.playButtonFocusNode,
     required this.onClose,
     required this.onTogglePlay,
@@ -52,6 +53,7 @@ class TvPlayerControls extends StatelessWidget {
   final bool volumeSupported;
   final List<VideoAudioTrack> audioTracks;
   final bool subtitleEnabled;
+  final bool subtitlesSupported;
   final FocusNode playButtonFocusNode;
   final VoidCallback onClose;
   final VoidCallback onTogglePlay;
@@ -268,7 +270,7 @@ class TvPlayerControls extends StatelessWidget {
                             ),
                         ],
                       ),
-                    IconButton(
+                    if (subtitlesSupported) IconButton(
                       tooltip: l10n.subtitleTrack,
                       onPressed: onToggleSubtitles,
                       icon: Icon(
@@ -277,7 +279,7 @@ class TvPlayerControls extends StatelessWidget {
                             : Icons.subtitles_outlined,
                       ),
                     ),
-                    IconButton(
+                    if (subtitlesSupported) IconButton(
                       tooltip: l10n.subtitleSearchTooltip,
                       onPressed: onSearchSubtitles,
                       icon: const Icon(Icons.travel_explore_rounded),

@@ -12,6 +12,7 @@ import 'package:zanzibarr/player/player_launcher.dart';
 import 'package:zanzibarr/player/player_keyboard_controls.dart';
 import 'package:zanzibarr/player/up_next_overlay.dart';
 import 'package:zanzibarr/player/tv/tv_audio_tracks.dart';
+import 'package:zanzibarr/player/tv/tv_direct_video_player.dart';
 import 'package:zanzibarr/player/tv/tv_platform.dart';
 import 'package:zanzibarr/player/tv/tv_player_controls.dart';
 import 'package:zanzibarr/player/tv/tv_player_screen.dart';
@@ -100,6 +101,106 @@ void main() {
       PlayerLauncher.register(nzbBuilder, fileSelection: true);
     },
   );
+
+  test('direct HTTPS capability does not enable TV file/trailer playback', () {
+    Widget nzbBuilder({
+      Key? key,
+      required String nzbPath,
+      String? initialEntryKey,
+      tabProfile,
+      VoidCallback? onRequestClose,
+    }) => Text(nzbPath);
+
+    PlayerLauncher.register(nzbBuilder, fileSelection: false,
+      directVideoBuilder: (uri, title, onError) => Text(title));
+    addTearDown(() => PlayerLauncher.register(nzbBuilder, fileSelection: true));
+    expect(PlayerLauncher.supportsDirectVideo, isTrue);
+    expect(PlayerLauncher.createLocalVideo(Uri.file('/tmp/trailer.mp4'),
+        onError: () {}), isNull);
+    expect(PlayerLauncher.createDirectVideo(Uri.parse('http://media.example.test/test'),
+        title: 'fixture', onError: () {}), isNull);
+    expect(PlayerLauncher.createDirectVideo(Uri.parse('https://user:pass@media.example.test/test'),
+        title: 'fixture', onError: () {}), isNull);
+    expect(PlayerLauncher.createDirectVideo(Uri.parse('https://media.example.test/test#bad'),
+        title: 'fixture', onError: () {}), isNull);
+    expect(PlayerLauncher.createDirectVideo(Uri.parse('https://media.example.test/test'),
+        title: 'fixture', onError: () {}), isA<Text>());
+  });
+
+  testWidgets('webOS selected HTTPS stream opens natively, uses panel and Back',
+      (tester) async {
+    final oldTv = MareaTv.enabled;
+    MareaTv.enabled = true;
+    addTearDown(() => MareaTv.enabled = oldTv);
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final video = _FakeVideoPlatform()
+      ..audioSupported = false
+      ..rejectAudioOptions = true;
+    platform_interface.VideoPlayerPlatform.instance = video;
+    WebOsVideoPlatform.install();
+    final selected = Uri.parse('https://media.example.test/fixture.mp4');
+    var errors = 0;
+    Widget nzbBuilder({
+      Key? key,
+      required String nzbPath,
+      String? initialEntryKey,
+      tabProfile,
+      VoidCallback? onRequestClose,
+    }) => Text(nzbPath);
+    PlayerLauncher.register(nzbBuilder, fileSelection: false,
+      directVideoBuilder: (uri, title, onError) => TvDirectVideoPlayer(
+        uri: uri, title: title, platform: TvPlatform.webos, onError: onError,
+      ));
+    addTearDown(() => PlayerLauncher.register(nzbBuilder, fileSelection: true));
+    await tester.pumpWithL10n(Scaffold(body: Builder(builder: (context) =>
+      Center(child: FilledButton(onPressed: () {
+        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
+          MareaTvScale(nativeVideoAware: true, child: Scaffold(
+            body: PlayerLauncher.createDirectVideo(selected, title: 'Direct fixture',
+              onError: () { errors++; }),
+          )),
+        ));
+      }, child: const Text('Open fixture'))),
+    )));
+    expect(video.playCalls, 0);
+    await tester.tap(find.text('Open fixture'));
+    for (var i = 0; i < 16; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    expect(video.requestedUris, [selected.toString()]);
+    expect(video.playCalls, greaterThan(0));
+    expect(video.volumeCalls, 0);
+    expect(video.mixCalls, 0);
+    expect(errors, 0);
+    expect(MareaTv.nativeVideoOwners.value, 1);
+    expect(tester.getSize(find.byType(VideoPlayer)), const Size(1920, 1080));
+    expect(tester.getSize(find.byType(TvPlayerControls)), const Size(1280, 720));
+    expect(find.text('Direct fixture'), findsOneWidget);
+    expect(find.byIcon(Icons.subtitles_outlined), findsNothing);
+    expect(find.byIcon(Icons.volume_up_rounded), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+    final before = video.pauseCalls;
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump();
+    expect(video.pauseCalls, before + 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.goBack);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    expect(find.text('Open fixture'), findsOneWidget);
+    expect(find.byType(VideoPlayer), findsNothing);
+    expect(MareaTv.nativeVideoOwners.value, 0);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
+  });
 
   group('TvPlayerScreen with fake Rust and video backends', () {
     late _FakeVideoPlatform video;
@@ -521,6 +622,7 @@ class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
   Duration position = Duration.zero;
   final selectedAudioTrackIds = <int, String>{};
   final seekTargets = <Duration>[];
+  final requestedUris = <String>[];
   final _events = <int, StreamController<platform_interface.VideoEvent>>{};
   var _nextId = 1;
 
@@ -529,6 +631,7 @@ class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
 
   @override
   Future<int?> create(platform_interface.DataSource dataSource) async {
+    if (dataSource.uri != null) requestedUris.add(dataSource.uri!);
     final id = _nextId++;
     _events[id] = StreamController<platform_interface.VideoEvent>();
     return id;

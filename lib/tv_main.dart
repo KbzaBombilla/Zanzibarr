@@ -8,6 +8,7 @@ import 'theme/holiday_effects.dart';
 import 'player/player_launcher.dart';
 import 'player/tv/tv_platform.dart';
 import 'player/tv/tv_player_screen.dart';
+import 'player/tv/tv_direct_video_player.dart';
 import 'player/tv/webos_video_platform.dart';
 import 'remote/remote_receiver.dart';
 import 'remote/device_setup_settings.dart';
@@ -28,6 +29,11 @@ void main() {
       platform: platform,
     ),
     fileSelection: false,
+    directVideoBuilder: platform == TvPlatform.webos
+        ? (uri, title, onError) => TvDirectVideoPlayer(
+            uri: uri, title: title, platform: platform, onError: onError,
+          )
+        : null,
   );
 
   final debugNzb = Platform.environment['ZANZIBARR_DEBUG_NZB'];

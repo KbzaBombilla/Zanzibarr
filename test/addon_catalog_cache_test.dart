@@ -1,0 +1,217 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:zanzibarr/library/addon_catalog_cache.dart';
+import 'package:zanzibarr/library/addon_catalog_client.dart';
+import 'package:zanzibarr/library/addon_catalog_session.dart';
+
+const _manifestUrl = 'https://catalog.example/private-fixture-token/manifest.json';
+const _storage = FlutterSecureStorage();
+const _accountKey = 'marea.accounts.session.v1';
+
+http.Response _json(Object value, {int status = 200, Map<String,String> headers = const {}}) =>
+    http.Response(jsonEncode(value), status, headers: {'content-type': 'application/json', ...headers});
+
+Map<String, dynamic> _manifest({bool skip = true}) => {
+  'name': 'Fixture',
+  'resources': ['catalog', 'stream'],
+  'catalogs': [
+    {'type': 'movie', 'id': 'all', 'name': 'All',
+      if (skip) 'extra': [{'name': 'skip'}]},
+    {'type': 'series', 'id': 'search', 'name': 'Search',
+      'extra': [{'name': 'search', 'isRequired': true}, {'name': 'skip'}]},
+  ],
+};
+
+Map<String, dynamic> _meta(String id, {String? poster}) => {
+  'id': 'fixture:$id', 'type': 'movie', 'name': 'Fixture $id',
+  if (poster != null) 'poster': poster,
+};
+
+Map<String, dynamic> _page(List<Map<String, dynamic>> values) => {'metas': values};
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('automatically advances declared pages and persists the cursor, never stream/search resources', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_cache_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cache = AddonCatalogCache(directory: dir);
+    final calls = <String>[];
+    final client = AddonCatalogClient(client: MockClient((req) async {
+      calls.add(req.url.path);
+      if (req.url.path.endsWith('manifest.json')) return _json(_manifest());
+      if (req.url.path.endsWith('skip=2.json')) {
+        return _json(_page([_meta('3', poster: 'https://image.tmdb.org/t/p/w342/poster.jpg')]));
+      }
+      if (req.url.path.endsWith('skip=3.json')) return _json(_page([]));
+      return _json(_page([_meta('1', poster: 'https://private.example/a?token=unsafe'), _meta('2')]));
+    }));
+    final first = AddonCatalogSession(client: client, cache: cache,
+      maxPagesPerSync: 1, pageInterval: Duration.zero);
+    await first.restore();
+    await first.syncCatalogs();
+    expect(first.knownTitles('movie').map((i) => i.id), ['fixture:1', 'fixture:2']);
+    expect(first.next['movie'], 2);
+    expect(calls, hasLength(2));
+    first.dispose();
+
+    final second = AddonCatalogSession(client: client, cache: cache, pageInterval: Duration.zero);
+    addTearDown(second.dispose);
+    await second.restore();
+    expect(second.knownTitles('movie'), hasLength(2));
+    expect(second.next['movie'], 2);
+    await second.syncCatalogs();
+    expect(second.knownTitles('movie'), hasLength(3));
+    expect(second.next['movie'], isNull);
+    expect(calls, [
+      '/private-fixture-token/manifest.json',
+      '/private-fixture-token/catalog/movie/all.json',
+      '/private-fixture-token/manifest.json',
+      '/private-fixture-token/catalog/movie/all/skip=2.json',
+      '/private-fixture-token/catalog/movie/all/skip=3.json',
+    ]);
+    final data = (await dir.list(recursive: true).where((f) => f is File).cast<File>().toList()).single;
+    final serialized = await data.readAsString();
+    expect(serialized, isNot(contains('private-fixture-token')));
+    expect(serialized, isNot(contains('private.example')));
+    expect(serialized, isNot(contains('/stream/')));
+    expect(serialized, contains('image.tmdb.org'));
+  });
+
+  test('cached snapshot survives offline and refresh only replaces at true end', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_refresh_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cache = AddonCatalogCache(directory: dir);
+    var phase = 0;
+    final gate = Completer<void>();
+    final reached = Completer<void>();
+    final client = AddonCatalogClient(client: MockClient((req) async {
+      if (req.url.path.endsWith('manifest.json')) {
+        return phase == 1 ? _json({}, status: 503) : _json(_manifest());
+      }
+      if (req.url.path.endsWith('skip=1.json')) {
+        if (phase == 2) {
+          if (!reached.isCompleted) reached.complete();
+          await gate.future;
+        }
+        return _json(_page([]));
+      }
+      return _json(_page([_meta(phase == 2 ? 'new' : 'old')]));
+    }));
+    final first = AddonCatalogSession(client: client, cache: cache, pageInterval: Duration.zero);
+    await first.restore();
+    await first.syncCatalogs();
+    expect(first.knownTitles('movie').single.id, 'fixture:old');
+    first.dispose();
+    phase = 1;
+    final offline = AddonCatalogSession(client: client, cache: cache, pageInterval: Duration.zero);
+    await offline.restore();
+    expect(offline.knownTitles('movie').single.id, 'fixture:old');
+    expect(offline.connectionError, isNotNull);
+    expect(offline.manifest?.supports('stream','movie','fixture:old'), isFalse);
+    offline.dispose();
+    phase = 2;
+    final next = AddonCatalogSession(client: client, cache: cache, pageInterval: Duration.zero);
+    addTearDown(next.dispose);
+    await next.restore();
+    final sync = next.syncCatalogs(refresh: true);
+    await reached.future;
+    expect(next.knownTitles('movie').map((i) => i.id), containsAll(['fixture:old','fixture:new']));
+    gate.complete();
+    await sync;
+    expect(next.knownTitles('movie').single.id, 'fixture:new');
+  });
+
+  test('rate-limit cooldown is durable and duplicate pages terminate', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_limit_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cache = AddonCatalogCache(directory: dir);
+    var calls = 0;
+    final client = AddonCatalogClient(client: MockClient((req) async {
+      calls++;
+      if (req.url.path.endsWith('manifest.json')) return _json(_manifest());
+      if (req.url.path.endsWith('skip=1.json')) {
+        return _json({}, status: 429, headers:{'retry-after':'3600'});
+      }
+      return _json(_page([_meta('1')]));
+    }));
+    final first = AddonCatalogSession(client: client, cache: cache, pageInterval: Duration.zero);
+    await first.restore();
+    await first.syncCatalogs();
+    expect(first.knownTitles('movie'), hasLength(1));
+    expect(first.next['movie'], 1);
+    expect(calls, 3);
+    first.dispose();
+    final next = AddonCatalogSession(client: client, cache: cache, pageInterval: Duration.zero);
+    addTearDown(next.dispose);
+    await next.restore();
+    await next.syncCatalogs();
+    expect(next.knownTitles('movie'), hasLength(1));
+    expect(next.connectionError, contains('límite'));
+    expect(calls, 3);
+  });
+
+  test('same addon URL cannot cross an account session boundary', () async {
+    String account(String id) => jsonEncode({'endpoint': 'https://accounts.example',
+      'token': List.filled(64,'a').join(), 'sessionId': id});
+    FlutterSecureStorage.setMockInitialValues({
+      addonManifestStorageKey: _manifestUrl,
+      _accountKey: account('11111111-1111-1111-1111-111111111111'),
+    });
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_scope_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cache = AddonCatalogCache(directory: dir);
+    final client = AddonCatalogClient(client: MockClient((req) async {
+      if (req.url.path.endsWith('manifest.json')) return _json(_manifest(skip:false));
+      return _json(_page([_meta('account-a')]));
+    }));
+    final session = AddonCatalogSession(client: client, cache: cache, pageInterval: Duration.zero);
+    addTearDown(session.dispose);
+    await session.restore();
+    await session.syncCatalogs();
+    final priorScope = session.scopeKey;
+    expect(session.knownTitles('movie'), hasLength(1));
+    await _storage.write(key: _accountKey,
+      value: account('22222222-2222-2222-2222-222222222222'));
+    await session.restoreIfChanged();
+    expect(session.scopeKey, isNot(priorScope));
+    expect(session.knownTitles('movie'), isEmpty);
+  });
+  test('a completed 1590-title snapshot reopens complete instead of resetting to the first page', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_large_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cache = AddonCatalogCache(directory: dir);
+    var pages = 0;
+    final client = AddonCatalogClient(client: MockClient((req) async {
+      if (req.url.path.endsWith('manifest.json')) return _json(_manifest());
+      pages++;
+      final skip = int.tryParse(RegExp(r'skip=(\d+)').firstMatch(req.url.path)?.group(1) ?? '') ?? 0;
+      final count = (1590 - skip).clamp(0, 400).toInt();
+      return _json(_page(List.generate(count, (i) => _meta('${skip + i}'))));
+    }));
+    final first = AddonCatalogSession(client: client, cache: cache, pageInterval: Duration.zero);
+    await first.restore();
+    await first.syncCatalogs();
+    expect(first.knownTitles('movie'), hasLength(1590));
+    expect(pages, 5);
+    first.dispose();
+    final next = AddonCatalogSession(client: client, cache: cache, pageInterval: Duration.zero);
+    addTearDown(next.dispose);
+    await next.restore();
+    expect(next.knownTitles('movie'), hasLength(1590));
+    await next.syncCatalogs();
+    expect(next.knownTitles('movie'), hasLength(1590));
+    expect(pages, 5);
+  });
+
+}

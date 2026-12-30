@@ -12,6 +12,7 @@ import 'accounts/profile_picker_screen.dart';
 import 'accounts/profile_sync.dart';
 import 'l10n/app_localizations.dart';
 import 'library/local_library_screen.dart';
+import 'library/addon_library_preview.dart';
 import 'library/local_library.dart';
 import 'library/cloud_library.dart';
 import 'metadata/metadata_service.dart';
@@ -627,6 +628,13 @@ class _HomeScreenState extends State<HomeScreen> {
             title: Text(es ? 'Gestión de biblioteca' : 'Library management'),
             onTap: () => Navigator.pop(sheetContext, 'library'),
           ),
+          if (addonsPreviewEnabled)
+            ListTile(
+              leading: const Icon(Icons.extension_outlined),
+              title: Text(es ? 'Fuentes de contenido' : 'Content sources'),
+              subtitle: Text(es ? 'Configurar addon' : 'Configure addon'),
+              onTap: () => Navigator.pop(sheetContext, 'addons'),
+            ),
           ListTile(
             leading: const Icon(Icons.settings_rounded),
             title: Text(es ? 'Proveedor y reproductor' : 'Provider and player'),
@@ -640,6 +648,8 @@ class _HomeScreenState extends State<HomeScreen> {
       await Navigator.of(context).push(_fadeRoute(LocalLibraryScreen(
         onPlay: (path) => _openPath(path), managementOnly: true,
       )));
+    } else if (choice == 'addons' && addonsPreviewEnabled) {
+      await Navigator.of(context).push(_fadeRoute(const AddonLibraryPreviewScreen()));
     } else if (choice == 'settings') {
       await Navigator.of(context).push(_fadeRoute(
         SettingsScreen(uiPreferences: widget.uiPreferences),
@@ -656,6 +666,9 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'library'),
             child: Text(es ? 'Cuenta y biblioteca Cloud' : 'Account and cloud library')),
+          if (addonsPreviewEnabled && PlayerLauncher.supportsDirectVideo)
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'addons'),
+              child: Text(es ? 'Fuentes de contenido' : 'Content sources')),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'settings'),
             child: Text(es ? 'Proveedor y reproductor' : 'Provider and player')),
         ],
@@ -666,6 +679,9 @@ class _HomeScreenState extends State<HomeScreen> {
       await Navigator.of(context).push(_fadeRoute(LocalLibraryScreen(
         onPlay: (path) => _openPath(path), managementOnly: true,
       )));
+    } else if (choice == 'addons' && addonsPreviewEnabled &&
+        PlayerLauncher.supportsDirectVideo) {
+      await Navigator.of(context).push(_fadeRoute(const AddonLibraryPreviewScreen()));
     } else if (choice == 'settings') {
       await Navigator.of(context).push(_fadeRoute(SettingsScreen(uiPreferences: widget.uiPreferences)));
     }
@@ -1842,4 +1858,3 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     );
   }
 }
-

@@ -47,11 +47,21 @@ void main() {
         metadata: metadata,
         onPlay: (_) async {},
       )));
-      for (var i = 0; i < 50; i++) {
+      // Keep the real async file scan and metadata tasks running until
+      // the catalog is ready, not just until the first cached poster appears.
+      final deadline = DateTime.now().add(const Duration(seconds: 8));
+      while (DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pump();
-        if (find.text('Example Movie').evaluate().isNotEmpty) break;
+        if (find.text('Example Movie').evaluate().isNotEmpty &&
+            find.byType(LinearProgressIndicator).evaluate().isEmpty &&
+            find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+          break;
+        }
       }
+      expect(find.text('Example Movie'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
     });
     await tester.pumpAndSettle();
     final search = find.widgetWithText(OutlinedButton, 'Search by title...');

@@ -91,6 +91,7 @@ flutter-webos build webos \
   --target lib/tv_main.dart \
   --target-arch arm \
   --dart-define=ZANZIBARR_TV_OS=webos \
+  --dart-define="MAREA_ADDONS_PREVIEW=${MAREA_ADDONS_PREVIEW:-false}" \
   --dart-define="MAREA_ACCOUNTS_URL=${MAREA_ACCOUNTS_URL:-}" \
   -j"$(getconf _NPROCESSORS_ONLN)"
 

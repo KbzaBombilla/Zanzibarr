@@ -1,0 +1,184 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:zanzibarr/library/addon_catalog_client.dart';
+import 'package:zanzibarr/library/addon_catalog_session.dart';
+import 'package:zanzibarr/library/local_library.dart';
+import 'package:zanzibarr/library/local_library_screen.dart';
+import 'package:zanzibarr/metadata/metadata_service.dart';
+import 'package:zanzibarr/player/player_launcher.dart';
+import 'package:zanzibarr/theme/marea_tv.dart';
+import 'package:zanzibarr/tv_focus.dart';
+
+import 'l10n_test_helper.dart';
+
+http.Response _json(Object value, [int status = 200]) =>
+    http.Response(jsonEncode(value), status,
+        headers: {'content-type': 'application/json'});
+
+void main() {
+  testWidgets('TV merges known page into home and grid, with focused explicit playback',
+      (tester) async {
+    final oldTv = MareaTv.enabled;
+    MareaTv.enabled = true;
+    addTearDown(() => MareaTv.enabled = oldTv);
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    FlutterSecureStorage.setMockInitialValues({
+      addonManifestStorageKey: 'https://addon.example/fixture/manifest.json',
+      'metadata.enabled': 'false',
+    });
+    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+    final requests = <Uri>[];
+    final mockHttp = MockClient((req) async {
+      requests.add(req.url);
+      final path = req.url.path;
+      if (path.endsWith('/manifest.json')) {
+        return _json({
+          'name': 'Fixture',
+          'resources': ['catalog', 'stream'],
+          'catalogs': [
+            {'type': 'movie', 'id': 'all', 'name': 'All'},
+            {'type': 'series', 'id': 'all', 'name': 'All'},
+          ],
+        });
+      }
+      if (path.endsWith('/catalog/movie/all.json')) {
+        return _json({'metas': [
+          {'type': 'movie', 'id': 'tmdb:804150', 'name': 'Duplicate fixture'},
+          {'type': 'movie', 'id': 'fixture:external', 'name': 'AAA External'},
+        ]});
+      }
+      if (path.endsWith('/catalog/series/all.json')) {
+        return _json({'metas': []});
+      }
+      if (req.url.pathSegments.contains('stream')) {
+        return _json({'streams': [
+          {'url': 'https://media.example/fixture.mp4', 'name': '1080p'},
+        ]});
+      }
+      return _json({}, 404);
+    });
+    addTearDown(mockHttp.close);
+    final client = AddonCatalogClient(client: mockHttp);
+    final session = AddonCatalogSession(client: client);
+    final root = Directory.systemTemp.createTempSync('marea_tv_addons_');
+    addTearDown(() => tester.runAsync(() async {
+      for (var i = 0; i < 20; i++) {
+        try {
+          if (root.existsSync()) root.deleteSync(recursive: true);
+          return;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
+    }));
+    final library = Directory('${root.path}/nzb_library')..createSync();
+    File('${library.path}/m1.nzb').writeAsStringSync('<nzb/>');
+    File('${library.path}/m1.manifest.json').writeAsStringSync(
+      '{"files":[{"original_name":"Example Movie (2023) [tmdbid=804150] 1080p.mkv","size":1}]}',
+    );
+    final metadata = MetadataService(persistCache: false);
+    addTearDown(metadata.dispose);
+    final played = <Uri>[];
+    var libraryPlayed = 0;
+    Widget nzbBuilder({
+      Key? key,
+      required String nzbPath,
+      String? initialEntryKey,
+      tabProfile,
+      VoidCallback? onRequestClose,
+    }) => Text(nzbPath);
+    PlayerLauncher.register(nzbBuilder, fileSelection: false,
+      directVideoBuilder: (uri, title, onError) {
+        played.add(uri);
+        return Text('Native fixture: $title');
+      });
+    addTearDown(() => PlayerLauncher.register(nzbBuilder, fileSelection: true));
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.runAsync(() async {
+      final app = l10nTestApp(LocalLibraryScreen(
+        catalogHome: true,
+        cinematicHome: true,
+        televisionHome: true,
+        addonSession: session,
+        cinematicTrendLoader: () async => <int>[],
+        store: LocalLibraryStore(directory: root),
+        metadata: metadata,
+        onPlay: (_) async { libraryPlayed++; },
+      )) as MaterialApp;
+      await tester.pumpWidget(MaterialApp(
+        navigatorKey: navigator,
+        localizationsDelegates: app.localizationsDelegates,
+        supportedLocales: app.supportedLocales,
+        locale: app.locale,
+        builder: (_, child) => TvRemoteNavigation(navigatorKey: navigator, child: child!),
+        home: app.home,
+      ));
+      final deadline = DateTime.now().add(const Duration(seconds: 8));
+      while (DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        if (session.knownTitles('movie').length == 2 &&
+            find.text('Example Movie').evaluate().isNotEmpty &&
+            find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+      }
+      expect(session.knownTitles('movie').length, 2);
+    });
+
+    await tester.pumpAndSettle();
+    // The external card is on the normal TV movie shelf, not an addon route.
+    expect(find.byKey(const ValueKey('addon:movie:fixture:external')), findsOneWidget);
+    expect(find.byKey(const ValueKey('addon:movie:tmdb:804150')), findsNothing);
+    expect(find.text('Example Movie'), findsWidgets);
+    expect(requests.where((u) => u.pathSegments.contains('stream')), isEmpty);
+    await tester.tap(find.widgetWithText(TextButton, 'Movies'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('addon:movie:fixture:external')), findsOneWidget);
+    expect(find.byKey(const ValueKey('addon:movie:tmdb:804150')), findsNothing);
+    final search = find.widgetWithText(OutlinedButton, 'Search by title...');
+    tester.widget<OutlinedButton>(search).focusNode!.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'TV first movie');
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(requests.where((u) => u.pathSegments.contains('stream')), isEmpty);
+    await tester.runAsync(() async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Reproducir'));
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        if (find.text('Elegir calidad').evaluate().isNotEmpty) break;
+      }
+      expect(find.text('Elegir calidad'), findsOneWidget);
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Reproducir').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Native fixture: AAA External'), findsOneWidget);
+    expect(played, [Uri.parse('https://media.example/fixture.mp4')]);
+    expect(libraryPlayed, 0);
+    expect(requests.where((u) => u.pathSegments.contains('stream')).length, 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.goBack, platform: 'web',
+        physicalKey: PhysicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Native fixture: AAA External'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.goBack, platform: 'web',
+        physicalKey: PhysicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('addon:movie:fixture:external')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+}

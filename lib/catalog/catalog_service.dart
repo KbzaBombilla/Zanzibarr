@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../metadata/metadata_service.dart'
     show MetadataSettings, MetadataSettingsStore;
 import '../settings/http_user_agent.dart';
+import '../network/trusted_http_client.dart';
 
 /// Bir bölümün indexer sorgu kodu: `S01E02`.
 String episodeCode(int season, int episode) =>
@@ -399,7 +400,7 @@ class CatalogEpisode {
 class CatalogService {
   CatalogService({MetadataSettingsStore? store, http.Client? client})
     : _store = store ?? MetadataSettingsStore(),
-      _client = client ?? http.Client(),
+      _client = client ?? createMareaHttpClient(),
       _ownsClient = client == null;
 
   final MetadataSettingsStore _store;

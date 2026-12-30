@@ -8,6 +8,9 @@ import 'package:http/testing.dart';
 import 'package:zanzibarr/library/addon_catalog_client.dart';
 import 'package:zanzibarr/library/addon_catalog_session.dart';
 import 'package:zanzibarr/library/addon_library_preview.dart';
+import 'package:zanzibarr/library/addon_title_details.dart';
+import 'package:zanzibarr/library/quality_pills.dart';
+import 'package:zanzibarr/player/player_launcher.dart';
 
 const _url = 'https://addon.example/private-config/manifest.json';
 
@@ -165,6 +168,144 @@ void main() {
     expect(higherResolutionAddon(streams, 1080)?.quality, 2160);
     expect(higherResolutionAddon(streams, 2160), isNull);
     expect(higherResolutionAddon([streams[1]], 0), isNull);
+  });
+
+  test('stream quality shows only provider-announced metadata', () async {
+    final client = AddonCatalogClient(client: MockClient((request) async => _json({
+      'streams': [
+        {'url':'https://media.example/first.mp4',
+          'name':'2160p HDR10+ HEVC 51.1 GB'},
+        {'url':'https://media.example/second.mp4','name':'1080p H.264',
+          'behaviorHints': {'videoSize': 6 * (1 << 30)}},
+        {'url':'https://media.example/4k-hdr.mp4','name':'HEVC'},
+      ],
+    })));
+    final manifest = const AddonManifest('Fixture', [],
+        resources: [AddonResource('stream', ['movie'], [])]);
+    final streams = await client.streams(Uri.parse(_url), manifest, 'movie', 'fixture:1');
+    expect(streams.map((s) => s.quality), [2160,1080,0]);
+    expect(streams.first.hdrLabel, 'HDR10+');
+    expect(streams.first.codecLabel, 'HEVC');
+    expect(streams.first.announcedSizeLabel, '51.1 GB');
+    expect(streams[1].codecLabel, 'H.264');
+    expect(streams[1].announcedSizeBytes, 6 * (1 << 30));
+    expect(streams.last.hdrLabel, isNull);
+    expect(streams.last.announcedSizeLabel, isNull);
+    expect(streams.last.announcedSizeBytes, isNull);
+  });
+
+  testWidgets('external movie details show library-style quality cards and choose without playing',
+      (tester) async {
+    final calls = <Uri>[];
+    final client = AddonCatalogClient(client: MockClient((request) async {
+      calls.add(request.url);
+      return _json({'streams': [
+        {'url':'https://media.example/4k.mp4','name':'4K HDR10 51.1 GB'},
+        {'url':'https://media.example/1080a.mp4','name':'1080p 5.8 GB'},
+        {'url':'https://media.example/1080b.mp4','name':'1080p alternate HEVC'},
+      ]});
+    }));
+    final played = <Uri>[];
+    Widget nzbBuilder({
+      Key? key,
+      required String nzbPath,
+      String? initialEntryKey,
+      tabProfile,
+      VoidCallback? onRequestClose,
+    }) => Text(nzbPath);
+    PlayerLauncher.register(nzbBuilder, fileSelection: true,
+      localVideoBuilder: (uri, onError) {
+        played.add(uri);
+        return const Text('Synthetic player');
+      });
+    addTearDown(() => PlayerLauncher.register(nzbBuilder, fileSelection: true));
+    tester.view.physicalSize = const Size(390,844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const manifest = AddonManifest('Fixture', [],
+        resources: [AddonResource('stream', ['movie'], [])]);
+    await tester.runAsync(() async {
+      await tester.pumpWidget(MaterialApp(home: AddonTitleDetails(
+        client: client, uri: Uri.parse(_url), manifest: manifest,
+        title: const AddonTitle(id: 'fixture:movie', type: 'movie', name: 'External movie'),
+        headerBuilder: (actions) => Padding(padding: const EdgeInsets.only(top: 80),
+            child: actions),
+      )));
+      for (var i = 0; i < 100; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        if (find.byType(MediaQualityPill).evaluate().length == 2) break;
+      }
+    });
+    expect(calls, hasLength(1));
+    expect(calls.single.pathSegments, ['private-config','stream','movie','fixture:movie.json']);
+    expect(played, isEmpty);
+    expect(find.text('4K'), findsOneWidget);
+    expect(find.text('1080p'), findsOneWidget);
+    expect(find.text('HDR10 · 51.1 GB'), findsOneWidget);
+    expect(find.text('5.8 GB'), findsOneWidget);
+    expect(find.text('Elegir calidad (2) ›'), findsOneWidget);
+    final fourK = find.byKey(const ValueKey('addon-quality:2160:hdr'));
+    final hd = find.byKey(const ValueKey('addon-quality:1080:standard'));
+    expect(tester.widget<MediaQualityPill>(fourK).selected, isTrue);
+    await tester.tap(hd);
+    await tester.pumpAndSettle();
+    expect(tester.widget<MediaQualityPill>(hd).selected, isTrue);
+    expect(played, isEmpty);
+    await tester.tap(find.text('Elegir calidad (2) ›'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1080p alternate HEVC'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Seleccionar'));
+    await tester.pumpAndSettle();
+    expect(played, isEmpty);
+    expect(calls, hasLength(1));
+    expect(find.text('HEVC'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Reproducir'));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic player'), findsOneWidget);
+    expect(played, [Uri.parse('https://media.example/1080b.mp4')]);
+    expect(calls, hasLength(1));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('external series gets quality metadata only for the selected episode',
+      (tester) async {
+    final calls = <Uri>[];
+    final client = AddonCatalogClient(client: MockClient((request) async {
+      calls.add(request.url);
+      return _json({'streams': [
+        {'url':'https://media.example/episode.mp4','name':'1080p'},
+      ]});
+    }));
+    const manifest = AddonManifest('Fixture', [],
+        resources: [AddonResource('stream', ['series'], [])]);
+    const title = AddonTitle(id:'fixture:series', type:'series', name:'External series',
+        episodes: [
+          AddonEpisode('fixture:series:1:1','Pilot',1,1),
+          AddonEpisode('fixture:series:1:2','Second',1,2),
+        ]);
+    await tester.pumpWidget(MaterialApp(home: AddonTitleDetails(
+      client: client, uri: Uri.parse(_url), manifest: manifest, title: title,
+    )));
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('1. Pilot'));
+      for (var i = 0; i < 100; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        if (find.byType(MediaQualityPill).evaluate().isNotEmpty) break;
+      }
+    });
+    expect(calls, hasLength(1));
+    expect(calls.single.pathSegments.last, 'fixture:series:1:1.json');
+    expect(find.text('1080p'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Reproducir'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(calls, hasLength(1));
   });
 
   testWidgets('a configured addon displays its returned titles, not demo data', (tester) async {

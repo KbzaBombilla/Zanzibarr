@@ -11,6 +11,7 @@ import 'package:zanzibarr/library/addon_catalog_client.dart';
 import 'package:zanzibarr/library/addon_catalog_session.dart';
 import 'package:zanzibarr/library/local_library.dart';
 import 'package:zanzibarr/library/local_library_screen.dart';
+import 'package:zanzibarr/library/quality_pills.dart';
 import 'package:zanzibarr/metadata/metadata_service.dart';
 import 'package:zanzibarr/player/player_launcher.dart';
 import 'package:zanzibarr/theme/marea_tv.dart';
@@ -61,7 +62,8 @@ void main() {
       }
       if (req.url.pathSegments.contains('stream')) {
         return _json({'streams': [
-          {'url': 'https://media.example/fixture.mp4', 'name': '1080p'},
+          {'url': 'https://media.example/fixture-4k.mp4', 'name': '4K HDR10 51.1 GB'},
+          {'url': 'https://media.example/fixture.mp4', 'name': '1080p 5.8 GB'},
         ]});
       }
       return _json({}, 404);
@@ -149,25 +151,31 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'TV first movie');
-    await tester.sendKeyEvent(LogicalKeyboardKey.select);
-    await tester.pumpAndSettle();
-    expect(requests.where((u) => u.pathSegments.contains('stream')), isEmpty);
+    // Opening the detail now intentionally resolves its announced qualities,
+    // but no media/player is opened until the explicit play action below.
     await tester.runAsync(() async {
-      await tester.tap(find.widgetWithText(FilledButton, 'Reproducir'));
-      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
       while (DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
-        await tester.pump();
-        if (find.text('Elegir calidad').evaluate().isNotEmpty) break;
+        await tester.pump(const Duration(milliseconds: 40));
+        if (find.byType(MediaQualityPill).evaluate().length == 2) break;
       }
-      expect(find.text('Elegir calidad'), findsOneWidget);
-      // Keep selection and the resolver's continuation in the same real
-      // async zone, and target the quality sheet rather than the detail button.
+      expect(find.byType(MediaQualityPill), findsNWidgets(2));
       await tester.pump(const Duration(milliseconds: 400));
-      final play = find.descendant(of: find.byType(BottomSheet),
-          matching: find.widgetWithText(FilledButton, 'Reproducir'));
-      expect(play, findsOneWidget);
-      await tester.tap(play);
+    });
+    expect(requests.where((u) => u.pathSegments.contains('stream')).length, 1);
+    expect(played, isEmpty);
+    expect(find.text('Elegir calidad (2) ›'), findsOneWidget);
+    final fourK = find.byKey(const ValueKey('addon-quality:2160:hdr'));
+    final hd = find.byKey(const ValueKey('addon-quality:1080:standard'));
+    expect(tester.widget<MediaQualityPill>(fourK).selected, isTrue);
+    await tester.tap(hd);
+    await tester.pumpAndSettle();
+    expect(tester.widget<MediaQualityPill>(hd).selected, isTrue);
+    expect(played, isEmpty);
+    await tester.runAsync(() async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Reproducir'));
       final playDeadline = DateTime.now().add(const Duration(seconds: 5));
       while (DateTime.now().isBefore(playDeadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 20));

@@ -54,17 +54,59 @@ class AddonEpisode {
 }
 
 class AddonStream {
-  const AddonStream(this.uri, this.label);
+  const AddonStream(this.uri, this.label, {this.announcedSizeBytes});
   final Uri uri;
   final String label;
 
+  /// Standard addon behaviorHints.videoSize, when explicitly provided.
+  /// It is metadata only; never probe the media URL to discover its size.
+  final int? announcedSizeBytes;
+
+  bool _mentions(String expression) {
+    final text = label.replaceAllMapped(
+      RegExp(r'((?:2160|1080|720|480)[pi]|4k)(?=(?:hdr|dovi|dv|hevc|[xh][. ]?26[45]))',
+          caseSensitive: false),
+      (m) => '${m.group(1)} ',
+    );
+    return RegExp(expression, caseSensitive: false).hasMatch(text);
+  }
+
   int get quality {
-    final s = label.toLowerCase();
-    if (RegExp(r'2160p|\b4k\b|\buhd\b').hasMatch(s)) return 2160;
-    if (s.contains('1080p')) return 1080;
-    if (s.contains('720p')) return 720;
+    if (_mentions(r'\b(?:2160\s*[pi]|4\s*k|u\s*hd|ultra\s*hd)\b|\b(?:3840|4096)\s*[x×]\s*2160\b')) return 2160;
+    if (_mentions(r'\b(?:1080\s*[pi]|fhd|full\s*hd)\b|\b1920\s*[x×]\s*1080\b')) return 1080;
+    if (_mentions(r'\b720\s*[pi]\b|\b1280\s*[x×]\s*720\b')) return 720;
+    if (_mentions(r'\b(?:480\s*[pi]|sd)\b')) return 480;
     return 0;
   }
+
+  /// Announced dynamic range only: a codec or a high resolution doesn't
+  /// imply HDR, and a provider may omit these details entirely.
+  String? get hdrLabel {
+    if (_mentions(r'\b(?:dv|dovi|dolby\s*vision)\b')) return 'DV';
+    if (_mentions(r'\bhdr10\+|\bhdr10plus\b')) return 'HDR10+';
+    if (_mentions(r'\bhdr10\b')) return 'HDR10';
+    if (_mentions(r'\bhdr\b')) return 'HDR';
+    if (_mentions(r'\bhlg\b')) return 'HLG';
+    return null;
+  }
+
+  String? get codecLabel {
+    if (_mentions(r'\b(?:hevc|[xh][. ]?\s*265)\b')) return 'HEVC';
+    if (_mentions(r'\b(?:avc|[xh][. ]?\s*264)\b')) return 'H.264';
+    if (_mentions(r'\bav1\b')) return 'AV1';
+    return null;
+  }
+
+  /// Keep the number/unit exactly as advertised rather than silently
+  /// converting GB to GiB; the UI may localize the decimal separator.
+  String? get announcedSizeLabel {
+    final match = RegExp(r'\b(\d{1,6}(?:[.,]\d{1,3})?)\s*([tgm]i?b)\b',
+        caseSensitive: false).firstMatch(label);
+    return match == null ? null :
+        '${match.group(1)} ${match.group(2)}';
+  }
+
+  String get qualityCategory => '$quality:${hdrLabel == null ? 'standard' : 'hdr'}';
 }
 
 class AddonTitle {
@@ -332,8 +374,11 @@ class AddonCatalogClient {
       if (hints is Map && hints['proxyHeaders'] != null) continue;
       final label = [_text(entry['name']), _text(entry['title'] ?? entry['description'], limit: 500)]
           .whereType<String>().join(' · ');
+      final rawSize = hints is Map ? hints['videoSize'] : null;
+      final size = rawSize is int && rawSize > 0 && rawSize <= (1 << 50)
+          ? rawSize : null;
       streams.putIfAbsent(url, () => AddonStream(url,
-          label.isEmpty ? 'Enlace directo' : label));
+          label.isEmpty ? 'Enlace directo' : label, announcedSizeBytes: size));
     }
     return streams.values.toList()..sort((a,b) => b.quality.compareTo(a.quality));
   }

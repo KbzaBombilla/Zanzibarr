@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 
@@ -13,47 +15,132 @@ class AddonCatalogCache {
   final Directory? _directory;
 
   static final Map<String, Future<void>> _pending = {};
-  static const maxBytes = 24 * 1024 * 1024;
-  static const maxTitles = 20000;
+  static const maxBytes = 24 * 1024 * 1024; // Legacy combined JSON size.
+  static const maxTitles = 20000; // Unchanged per-type safety limit.
+  static const maxCompressedBytes = 24 * 1024 * 1024;
+  static const maxDecodedBytes = 64 * 1024 * 1024;
 
-  Future<File> _file(String scope) async {
+  Future<Directory> _root(String scope) async {
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(scope)) {
       throw const FormatException('Invalid catalog cache scope');
     }
-    final root = _directory ?? await getApplicationSupportDirectory();
-    return File('${root.path}/marea_addon_catalog/v1/$scope.json');
+    return _directory ?? await getApplicationSupportDirectory();
   }
 
+  Future<File> _legacy(String scope) async =>
+      File('${(await _root(scope)).path}/marea_addon_catalog/v1/$scope.json');
+
+  Future<Directory> _directoryV2(String scope) async =>
+      Directory('${(await _root(scope)).path}/marea_addon_catalog/v2/$scope');
+
+  /// Existing valid v1 data remains readable during migration (including
+  /// a type not yet written in v2). V2 replaces only the matching type.
   Future<Map<String, dynamic>?> read(String scope) async {
-    final file = await _file(scope);
-    try { await _pending[file.path]; } catch (_) {}
-    if (!await file.exists()) return null;
-    if (await file.length() > maxBytes) return null;
-    final value = await jsonDecodeOffThread(await file.readAsString());
-    if (value is! Map<String, dynamic> || value['version'] != 1) return null;
-    return value;
+    final directory = await _directoryV2(scope);
+    try { await _pending[directory.path]; } catch (_) {}
+    final legacy = await _legacy(scope);
+    final catalogs = <String, dynamic>{};
+    var notBefore = 0;
+    var sawFile = false;
+    var valid = false;
+    var rateV2 = false;
+
+    for (final type in ['movie','series','rate']) {
+      final file = File('${directory.path}/$type.json.gz');
+      if (!await file.exists()) continue;
+      sawFile = true;
+      try {
+        if (await file.length() > maxCompressedBytes) continue;
+        final row = await runOffThread(_decodeSnapshot, await file.readAsBytes());
+        if (row['version'] != 2 || row['type'] != type) continue;
+        if (type == 'rate') {
+          if (row['notBefore'] is int) {
+            notBefore = row['notBefore'] as int;
+            rateV2 = true;
+            valid = true;
+          }
+        } else if (row['row'] is Map && row['row']['items'] is List) {
+          catalogs[type] = row['row'];
+          valid = true;
+        }
+      } catch (_) {
+        // Keep the valid legacy type if v2 could not be decoded.
+      }
+    }
+
+    // Once both independent type snapshots exist, no need to parse the
+    // old combined JSON on every startup. A v2 page is only written after
+    // the previous provider cooldown has elapsed. Keep v1 on disk intact.
+    if (!rateV2 || !catalogs.containsKey('movie') || !catalogs.containsKey('series')) {
+      if (await legacy.exists()) {
+        sawFile = true;
+        try {
+          if (await legacy.length() <= maxBytes) {
+            final raw = await jsonDecodeOffThread(await legacy.readAsString());
+            if (raw is Map<String, dynamic> && raw['version'] == 1) {
+              final rows = raw['catalogs'];
+              if (rows is Map) {
+                for (final type in ['movie', 'series']) {
+                  if (!catalogs.containsKey(type) && rows[type] is Map) catalogs[type] = rows[type];
+                }
+              }
+              if (!rateV2 && raw['notBefore'] is int) notBefore = raw['notBefore'] as int;
+              valid = true;
+            }
+          }
+        } catch (_) {
+          // A bad old file must not prevent use of independent valid v2 files.
+        }
+      }
+  
+    }
+    if (sawFile && !valid) throw const FormatException('Unreadable catalog cache');
+    if (!valid) return null;
+    return {'version': 2, 'notBefore': notBefore, 'catalogs': catalogs, 'v2Rate':rateV2};
   }
 
-  Future<void> write(String scope, Map<String, dynamic> value) async {
-    final file = await _file(scope);
-    await _serialize(file.path, () async {
+  /// Each page changes only one type. Compression and JSON encoding both
+  /// run outside the UI isolate; atomic replacement preserves the previous
+  /// valid checkpoint if the app closes or storage fails during a write.
+  /// Returns true only if a rare oversized row needed reduced descriptions.
+  Future<bool> writeType(String scope, String type, Map<String, dynamic> row) async {
+    if (type != 'movie' && type != 'series') throw const FormatException('Invalid catalog type');
+    final directory = await _directoryV2(scope);
+    var compact = false;
+    await _serialize(directory.path, () async {
+      final packed = await runOffThread(_encodeSnapshot,
+          <String, dynamic>{'version':2,'type':type,'row':row});
+      compact = packed.compact;
+      await _atomicWrite(File('${directory.path}/$type.json.gz'), packed.bytes);
+    });
+    return compact;
+  }
+
+  /// Cooldown is source-wide and does not rewrite either catalog snapshot.
+  Future<void> writeRateLimit(String scope, int notBefore) async {
+    final directory = await _directoryV2(scope);
+    await _serialize(directory.path, () async {
+      final packed = await runOffThread(_encodeSnapshot,
+          <String, dynamic>{'version':2, 'type':'rate','notBefore':notBefore});
+      await _atomicWrite(File('${directory.path}/rate.json.gz'), packed.bytes);
+    });
+  }
+
+  static Future<void> _atomicWrite(File file, Uint8List bytes) async {
     await file.parent.create(recursive: true);
-    final encoded = await jsonEncodeOffThread(value);
-    if (encoded.length > maxBytes) throw const FormatException('Catalog cache limit');
     final temp = File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
     try {
-      await temp.writeAsString(encoded, flush: true);
-      if (await temp.length() > maxBytes) throw const FormatException('Catalog cache limit');
+      await temp.writeAsBytes(bytes, flush:true);
       await temp.rename(file.path);
     } finally {
       if (await temp.exists()) await temp.delete();
     }
-    });
   }
 
   static Future<void> _serialize(String path, Future<void> Function() action) async {
     final previous = _pending[path];
-    final next = previous == null ? Future<void>.sync(action) : previous.then((_) => action(), onError: (Object _, StackTrace __) => action());
+    final next = previous == null ? Future<void>.sync(action) :
+        previous.then((_) => action(), onError: (Object _, StackTrace __) => action());
     _pending[path] = next;
     try { await next; } finally {
       if (identical(_pending[path], next)) _pending.remove(path);
@@ -61,11 +148,69 @@ class AddonCatalogCache {
   }
 
   Future<void> remove(String scope) async {
-    final file = await _file(scope);
-    await _serialize(file.path, () async {
-      if (await file.exists()) await file.delete();
+    final directory = await _directoryV2(scope);
+    final legacy = await _legacy(scope);
+    await _serialize(directory.path, () async {
+      if (await legacy.exists()) await legacy.delete();
+      if (await directory.exists()) await directory.delete(recursive:true);
     });
   }
+}
+
+/// Fast compression is sufficient because catalog field names/title text are
+/// repetitive. If an unusually large metadata payload exceeds either bound,
+/// retain IDs/titles and cursor with shorter details rather than lose progress.
+({Uint8List bytes, bool compact}) _encodeSnapshot(Map<String, dynamic> value) {
+  Uint8List? pack(Map<String,dynamic> input) {
+    final raw = utf8.encode(jsonEncode(input));
+    if (raw.length > AddonCatalogCache.maxDecodedBytes) return null;
+    final compressed = GZipCodec(level:1).encode(raw);
+    if (compressed.length > AddonCatalogCache.maxCompressedBytes) return null;
+    return Uint8List.fromList(compressed);
+  }
+
+  final full = pack(value);
+  if (full != null) return (bytes:full,compact:false);
+  final row = value['row'];
+  if (row is! Map || row['items'] is! List) throw const FormatException('Catalog cache limit');
+  for (final discardArt in [false,true]) {
+    final items = [
+      for (final raw in row['items'] as List)
+        if (raw is Map)
+          <String,dynamic>{
+            for (final entry in raw.entries)
+              if (entry.key is String && entry.key != 'description' &&
+                  (!discardArt || (entry.key != 'poster' && entry.key != 'releaseInfo')))
+                (entry.key as String): entry.value,
+          },
+    ];
+    final compact = pack({...value, 'row':{...row,'items':items}});
+    if (compact != null) return (bytes:compact,compact:true);
+  }
+  throw const FormatException('Catalog cache limit');
+}
+
+class _BoundedDecodeSink implements Sink<List<int>> {
+  final bytes = BytesBuilder(copy:false);
+  @override
+  void add(List<int> data) {
+    if (bytes.length + data.length > AddonCatalogCache.maxDecodedBytes) {
+      throw const FormatException('Catalog cache limit');
+    }
+    bytes.add(data);
+  }
+  @override
+  void close() {}
+}
+
+Map<String,dynamic> _decodeSnapshot(Uint8List input) {
+  final sink = _BoundedDecodeSink();
+  final decoder = gzip.decoder.startChunkedConversion(sink);
+  decoder.add(input);
+  decoder.close();
+  final value = jsonDecode(utf8.decode(sink.bytes.takeBytes()));
+  if (value is! Map<String,dynamic>) throw const FormatException('Invalid catalog cache');
+  return value;
 }
 
 bool _idSafe(String value) => value.isNotEmpty && value.length <= 300 &&

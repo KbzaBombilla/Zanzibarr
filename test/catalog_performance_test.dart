@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/library/addon_catalog_client.dart';
@@ -10,6 +12,8 @@ import 'package:zanzibarr/metadata/metadata_service.dart';
 import 'l10n_test_helper.dart';
 
 class _LibraryFixture extends LocalLibraryStore {
+  _LibraryFixture() : super(directory: Directory('/fixture'));
+  @override Future<String> syncSignature() async => 'fixture-signature';
   final items = const [
     LocalLibraryItem(nzbPath: '/fixture/one.nzb', releaseName: 'Local movie',
         title: 'Local movie', year: 2020, imported: false, tmdbId: 1),
@@ -39,26 +43,50 @@ class _MetadataFixture extends MetadataService {
 class _AddonFixture extends AddonCatalogSession {
   static const catalog = AddonCatalog(type: 'movie', id: 'fixture', name: 'Fixture',
       search: true, skip: true, searchRequired: false);
-  List<AddonTitle> movies = List.generate(12000, (i) =>
+  static const seriesCatalog = AddonCatalog(type: 'series', id: 'fixture-series', name: 'Fixture series',
+      search: true, skip: true, searchRequired: false);
+  List<AddonTitle> movies = List.generate(20098, (i) =>
       AddonTitle(id: 'tmdb:${i + 1}', type: 'movie', name: 'Movie ${i + 1}', tmdbId: i + 1));
+  List<AddonTitle> series = List.generate(9137, (i) =>
+      AddonTitle(id: 'tmdb:${i + 1}', type: 'series', name: 'Series ${i + 1}', tmdbId: i + 1));
   String scope = 'fixture-one';
   int syncCalls = 0;
+  int forcedSyncCalls = 0;
   @override String? get scopeKey => scope;
-  @override List<AddonTitle> knownTitles(String type) => type == 'movie' ? movies : const [];
+  @override List<AddonTitle> knownTitles(String type) => type == 'movie' ? movies : series;
   @override Future<void> restore() async {
     uri = Uri.parse('https://fixture.invalid/manifest.json');
-    manifest = const AddonManifest('Fixture', [catalog]);
+    manifest = const AddonManifest('Fixture', [catalog, seriesCatalog]);
     selected['movie'] = catalog;
+    selected['series'] = seriesCatalog;
     titles['movie'] = movies;
+    titles['series'] = series;
     notifyListeners();
   }
   @override Future<void> restoreIfChanged() async {}
-  @override Future<void> syncCatalogs({bool refresh = false}) async { syncCalls++; }
+  @override Future<void> syncCatalogs({bool refresh = false}) async {
+    syncCalls++;
+    if (refresh) forcedSyncCalls++;
+  }
+  void startBrowse() { syncing = true; notifyListeners(); }
+  void moreMovies(int id) {
+    busy.add('movie');
+    notifyListeners();
+    movies = [...movies, AddonTitle(id: 'tmdb:$id', type: 'movie',
+        name: 'Movie $id', tmdbId: id)];
+    titles['movie'] = movies;
+    notifyListeners();
+    busy.remove('movie');
+    notifyListeners();
+  }
+  void finishBrowse() { syncing = false; notifyListeners(); }
   @override void pauseSync() {}
   void switchScope() {
     scope = 'fixture-two';
     movies = const [AddonTitle(id: 'tmdb:12001', type: 'movie', name: 'Other profile', tmdbId: 12001)];
+    series = const [];
     titles['movie'] = movies;
+    titles['series'] = series;
     notifyListeners();
   }
 }
@@ -79,14 +107,36 @@ void main() {
     )));
     for (var i = 0; i < 80; i++) { await tester.pump(const Duration(milliseconds: 20)); }
     expect(session.syncCalls, greaterThan(0));
+    // Exercise the same home refresh callback a pull-to-refresh gesture uses.
+    final initialCalls = session.syncCalls;
+    final refresh = tester.widget<RefreshIndicator>(find.byType(RefreshIndicator).first);
+    await refresh.onRefresh();
+    await tester.pumpAndSettle();
+    expect(session.syncCalls, greaterThan(initialCalls));
+    expect(session.forcedSyncCalls, 0);
     // At most the visible hero/rail cards and local library are enriched.
     expect(metadata.exactLookups, lessThan(150));
     await tester.tap(find.bySemanticsLabel('Catalog'));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.byKey(const ValueKey('fused-catalog-count'))).data,
-        contains('12000 movies'));
+        contains('20098 movies · 9137 series'));
     expect(metadata.exactLookups, lessThan(200));
     expect(find.text('Cargar más títulos'), findsNothing);
+    // Background page notifications are batched while the current catalog
+    // stays playable. A completion notification publishes the latest count.
+    final count = find.byKey(const ValueKey('fused-catalog-count'));
+    session.startBrowse();
+    await tester.pump(const Duration(milliseconds: 20));
+    session.moreMovies(20099);
+    session.moreMovies(20100);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.widget<Text>(count).data, contains('20098 movies'));
+    await tester.pump(const Duration(milliseconds: 1600));
+    expect(tester.widget<Text>(count).data, contains('20100 movies'));
+    session.moreMovies(20101);
+    session.finishBrowse();
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(count).data, contains('20101 movies'));
     session.switchScope();
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.byKey(const ValueKey('fused-catalog-count'))).data,

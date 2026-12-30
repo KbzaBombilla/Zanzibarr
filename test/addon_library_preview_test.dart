@@ -5,7 +5,12 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:zanzibarr/accounts/account_service.dart';
+import 'package:zanzibarr/catalog/catalog_service.dart';
 import 'package:zanzibarr/library/addon_catalog_client.dart';
+import 'package:zanzibarr/library/addon_episode_watch.dart';
+import 'package:zanzibarr/player/media_preferences.dart';
+import 'package:zanzibarr/player/playback_history.dart';
 import 'package:zanzibarr/library/addon_catalog_session.dart';
 import 'package:zanzibarr/library/addon_library_preview.dart';
 import 'package:zanzibarr/library/addon_title_details.dart';
@@ -25,6 +30,19 @@ Map<String, dynamic> _manifest() => {
 
 http.Response _json(Object value, [int status = 200]) =>
     http.Response(jsonEncode(value), status, headers: {'content-type': 'application/json'});
+
+class _ProfileMemoryStorage implements PlayerPreferenceStorage {
+  String active = 'profile-a';
+  final profiles = <String, Map<String, String>>{};
+  Map<String, String> get _values => profiles.putIfAbsent(active, () => {});
+
+  @override
+  Future<String?> read(String key) async => _values[key];
+  @override
+  Future<void> write(String key, String value) async { _values[key] = value; }
+  @override
+  Future<void> delete(String key) async { _values.remove(key); }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -292,7 +310,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, isEmpty);
     await tester.runAsync(() async {
-      await tester.tap(find.text('1. Pilot'));
+      await tester.tap(find.byKey(const ValueKey('addon-episode:1:1')));
       for (var i = 0; i < 100; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pump();
@@ -306,6 +324,174 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     expect(calls, hasLength(1));
+  });
+
+  test('declared episode art, overview, dates and runtime are preserved without guesses', () async {
+    final client = AddonCatalogClient(client: MockClient((req) async => _json({
+      'meta': {'id': 'fixture:series', 'type': 'series', 'videos': [
+        {'id':'fixture:1', 'title':'Pilot', 'season':1, 'episode':1,
+          'thumbnail':'https://images.example/pilot.jpg',
+          'overview':'Declared synopsis', 'released':'2021-02-03T00:00:00Z',
+          'runtime':'42 min'},
+        {'id':'fixture:2', 'season':1, 'episode':2,
+          'thumbnail':'http://images.example/unsafe.jpg',
+          'released':'2021-02-31', 'runtime':-4},
+      ]},
+    })));
+    const manifest = AddonManifest('Fixture', [],
+        resources: [AddonResource('meta', ['series'], [])]);
+    const title = AddonTitle(id:'fixture:series', type:'series', name:'External series');
+    final episodes = await client.episodes(Uri.parse(_url), manifest, title);
+    expect(episodes.first.thumbnail, Uri.parse('https://images.example/pilot.jpg'));
+    expect(episodes.first.overview, 'Declared synopsis');
+    expect(episodes.first.airDate, '2021-02-03');
+    expect(episodes.first.runtimeMinutes, 42);
+    expect(episodes.first.titleAnnounced, isTrue);
+    expect(episodes.last.titleAnnounced, isFalse);
+    expect(episodes.last.thumbnail, isNull);
+    expect(episodes.last.overview, isNull);
+    expect(episodes.last.airDate, isNull);
+    expect(episodes.last.runtimeMinutes, isNull);
+  });
+
+  test('external watched keys isolate provider, title, season, episode and active profile', () async {
+    final storage = _ProfileMemoryStorage();
+    final watchedStore = WatchedEpisodeStore(storage: storage);
+    const manifest = AddonManifest('Fixture', [], id: 'public.fixture');
+    const title = AddonTitle(id:'fixture:series', type:'series', name:'External series');
+    const first = AddonEpisode('fixture:1','Pilot',1,1);
+    const second = AddonEpisode('fixture:2','Second',1,2);
+    AddonEpisodeWatchStore source(String url, AddonManifest m, AddonTitle t) =>
+        AddonEpisodeWatchStore(manifestUri: Uri.parse(url), manifest: m, title: t,
+            store: watchedStore);
+    final watch = source('https://addon.example/secret-a/manifest.json', manifest, title);
+    final key = watch.keyFor(first);
+    expect(key, startsWith(AddonEpisodeWatchStore.prefix));
+    expect(key, isNot(contains('secret-a')));
+    const anonymous = AddonManifest('Fixture', []);
+    expect(source('https://addon.example/secret-a/manifest.json',anonymous,title)
+        .keyFor(first), isNot(source('https://addon.example/secret-b/manifest.json',
+            anonymous,title).keyFor(first)));
+    expect(source('https://addon.example/secret-b/manifest.json', manifest, title)
+        .keyFor(first), key); // stable declared manifest ID, new configuration
+    expect(source('https://other.example/secret-a/manifest.json', manifest, title)
+        .keyFor(first), isNot(key));
+    expect(source('https://addon.example/secret-a/manifest.json', manifest,
+        const AddonTitle(id:'other:series',type:'series',name:'External series'))
+        .keyFor(first), isNot(key));
+    expect(watch.keyFor(second), isNot(key));
+    expect(watch.keyFor(const AddonEpisode('fixture:3','Pilot',2,1)), isNot(key));
+    await watchedStore.setPathsWatched({'/library/local.nzb':'Local'}, watched:true);
+    await watch.setWatched([first], watched:true);
+    expect(await watch.load(), {key});
+    storage.active = 'profile-b';
+    expect(await watch.load(), isEmpty);
+    await watch.setWatched([second], watched:true);
+    expect(await watch.load(), {watch.keyFor(second)});
+    storage.active = 'profile-a';
+    expect(await source('https://addon.example/secret-b/manifest.json',manifest,title)
+        .load(), {key});
+    await watch.setWatched([first], watched:false);
+    expect(await watch.load(), isEmpty);
+    expect((await watchedStore.load()).single.nzbPath, '/library/local.nzb');
+    storage.active = 'profile-b';
+    expect(await watch.load(), {watch.keyFor(second)});
+    expect(jsonEncode(storage.profiles), isNot(contains('secret-a')));
+    expect(jsonEncode(storage.profiles), isNot(contains('secret-b')));
+  });
+
+  testWidgets('series shows declared and exact season metadata, profile watched and no automatic streams',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'metadata.enabled': 'true',
+      'metadata.tmdbApiKey': 'fixture-only',
+    });
+    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+    final catalogCalls = <Uri>[];
+    final catalog = CatalogService(client: MockClient((req) async {
+      catalogCalls.add(req.url);
+      return _json({'episodes': [
+        {'season_number':1,'episode_number':1,'name':'Official pilot',
+          'overview':'Official synopsis','still_path':'/fixture.jpg',
+          'air_date':'2021-02-03','runtime':41},
+        {'season_number':1,'episode_number':99,'name':'Unavailable episode'},
+      ]});
+    }));
+    addTearDown(catalog.dispose);
+    final streams = <Uri>[];
+    final client = AddonCatalogClient(client: MockClient((req) async {
+      streams.add(req.url);
+      return _json({'streams':[
+        {'url':'https://media.example/episode.mp4','name':'1080p'},
+      ]});
+    }));
+    final storage = _ProfileMemoryStorage();
+    final watchedStore = WatchedEpisodeStore(storage: storage);
+    const manifest = AddonManifest('Fixture', [], id:'public.fixture',
+        resources:[AddonResource('stream',['series'],[])]);
+    final title = AddonTitle(id:'fixture:series',type:'series',name:'External series',
+        episodes:[
+          const AddonEpisode('fixture:series:1:1','Episodio 1',1,1,titleAnnounced:false),
+          AddonEpisode('fixture:series:1:2','Declared second',1,2,
+              thumbnail:Uri.parse('https://images.example/second.jpg'),
+              overview:'Declared synopsis',runtimeMinutes:38,airDate:'2021-02-10'),
+          const AddonEpisode('fixture:series:2:1','Next season',2,1),
+        ]);
+    await tester.runAsync(() async {
+      await tester.pumpWidget(MaterialApp(home: AddonTitleDetails(
+        client:client,uri:Uri.parse(_url),manifest:manifest,title:title,
+        tmdbId:42,episodeCatalog:catalog,watchedStore:watchedStore,
+      )));
+      for (var i = 0; i < 100; i++) {
+        await Future<void>.delayed(const Duration(milliseconds:20));
+        await tester.pump();
+        if (find.text('Official pilot').evaluate().isNotEmpty &&
+            find.text('0/3 watched').evaluate().isNotEmpty) break;
+      }
+    });
+    expect(find.text('Official pilot'),findsOneWidget);
+    expect(find.text('Official synopsis'),findsOneWidget);
+    expect(find.text('Declared synopsis'),findsOneWidget);
+    expect(find.textContaining('41 min'),findsOneWidget);
+    expect(find.text('Unavailable episode'),findsNothing);
+    expect(catalogCalls.map((u)=>u.path),['/3/tv/42/season/1']);
+    expect(streams,isEmpty);
+    final art = tester.widgetList<Image>(find.byType(Image))
+        .map((image)=>image.image).whereType<NetworkImage>().map((image)=>image.url);
+    expect(art,contains('https://image.tmdb.org/t/p/w185/fixture.jpg'));
+    expect(art,contains('https://images.example/second.jpg'));
+    final mark = find.byKey(const ValueKey('addon-watched:1:1'));
+    await tester.tap(mark);
+    await tester.pumpAndSettle();
+    expect(find.text('1/3 watched'),findsOneWidget);
+    expect(tester.widget<IconButton>(mark).tooltip,'Mark unwatched');
+    expect(streams,isEmpty);
+    storage.active='profile-b';
+    AccountService.changes.value++;
+    await tester.pumpAndSettle();
+    expect(find.text('0/3 watched'),findsOneWidget);
+    storage.active='profile-a';
+    AccountService.changes.value++;
+    await tester.pumpAndSettle();
+    expect(find.text('1/3 watched'),findsOneWidget);
+    await tester.tap(mark);
+    await tester.pumpAndSettle();
+    expect(find.text('0/3 watched'),findsOneWidget);
+    expect(tester.widget<IconButton>(mark).tooltip,'Mark watched');
+    expect(streams,isEmpty);
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('addon-episode:1:1')));
+      for (var i=0;i<100;i++) {
+        await Future<void>.delayed(const Duration(milliseconds:20));
+        await tester.pump();
+        if(find.byType(MediaQualityPill).evaluate().isNotEmpty) break;
+      }
+    });
+    expect(find.text('1080p'),findsOneWidget);
+    expect(streams.single.pathSegments.last,'fixture:series:1:1.json');
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(streams,hasLength(1));
   });
 
   testWidgets('a configured addon displays its returned titles, not demo data', (tester) async {

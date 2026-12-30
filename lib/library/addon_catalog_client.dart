@@ -34,8 +34,10 @@ class AddonCatalog {
 }
 
 class AddonManifest {
-  const AddonManifest(this.name, this.catalogs, {this.resources = const []});
+  const AddonManifest(this.name, this.catalogs, {this.resources = const [], this.id});
   final String name;
+  /// Stable public manifest identity when explicitly declared.
+  final String? id;
   final List<AddonCatalog> catalogs;
   final List<AddonResource> resources;
 
@@ -52,11 +54,19 @@ class AddonResource {
 }
 
 class AddonEpisode {
-  const AddonEpisode(this.id, this.title, this.season, this.episode);
+  const AddonEpisode(this.id, this.title, this.season, this.episode, {
+    this.thumbnail, this.overview, this.airDate, this.runtimeMinutes,
+    this.titleAnnounced = true,
+  });
   final String id;
   final String title;
   final int season;
   final int episode;
+  final Uri? thumbnail;
+  final String? overview;
+  final String? airDate;
+  final int? runtimeMinutes;
+  final bool titleAnnounced;
 }
 
 class AddonStream {
@@ -301,8 +311,11 @@ class AddonCatalogClient {
                 resource['types'] == null ? types : strings(resource['types']),
                 resource['idPrefixes'] == null ? prefixes : strings(resource['idPrefixes'])),
     ];
+    final rawId = data['id'];
+    final id = rawId is String && RegExp(r'^[A-Za-z0-9._-]{1,250}$').hasMatch(rawId)
+        ? rawId : null;
     return AddonManifest(name, List.unmodifiable(catalogs),
-        resources: List.unmodifiable(declarations));
+        resources: List.unmodifiable(declarations), id: id);
   }
 
   Future<AddonPage> page(Uri uri, AddonCatalog catalog,
@@ -371,8 +384,30 @@ class AddonCatalogClient {
       final episode = int.tryParse('${entry['episode']}');
       if (id == null || season == null || season < 0 ||
           episode == null || episode < 1) continue;
+      final title = _text(entry['title']) ?? _text(entry['name']);
+      final rawThumbnail = entry['thumbnail'];
+      final parsedThumbnail = rawThumbnail is String && rawThumbnail.length <= 2048
+          ? Uri.tryParse(rawThumbnail) : null;
+      final thumbnail = parsedThumbnail != null && parsedThumbnail.scheme == 'https' &&
+          parsedThumbnail.host.isNotEmpty && parsedThumbnail.userInfo.isEmpty &&
+          !parsedThumbnail.hasFragment ? parsedThumbnail : null;
+      final released = _text(entry['released'] ?? entry['airDate'] ?? entry['air_date']);
+      final date = released == null ? null : RegExp(r'^\d{4}-\d{2}-\d{2}').firstMatch(released)?.group(0);
+      final parsedDate = date == null ? null : DateTime.tryParse(date);
+      final airDate = date != null && parsedDate != null &&
+          parsedDate.toIso8601String().startsWith(date) ? date : null;
+      final rawRuntime = entry['runtimeMinutes'] ?? entry['runtime'];
+      final runtime = rawRuntime is int ? rawRuntime :
+          (rawRuntime is String
+              ? int.tryParse(RegExp(r'^(\d{1,4})\s*(?:min)?$', caseSensitive: false)
+                  .firstMatch(rawRuntime.trim())?.group(1) ?? '') : null);
       episodes.putIfAbsent(id, () => AddonEpisode(id,
-          _text(entry['title']) ?? 'Episodio $episode', season, episode));
+          title ?? 'Episodio $episode', season, episode,
+          titleAnnounced: title != null, thumbnail: thumbnail,
+          overview: _text(entry['overview'], limit: 4000) ??
+              _text(entry['description'], limit: 4000),
+          airDate: airDate,
+          runtimeMinutes: runtime != null && runtime > 0 && runtime <= 1440 ? runtime : null));
     }
     return episodes.values.toList()
       ..sort((a,b) => a.season != b.season

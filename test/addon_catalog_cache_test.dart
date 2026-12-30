@@ -77,8 +77,7 @@ void main() {
       '/private-fixture-token/catalog/movie/all/skip=2.json',
       '/private-fixture-token/catalog/movie/all/skip=3.json',
     ]);
-    final data = (await dir.list(recursive: true).where((f) => f is File).cast<File>().toList()).single;
-    final serialized = await data.readAsString();
+    final serialized = jsonEncode(await cache.read(second.scopeKey!));
     expect(serialized, isNot(contains('private-fixture-token')));
     expect(serialized, isNot(contains('private.example')));
     expect(serialized, isNot(contains('/stream/')));
@@ -119,7 +118,8 @@ void main() {
     expect(offline.manifest?.supports('stream','movie','fixture:old'), isFalse);
     offline.dispose();
     phase = 2;
-    final next = AddonCatalogSession(client: client, cache: cache, pageInterval: Duration.zero);
+    final next = AddonCatalogSession(client: client, cache: cache,
+        pageInterval: Duration.zero, refreshAfter: Duration.zero);
     addTearDown(next.dispose);
     await next.restore();
     final sync = next.syncCatalogs(refresh: true);
@@ -274,16 +274,20 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     final cache = AddonCatalogCache(directory: dir);
     final calls = <String>[];
+    late AddonCatalogSession first;
+    List<AddonTitle>? prior;
     final client = AddonCatalogClient(client: MockClient((req) async {
       if (req.url.path.endsWith('manifest.json')) return _json(_manifest());
       calls.add(req.url.path);
+      if (req.url.path.contains('/skip=')) prior = first.knownTitles('movie');
       return _json(_page([_meta('1'),_meta('2')]));
     }));
-    final first = AddonCatalogSession(client:client, cache:cache, pageInterval:Duration.zero);
+    first = AddonCatalogSession(client:client, cache:cache, pageInterval:Duration.zero);
     await first.restore();
     await first.syncCatalogs();
     expect(first.knownTitles('movie'), hasLength(2));
     expect(first.next['movie'], isNull);
+    expect(identical(prior, first.knownTitles('movie')), isTrue);
     expect(calls, [
       '/private-fixture-token/catalog/movie/all.json',
       '/private-fixture-token/catalog/movie/all/skip=2.json',
@@ -369,9 +373,7 @@ void main() {
     expect(session.selected['series']?.id, 'all');
     expect(session.knownTitles('movie').map((item) => item.id), contains('fixture:uncached-result'));
     expect(session.knownTitles('series').map((item) => item.id), contains('fixture:uncached-series'));
-    for (final entity in await dir.list(recursive:true).toList()) {
-      if (entity is File) expect(await entity.readAsString(), isNot(contains('Needle')));
-    }
+    expect(jsonEncode(await cache.read(session.scopeKey!)), isNot(contains('Needle')));
   });
 
   test('a queued search never runs after the in-flight provider request returns rate limited', () async {
@@ -436,6 +438,96 @@ void main() {
       '/private-fixture-token/manifest.json',
       '/private-fixture-token/catalog/movie/all.json',
     ]);
+  });
+
+  test('large realistic catalog is durable above legacy combined size; capped and complete types do not replay', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_realistic_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cache = AddonCatalogCache(directory:dir);
+    var pages = 0;
+    final description = List.filled(15,
+      'Ficha de referencia con descripción original, datos y sin enlaces privados. ').join();
+    final client = AddonCatalogClient(client:MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('manifest.json')) {
+        return _json({'name':'Fixture', 'resources':['catalog'], 'catalogs':[
+          for (final type in ['movie','series'])
+            {'type':type,'id':'all','name':'All','extra':[{'name':'skip'}]},
+        ]});
+      }
+      pages++;
+      final type = path.contains('/series/') ? 'series' : 'movie';
+      final total = type == 'movie' ? 20098 : 9137;
+      final cursor = int.tryParse(RegExp(r'skip=(\d+)').firstMatch(path)?.group(1) ?? '') ?? 0;
+      final count = (total-cursor).clamp(0,1000).toInt();
+      return _json(_page(List.generate(count,(i) => {
+        'id':'fixture:$type:${cursor+i}', 'type':type, 'name':'Fixture $type ${cursor+i}',
+        'description': 'Título ${cursor+i}: $description',
+        'releaseInfo':'2024',
+        'poster':'https://image.tmdb.org/t/p/w342/poster${cursor+i}.jpg',
+      })));
+    }));
+    final first = AddonCatalogSession(client:client, cache:cache,pageInterval:Duration.zero);
+    await first.restore();
+    await first.syncCatalogs();
+    expect(first.knownTitles('movie'),hasLength(20000));
+    expect(first.knownTitles('series'),hasLength(9137));
+    expect(first.isCapped('movie'),isTrue);
+    expect(first.isCapped('series'),isFalse);
+    expect(first.next['movie'],isNull);
+    expect(first.next['series'],isNull);
+    expect(first.cacheWarning,isNull);
+    final raw = jsonEncode(await cache.read(first.scopeKey!));
+    expect(utf8.encode(raw).length, greaterThan(AddonCatalogCache.maxBytes));
+    final priorMovies = first.knownTitles('movie');
+    final priorSeries = first.knownTitles('series');
+    final before = pages;
+    await first.syncCatalogs(refresh:true);
+    await first.load('series');
+    expect(pages,before);
+    expect(identical(first.knownTitles('movie'),priorMovies),isTrue);
+    expect(identical(first.knownTitles('series'),priorSeries),isTrue);
+    first.dispose();
+
+    final reopened = AddonCatalogSession(client:client,cache:cache,pageInterval:Duration.zero);
+    addTearDown(reopened.dispose);
+    await reopened.restore();
+    expect(reopened.knownTitles('movie'),hasLength(20000));
+    expect(reopened.knownTitles('series'),hasLength(9137));
+    expect(reopened.isCapped('movie'),isTrue);
+    expect(reopened.isCapped('series'),isFalse);
+    await reopened.syncCatalogs();
+    await reopened.syncCatalogs(refresh:true);
+    await reopened.restoreIfChanged();
+    expect(pages,before);
+  }, timeout:const Timeout(Duration(minutes:2)));
+
+  test('v2 per-type checkpoint overlays only its type and preserves valid v1 data', () async {
+    final dir = Directory.systemTemp.createTempSync('marea_catalog_migration_');
+    addTearDown(() => dir.deleteSync(recursive:true));
+    final cache = AddonCatalogCache(directory:dir);
+    final scope = List.filled(64,'a').join();
+    Map<String,dynamic> row(String type,String id) {
+      final catalog = AddonCatalog(type:type,id:'all',name:'All',search:false,skip:true,searchRequired:false);
+      return {
+        'catalog':encodeCachedCatalog(catalog),
+        'items':[encodeCachedTitle(AddonTitle(id:id,type:type,name:'Fixture $id'))],
+        'cursor':null, 'completedAt':DateTime.now().millisecondsSinceEpoch, 'seen':<String>[],
+      };
+    }
+    final legacy = File('${dir.path}/marea_addon_catalog/v1/$scope.json');
+    await legacy.parent.create(recursive:true);
+    await legacy.writeAsString(jsonEncode({'version':1,'catalogs':{
+      'movie':row('movie','old-movie'),'series':row('series','old-series'),
+    }}));
+    final old = await cache.read(scope);
+    expect(old?['catalogs']['movie']['items'][0]['id'],'old-movie');
+    await cache.writeType(scope,'movie',row('movie','new-movie'));
+    final migrated = await cache.read(scope);
+    expect(migrated?['catalogs']['movie']['items'][0]['id'],'new-movie');
+    expect(migrated?['catalogs']['series']['items'][0]['id'],'old-series');
+    expect(await legacy.exists(),isTrue);
   });
 
 }

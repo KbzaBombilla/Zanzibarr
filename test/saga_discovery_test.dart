@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/library/saga_discovery.dart';
+import 'package:zanzibarr/metadata/metadata_service.dart';
 
 void main() {
   test('saga narrative order differs from release; missing titles not playable', () {
@@ -84,6 +85,26 @@ void main() {
     expect(alternate.single.narrative, [49521, 791373, 1061474]);
     final both = normalizeMovieSagas(definitions, {49521, 791373, 141052});
     expect(both.single.narrative, [49521, 141052, 1061474]);
+  });
+
+  test('new verified movie collections need three members and do not duplicate major sagas', () {
+    const definitions = [
+      SagaDefinition('harry', 'Harry', 'narrativo', [1,2,3], [1,2,3]),
+    ];
+    const data = [
+      MediaMetadata(tmdbId:'1', collectionId: 100, collectionName:'Overlap'),
+      MediaMetadata(tmdbId:'2', collectionId: 100, collectionName:'Overlap'),
+      MediaMetadata(tmdbId:'3', collectionId: 100, collectionName:'Overlap'),
+      MediaMetadata(tmdbId:'4', collectionId: 200, collectionName:'New', releaseDate:'2020-01-01'),
+      MediaMetadata(tmdbId:'5', collectionId: 200, collectionName:'New', releaseDate:'2019-01-01'),
+      MediaMetadata(tmdbId:'6', collectionId: 200, collectionName:'New', releaseDate:'2021-01-01'),
+      MediaMetadata(tmdbId:'7', collectionId: 300, collectionName:'Only two'),
+      MediaMetadata(tmdbId:'8', collectionId: 300, collectionName:'Only two'),
+      MediaMetadata(tmdbId:'9', collectionId: 300, collectionName:'Only two', mediaType:'tv'),
+    ];
+    final sagas = withVerifiedMovieCollections(definitions, {1,2,3,4,5,6,7,8,9}, data);
+    expect(sagas.map((s) => s.id), ['harry','tmdb:200']);
+    expect(sagas.last.release,[5,4,6]);
   });
 
   test('monthly rank combines observations, removes duplicate and TV IDs', () {

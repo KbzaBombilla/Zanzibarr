@@ -21,6 +21,9 @@ class AddonCatalogSession extends ChangeNotifier {
   String? connectionError;
   final Map<String, AddonCatalog> selected = {};
   final Map<String, List<AddonTitle>> titles = {};
+  final Map<String, Map<String, AddonTitle>> _known = {};
+  List<AddonTitle> knownTitles(String type) =>
+      _known[type]?.values.toList(growable: false) ?? const [];
   final Map<String, int?> next = {};
   final Map<String, String> errors = {};
   final Set<String> busy = {};
@@ -41,6 +44,7 @@ class AddonCatalogSession extends ChangeNotifier {
     manifest = null;
     selected.clear();
     titles.clear();
+    _known.clear();
     next.clear();
     busy.clear();
     errors.clear();
@@ -77,6 +81,18 @@ class AddonCatalogSession extends ChangeNotifier {
         connecting = false;
         _changed();
       }
+    }
+  }
+
+  Future<void> restoreIfChanged() async {
+    try {
+      final saved = await _storage.read(key: addonManifestStorageKey);
+      if (_disposed) return;
+      if (saved != uri?.toString() || connectionError != null) {
+        await restore();
+      }
+    } catch (_) {
+      // Preserve current catalog if secure storage temporarily fails.
     }
   }
 
@@ -118,6 +134,8 @@ class AddonCatalogSession extends ChangeNotifier {
         unique.putIfAbsent(_identity(item), () => item);
       }
       titles[type] = unique.values.toList(growable: false);
+      final known = _known.putIfAbsent(type, () => {});
+      for (final item in page.titles) { known[_identity(item)] = item; }
       // A server ignoring pagination must not cause an endless duplicate loop.
       next[type] = append && unique.length == before ? null : page.nextSkip;
       searches[type] = query;

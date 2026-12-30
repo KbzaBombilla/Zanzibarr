@@ -66,6 +66,27 @@ void _mockSecureStorage() {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('exact external IMDb lookup verifies media type and caches TMDB collection', () async {
+    final calls = <String>[];
+    final service = _service(const MetadataSettings(tmdbApiKey: 'fixture'), MockClient((req) async {
+      calls.add(req.url.path);
+      if (req.url.path == '/3/find/tt12345') {
+        expect(req.url.queryParameters['external_source'], 'imdb_id');
+        return _json({'movie_results':[{'id':42}], 'tv_results':[{'id':73}]});
+      }
+      return _json({'id':42, 'title':'Sample', 'release_date':'2020-01-01',
+        'belongs_to_collection':{'id':77,'name':'Sample Collection'},
+        'external_ids':{'imdb_id':'tt12345'}});
+    }));
+    addTearDown(service.dispose);
+    final data = await service.lookupByImdbId(imdbId:'tt12345');
+    expect(data?.tmdbId,'42');
+    expect(data?.collectionId,77);
+    expect((await service.lookupByImdbId(imdbId:'tt12345'))?.tmdbId,'42');
+    expect(calls,['/3/find/tt12345','/3/movie/42']);
+    expect(await service.lookupByImdbId(imdbId:'unverified'), isNull);
+  });
+
   group('MetadataSettingsStore', () {
     setUp(() {
       _memoryStorage.clear();

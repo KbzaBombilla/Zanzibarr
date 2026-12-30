@@ -43,6 +43,15 @@ abstract final class PlayerLauncher {
   static Widget? createLocalVideo(Uri uri, {required VoidCallback onError}) =>
       _localVideoBuilder?.call(uri, onError);
 
+  static bool get supportsDirectVideo => _localVideoBuilder != null;
+
+  static Widget? createDirectVideo(Uri uri, {required String title,
+      required VoidCallback onError}) {
+    if (uri.scheme != 'https' || uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty || uri.hasFragment) return null;
+    return _localVideoBuilder?.call(uri, onError);
+  }
+
   static Widget create({
     Key? key,
     required String nzbPath,

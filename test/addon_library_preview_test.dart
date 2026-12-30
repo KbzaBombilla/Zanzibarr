@@ -86,6 +86,7 @@ void main() {
     expect(session.selected['movie']?.skip, isTrue);
     await session.load('movie');
     expect(session.next['movie'], 1);
+    expect(session.knownTitles('movie').single.name, 'First');
     await session.load('movie', append: true);
     expect(session.titles['movie'], hasLength(1));
     expect(session.next['movie'], isNull);
@@ -153,6 +154,17 @@ void main() {
     expect(calls, hasLength(3));
     expect(calls.last.pathSegments, ['private-config','stream','series','fixture:series:1:2.json']);
     expect(streams.map((s) => s.quality), [2160,1080]);
+  });
+
+  test('automatic source choice prefers better announced resolution; library wins ties', () {
+    final streams = [
+      AddonStream(Uri.parse('https://media.example/1080.mp4'), '1080p'),
+      AddonStream(Uri.parse('https://media.example/other.mp4'), 'Other'),
+      AddonStream(Uri.parse('https://media.example/4k.mp4'), '4K'),
+    ];
+    expect(higherResolutionAddon(streams, 1080)?.quality, 2160);
+    expect(higherResolutionAddon(streams, 2160), isNull);
+    expect(higherResolutionAddon([streams[1]], 0), isNull);
   });
 
   testWidgets('a configured addon displays its returned titles, not demo data', (tester) async {

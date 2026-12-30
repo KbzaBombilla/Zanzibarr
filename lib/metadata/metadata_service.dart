@@ -489,6 +489,54 @@ class MetadataService {
     }
   }
 
+
+  /// Exact IMDb-to-TMDB lookup for an external catalog item. No title guesses.
+  Future<MediaMetadata?> lookupByImdbId({
+    required String imdbId,
+    String mediaType = 'movie',
+    String language = 'en-US',
+  }) async {
+    if (!RegExp(r'^tt[0-9]+$').hasMatch(imdbId)) return null;
+    await ensureReady();
+    if (!_settings.isActive) return null;
+    if (language.toLowerCase() == 'es') language = 'es-ES';
+    final type = mediaType == 'tv' ? 'tv' : 'movie';
+    final key = 'imdb|$type|$imdbId|$language';
+    final cached = _memory[key];
+    if (cached != null && !cached.isStale) return cached.data;
+    final pending = _inflight[key];
+    if (pending != null) return pending;
+    final future = () async {
+      try {
+        final response = await _semaphore.run(() => _getJson(
+          _tmdbUri('find/$imdbId', {
+            'external_source': 'imdb_id', 'language': language,
+          }),
+        ));
+        final results = response?[type == 'movie' ? 'movie_results' : 'tv_results'];
+        if (results is! List || results.length != 1 || results.first is! Map) {
+          if (response != null) _remember(key, null);
+          return null;
+        }
+        final id = (results.first as Map)['id'];
+        if (id is! int || id <= 0) return null;
+        final data = await lookupById(tmdbId: id, mediaType: type, language: language);
+        if (data == null || (data.imdbId != null && data.imdbId != imdbId)) return null;
+        _remember(key, data);
+        return data;
+      } catch (error) {
+        _logMetadataFailure(error);
+        return null;
+      }
+    }();
+    _inflight[key] = future;
+    try {
+      return await future;
+    } finally {
+      _inflight.remove(key);
+    }
+  }
+
   // Saga summaries are stored separately from full by-ID details: a
   // collection's lightweight record must not replace a complete film record.
   static bool isSagaMovie(MediaMetadata? data, int id) =>

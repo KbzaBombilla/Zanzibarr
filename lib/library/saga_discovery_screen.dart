@@ -23,10 +23,11 @@ class DiscoveryEntry {
 
 class SagaDiscoveryScreen extends StatefulWidget {
   const SagaDiscoveryScreen({super.key, required this.entries,
-    this.initialTab = 0, required this.spanish, this.indexing = false});
+    this.initialTab = 0, required this.spanish, this.indexing = false,
+    this.includeVerifiedCollections = false});
   final List<DiscoveryEntry> entries;
   final int initialTab;
-  final bool spanish, indexing;
+  final bool spanish, indexing, includeVerifiedCollections;
   @override
   State<SagaDiscoveryScreen> createState() => _SagaDiscoveryScreenState();
 }
@@ -74,7 +75,10 @@ class _SagaDiscoveryScreenState extends State<SagaDiscoveryScreen> {
     List<SagaDefinition> definitions;
     try { definitions = await SagaDefinition.load(); }
     catch (_) { definitions = []; }
-    return normalizeMovieSagas(definitions, _entries.keys.toSet());
+    return widget.includeVerifiedCollections
+        ? withVerifiedMovieCollections(definitions, _entries.keys.toSet(),
+            _entries.values.map((entry) => entry.metadata).whereType<MediaMetadata>())
+        : normalizeMovieSagas(definitions, _entries.keys.toSet());
   }
 
   Widget _poster(DiscoveryEntry entry, {double width = 48}) => SizedBox(

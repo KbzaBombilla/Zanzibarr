@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import '../metadata/metadata_service.dart';
 
 /// Positive IDs are movies, negative IDs are TV shows: no collision.
 class SagaDefinition {
@@ -122,6 +123,47 @@ List<SagaDefinition> normalizeMovieSagas(
     if (curated.available(availableIds).length >= 2) result.add(curated);
   }
   return result;
+}
+
+
+/// Extend the curated major sagas only with verified TMDB collections of at
+/// least three available movies. Do not duplicate any curated franchise or
+/// infer a collection from a title/series name. Order by official release date.
+List<SagaDefinition> withVerifiedMovieCollections(
+  Iterable<SagaDefinition> definitions, Set<int> availableIds,
+  Iterable<MediaMetadata> metadata,
+) {
+  final base = normalizeMovieSagas(definitions, availableIds);
+  final reserved = <int>{
+    for (final definition in definitions)
+      if (_majorSagaNames.containsKey(definition.id)) ...definition.narrative,
+    for (final definition in base) ...definition.narrative,
+  };
+  final groups = <int, Map<int, MediaMetadata>>{};
+  for (final data in metadata) {
+    final id = int.tryParse(data.tmdbId ?? '');
+    final collection = data.collectionId;
+    if (data.mediaType != 'movie' || id == null || !availableIds.contains(id) ||
+        collection == null || collection <= 0 ||
+        data.collectionName?.trim().isNotEmpty != true) continue;
+    groups.putIfAbsent(collection, () => {})[id] = data;
+  }
+  final extra = <SagaDefinition>[];
+  for (final group in groups.entries) {
+    if (group.value.length < 3 || _majorSagaNames.containsKey('tmdb:${group.key}') ||
+        group.value.keys.any(reserved.contains)) continue;
+    final ordered = group.value.entries.toList()..sort((a,b) {
+      final left = a.value.releaseDate ?? '${a.value.year ?? 9999}-01-01';
+      final right = b.value.releaseDate ?? '${b.value.year ?? 9999}-01-01';
+      final order = left.compareTo(right);
+      return order == 0 ? a.key.compareTo(b.key) : order;
+    });
+    final ids = ordered.map((entry) => entry.key).toList();
+    extra.add(SagaDefinition('tmdb:${group.key}', ordered.first.value.collectionName!,
+      'release', ids, ids));
+  }
+  extra.sort((a,b) => a.name.compareTo(b.name));
+  return [...base, ...extra];
 }
 
 /// Monthly *estimate*: equal-weight daily observations of TMDB weekly charts.

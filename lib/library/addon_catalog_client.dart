@@ -94,6 +94,16 @@ class AddonTitle {
   }
 }
 
+/// Library wins ties and unlabelled links; never guess a resolution from URL.
+AddonStream? higherResolutionAddon(List<AddonStream> streams, int libraryResolution) {
+  AddonStream? best;
+  for (final stream in streams) {
+    if (stream.quality > libraryResolution &&
+        (best == null || stream.quality > best.quality)) best = stream;
+  }
+  return best;
+}
+
 class AddonPage {
   const AddonPage(this.titles, this.nextSkip);
   final List<AddonTitle> titles;

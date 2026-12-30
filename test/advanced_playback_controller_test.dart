@@ -74,6 +74,26 @@ class _FakeBackend implements PlaybackBackend {
   }
 }
 
+/// Wait for the real terminal status instead of assuming wall-clock timers
+/// fire in order on a busy CI runner. A missing transition still fails.
+Future<void> _waitForDvFailure(AdvancedPlaybackController controller) async {
+  if (controller.dvReshapeStatus == DvReshapeStatus.failed) return;
+  final completed = Completer<void>();
+  final previous = controller.onDvReshapeStatusChanged;
+  controller.onDvReshapeStatusChanged = () {
+    previous?.call();
+    if (controller.dvReshapeStatus == DvReshapeStatus.failed &&
+        !completed.isCompleted) {
+      completed.complete();
+    }
+  };
+  try {
+    await completed.future.timeout(const Duration(seconds: 5));
+  } finally {
+    controller.onDvReshapeStatusChanged = previous;
+  }
+}
+
 void main() {
   test(
     'SDR profili HDR içeriği bt.709 hedefine ton eşleyerek doğrulanır',
@@ -1191,7 +1211,7 @@ void main() {
       ..dvFailureSettleWindow = const Duration(milliseconds: 5);
 
     await controller.setDolbyVisionReshaping(true);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await _waitForDvFailure(controller);
 
     expect(controller.dvReshapeStatus, DvReshapeStatus.failed);
     expect(controller.dolbyVisionReshaping, isFalse);
@@ -1238,7 +1258,7 @@ void main() {
 
     // Grafın çalışma zamanında devre dışı kalması (tipik mpv imzası).
     backend.emitLog('[vf] Disabling filter lavfi.00 because it has failed.');
-    await Future<void>.delayed(const Duration(milliseconds: 30));
+    await _waitForDvFailure(controller);
 
     // Yedek donanım yolu olmadığından tek denemedir.
     expect(controller.dolbyVisionReshaping, isFalse);
@@ -1258,7 +1278,7 @@ void main() {
 
     await controller.setDolbyVisionReshaping(true);
     backend.emitLog('[vf] Disabling filter lavfi.00 because it has failed.');
-    await Future<void>.delayed(const Duration(milliseconds: 30));
+    await _waitForDvFailure(controller);
 
     expect(controller.dolbyVisionReshaping, isFalse);
     expect(controller.dvReshapeStatus, DvReshapeStatus.failed);
@@ -1280,7 +1300,7 @@ void main() {
     backend.emitLog('[ffmpeg/libplacebo] Failed creating Vulkan device!');
     backend.emitLog('[ffmpeg/libplacebo] Failed creating Vulkan device!');
     backend.emitLog('[vf] Disabling filter lavfi.00 because it has failed.');
-    await Future<void>.delayed(const Duration(milliseconds: 30));
+    await _waitForDvFailure(controller);
 
     expect(controller.dolbyVisionReshaping, isFalse);
     expect(controller.dvReshapeStatus, DvReshapeStatus.failed);
@@ -1300,7 +1320,7 @@ void main() {
       ..dvFailureSettleWindow = const Duration(milliseconds: 5);
 
     await controller.setDolbyVisionReshaping(true);
-    await Future<void>.delayed(const Duration(milliseconds: 40));
+    await _waitForDvFailure(controller);
 
     expect(controller.dolbyVisionReshaping, isFalse);
     expect(controller.dvReshapeStatus, DvReshapeStatus.failed);
@@ -1324,7 +1344,7 @@ void main() {
       ..dvFailureSettleWindow = const Duration(milliseconds: 5);
 
     await controller.setDolbyVisionReshaping(true);
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await _waitForDvFailure(controller);
 
     expect(controller.dolbyVisionReshaping, isFalse);
     expect(controller.dvReshapeStatus, DvReshapeStatus.failed);

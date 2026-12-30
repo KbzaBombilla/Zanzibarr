@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -53,6 +54,7 @@ class AddonCatalogSession extends ChangeNotifier {
   AddonManifest? manifest;
   bool connecting = false;
   bool syncing = false;
+  bool searching = false;
   String? connectionError;
   String? cacheWarning;
   String? _scope;
@@ -63,6 +65,11 @@ class AddonCatalogSession extends ChangeNotifier {
   int _notBefore = 0;
   int _generation = 0;
   bool _disposed = false;
+  int _searchEpoch = 0;
+  bool _resumeAfterSearch = false;
+  Completer<void>? _idleSignal;
+  DateTime? _lastCatalogFinished;
+  final Map<String, AddonCatalog> _searchSources = {};
   final Map<String, AddonCatalog> selected = {};
   final Map<String, List<AddonTitle>> titles = {};
   final Map<String, _Browse> _browse = {};
@@ -75,8 +82,30 @@ class AddonCatalogSession extends ChangeNotifier {
 
   List<AddonTitle> knownTitles(String type) => _known[type] ?? const [];
   bool _current(int generation) => !_disposed && generation == _generation;
+  void _wakeIdle() {
+    final signal = _idleSignal;
+    _idleSignal = null;
+    if (signal != null && !signal.isCompleted) signal.complete();
+  }
+
   void _changed() {
+    if (busy.isEmpty && !connecting) _wakeIdle();
     if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _waitForIdle(int generation, int ticket) async {
+    while (_current(generation) && ticket == _searchEpoch && !_paused &&
+        (connecting || busy.isNotEmpty)) {
+      final signal = _idleSignal ??= Completer<void>();
+      await signal.future;
+    }
+  }
+
+  Future<void> _waitCatalogPace() async {
+    final last = _lastCatalogFinished;
+    if (last == null) return;
+    final remaining = _pageInterval - DateTime.now().difference(last);
+    if (remaining > Duration.zero) await Future<void>.delayed(remaining);
   }
 
   String _identity(AddonTitle item) {
@@ -106,6 +135,11 @@ class AddonCatalogSession extends ChangeNotifier {
     _accessDenied = false;
     _scope = null;
     syncing = false;
+    searching = false;
+    _resumeAfterSearch = false;
+    _searchEpoch++;
+    _searchSources.clear();
+    _wakeIdle();
     selected.clear();
     titles.clear();
     _browse.clear();
@@ -233,6 +267,14 @@ class AddonCatalogSession extends ChangeNotifier {
     final generation = ++_generation;
     connecting = true;
     syncing = false;
+    searching = false;
+    _searchEpoch++;
+    _resumeAfterSearch = false;
+    _searchSources.clear();
+    _wakeIdle();
+    searches.clear();
+    titles.clear();
+    next.clear();
     _verified = false;
     connectionError = null;
     _accessDenied = false;
@@ -330,12 +372,13 @@ class AddonCatalogSession extends ChangeNotifier {
   }
 
   Future<void> select(String type, AddonCatalog catalog) async {
-    if (!_verified || busy.isNotEmpty || catalog.type != type ||
+    if (!_verified || searching || busy.isNotEmpty || catalog.type != type ||
         !(manifest?.catalogs.contains(catalog) ?? false)) return;
     selected[type] = catalog;
     _browse.remove(type);
     titles.remove(type);
     _searchKnown.remove(type);
+    _searchSources.remove(type);
     _known.remove(type);
     next.remove(type);
     errors.remove(type);
@@ -348,12 +391,17 @@ class AddonCatalogSession extends ChangeNotifier {
   /// An in-flight declared page may finish and persist before the loop exits.
   void pauseSync() {
     _paused = true;
+    _wakeIdle();
   }
 
   /// Continue from the persisted cursor, or refresh an older complete snapshot
   /// without replacing it until a valid traversal reaches its declared end.
   Future<void> syncCatalogs({bool refresh = false}) async {
     _paused = false;
+    if (searching) {
+      _resumeAfterSearch = true;
+      return;
+    }
     if (_disposed || !_verified || connecting || syncing || busy.isNotEmpty || _limited) return;
     final generation = _generation;
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -371,21 +419,24 @@ class AddonCatalogSession extends ChangeNotifier {
     _changed();
     var count = 0;
     try {
-      while (_current(generation) && !_paused && !_limited && count < _maxPagesPerSync) {
+      while (_current(generation) && !_paused && !_limited && !searching && count < _maxPagesPerSync) {
         var advanced = false;
         for (final type in ['movie', 'series']) {
-          if (!_current(generation) || _paused || _limited ||
+          if (!_current(generation) || _paused || _limited || searching ||
               count >= _maxPagesPerSync || busy.isNotEmpty) return;
           final state = _browse[type];
           if (state == null || state.cursor == null) continue;
           advanced = true;
+          await _waitCatalogPace();
+          if (!_current(generation) || _paused || _limited || searching ||
+              busy.isNotEmpty) return;
           count++;
           final error = await _fetchBrowse(type, generation);
-          if (!_current(generation) || _paused) return;
+          if (!_current(generation) || _paused || searching) return;
           if (error != null) {
             if (error.failure != AddonCatalogFailure.transient || count >= _maxPagesPerSync) return;
             await Future<void>.delayed(_pageInterval + const Duration(seconds: 2));
-            if (!_current(generation) || _paused || _limited || busy.isNotEmpty) return;
+            if (!_current(generation) || _paused || _limited || searching || busy.isNotEmpty) return;
             count++;
             if (await _fetchBrowse(type, generation) != null) return;
           }
@@ -448,34 +499,121 @@ class AddonCatalogSession extends ChangeNotifier {
       return error;
     } finally {
       if (_current(generation)) {
+        _lastCatalogFinished = DateTime.now();
         busy.remove(type);
         _changed();
       }
     }
   }
 
-  Future<void> load(String type, {bool append = false, String search = ''}) async {
-    final catalog = selected[type];
-    final currentUri = uri;
-    if (catalog == null || currentUri == null || !_verified || busy.isNotEmpty ||
-        _limited || (append && next[type] == null)) return;
-    final query = append ? (searches[type] ?? '') : search.trim();
-    if (catalog.searchRequired && query.isEmpty) return;
+  AddonCatalog? _searchCatalog(String type) {
+    final options = manifest?.catalogs
+        .where((catalog) => catalog.type == type && catalog.search)
+        .toList() ?? const <AddonCatalog>[];
+    if (options.isEmpty) return null;
+    final full = options.where((catalog) => RegExp(r'complet|full|^all$',
+        caseSensitive: false).hasMatch(catalog.name)).firstOrNull;
+    final preferred = selected[type];
+    return full ??
+        options.where((catalog) => catalog.id == preferred?.id).firstOrNull ??
+        options.where((catalog) => catalog.searchRequired).firstOrNull ??
+        options.first;
+  }
+
+  /// A user may explicitly search the provider even before a browse scan is
+  /// complete. Yield between requests, wait for the in-flight page, and give
+  /// the latest submitted query priority over automatic browse pagination.
+  /// Only one page of each advertised search resource is requested here.
+  Future<void> searchCatalogs(String value) =>
+      _queueSearch(value, const ['movie', 'series']);
+
+  bool canSearch(String type) => _verified && _searchCatalog(type) != null;
+
+  Future<void> _queueSearch(String value, List<String> types, {bool append = false}) async {
+    final query = value.trim();
+    if (_disposed || query.isEmpty || _paused) return;
     final generation = _generation;
-    if (query.isEmpty) {
-      final state = _browse.putIfAbsent(type, () => _Browse(catalog));
-      searches[type] = '';
-      if (!append) state.restart();
-      await _fetchBrowse(type, generation);
+    final ticket = ++_searchEpoch;
+    bool current() => _current(generation) && ticket == _searchEpoch && !_paused;
+    _resumeAfterSearch = _resumeAfterSearch || syncing;
+    searching = true;
+    _changed();
+    try {
+      await _waitForIdle(generation, ticket);
+      if (!current() || !_verified || uri == null) return;
+      if (_limited) {
+        for (final type in types) {
+          if (_searchCatalog(type) != null) {
+            errors[type] = 'El addon ha alcanzado su límite de solicitudes. Inténtalo más tarde.';
+          }
+        }
+        return;
+      }
+      for (final type in types) {
+        if (!current() || _limited || !_verified) return;
+        final recorded = _searchSources[type];
+        final catalog = append
+            ? manifest?.catalogs.where((c) => c.type == type &&
+                c.id == recorded?.id && c.search).firstOrNull
+            : _searchCatalog(type);
+        if (catalog == null || (append && (searches[type] != query || next[type] == null))) continue;
+        await _waitCatalogPace();
+        if (!current() || _limited || busy.isNotEmpty) return;
+        final error = await _fetchSearch(type, catalog, query, generation,
+            ticket: ticket, append: append);
+        if (error != null) {
+          if (current()) _resumeAfterSearch = false;
+          return;
+        }
+      }
+    } finally {
+      if (_current(generation) && ticket == _searchEpoch) {
+        final resume = _resumeAfterSearch;
+        _resumeAfterSearch = false;
+        searching = false;
+        _changed();
+        // Keep the existing persisted browse cursor. Resume only if the
+        // foreground scan was actually interrupted by this search.
+        if (resume && !_paused && !_limited && _verified) {
+          unawaited(syncCatalogs());
+        }
+      }
+    }
+  }
+
+  Future<void> load(String type, {bool append = false, String search = ''}) async {
+    final query = append ? (searches[type] ?? '') : search.trim();
+    if (query.isNotEmpty) {
+      await _queueSearch(query, [type], append: append);
       return;
     }
-    final skip = append ? next[type]! : 0;
+    final catalog = selected[type];
+    if (catalog == null || uri == null || !_verified || searching || busy.isNotEmpty ||
+        _limited || (append && next[type] == null) || catalog.searchRequired) return;
+    final generation = _generation;
+    final state = _browse.putIfAbsent(type, () => _Browse(catalog));
+    searches[type] = '';
+    _searchSources.remove(type);
+    if (!append) state.restart();
+    await _fetchBrowse(type, generation);
+  }
+
+  Future<AddonCatalogException?> _fetchSearch(String type,
+      AddonCatalog catalog, String query, int generation,
+      {required int ticket, required bool append}) async {
+    final currentUri = uri;
+    if (currentUri == null || !_verified || !catalog.search || busy.isNotEmpty ||
+        _limited || ticket != _searchEpoch) {
+      return const AddonCatalogException('Catálogo no disponible');
+    }
+    final skip = append ? next[type] : 0;
+    if (skip == null) return null;
     busy.add(type);
     errors.remove(type);
     _changed();
     try {
       final page = await client.page(currentUri, catalog, skip: skip, search: query);
-      if (!_current(generation)) return;
+      if (!_current(generation) || ticket != _searchEpoch) return null;
       final unique = <String, AddonTitle>{
         if (append) for (final item in titles[type] ?? const <AddonTitle>[]) _identity(item): item,
       };
@@ -484,19 +622,28 @@ class AddonCatalogSession extends ChangeNotifier {
       titles[type] = List.unmodifiable(unique.values);
       final known = _searchKnown.putIfAbsent(type, () => {});
       for (final item in page.titles) {
-        if (known.length >= AddonCatalogCache.maxTitles) break;
-        known[_identity(item)] = item;
+        final key = _identity(item);
+        if (!known.containsKey(key) && known.length >= AddonCatalogCache.maxTitles) {
+          known.remove(known.keys.first);
+        }
+        known[key] = item;
       }
+      _searchSources[type] = catalog;
       searches[type] = query;
       next[type] = append && unique.length == before ? null : page.nextSkip;
       _publish(type);
+      return null;
     } on AddonCatalogException catch (error) {
       if (_current(generation)) {
-        errors[type] = error.message;
+        // A superseded query must not display an old query's error, but any
+        // real provider cooldown/authorization denial applies to the source.
+        if (ticket == _searchEpoch) errors[type] = error.message;
         await _handleFailure(error, generation);
       }
+      return error;
     } finally {
       if (_current(generation)) {
+        _lastCatalogFinished = DateTime.now();
         busy.remove(type);
         _changed();
       }
@@ -507,6 +654,8 @@ class AddonCatalogSession extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _generation++;
+    _searchEpoch++;
+    _wakeIdle();
     if (_ownsClient) client.close();
     super.dispose();
   }

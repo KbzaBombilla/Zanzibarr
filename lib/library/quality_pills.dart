@@ -58,8 +58,9 @@ class QualityPills extends StatelessWidget {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final pills = [
       for (final group in groups)
-        _Pill(
-          info: versionInfoFor(group.first),
+        MediaQualityPill(
+          label: versionInfoFor(group.first).resolution ?? _t(context, 'Otra', 'Other'),
+          detail: _qualityPillDetail(versionInfoFor(group.first)),
           selected: group.first.nzbPath == active.nzbPath,
           onTap: () => onSelect(group.first),
         ),
@@ -158,24 +159,32 @@ class QualityPills extends StatelessWidget {
   }
 }
 
-class _Pill extends StatelessWidget {
-  const _Pill({
-    required this.info,
+String _qualityPillDetail(VersionInfo info) => [
+  if (info.dolbyVision) 'DV' else if (info.hdr != null) info.hdr!,
+  if (info.sizeBytes != null) formatVersionSize(info.sizeBytes!),
+].join(' · ');
+
+/// Shared Marea visual treatment for a quality declared by either library
+/// or an external source. The caller supplies only verified/announced info.
+class MediaQualityPill extends StatelessWidget {
+  const MediaQualityPill({
+    super.key,
+    required this.label,
+    required this.detail,
     required this.selected,
     required this.onTap,
+    this.autofocus = false,
   });
 
-  final VersionInfo info;
+  final String label;
+  final String detail;
   final bool selected;
   final VoidCallback onTap;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(16);
-    final detail = [
-      if (info.dolbyVision) 'DV' else if (info.hdr != null) info.hdr!,
-      if (info.sizeBytes != null) formatVersionSize(info.sizeBytes!),
-    ].join(' · ');
     final pill = Semantics(
       selected: selected,
       button: true,
@@ -192,6 +201,7 @@ class _Pill extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: radius,
+          autofocus: autofocus,
           onTap: onTap,
           // Same height with or without the detail line.
           child: Container(
@@ -200,7 +210,7 @@ class _Pill extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Text(
-                info.resolution ?? _t(context, 'Otra', 'Other'),
+                label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

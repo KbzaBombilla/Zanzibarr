@@ -22,10 +22,24 @@ class _Browse {
   int? cursor = 0;
   int completedAt = 0;
   bool capped = false;
+  bool capacityMigrationPending = false;
+
+  void expandCapacity() {
+    // Older builds normally persisted a null cursor at the cap. A retained
+    // cursor can only be resumed if every cached title was recorded as seen
+    // in the same traversal; otherwise restart from the declared first page.
+    if (cursor != null && cursor! > 0 && seen.length == items.length) {
+      capped = false;
+      capacityMigrationPending = false;
+    } else {
+      restart();
+    }
+  }
 
   void restart() {
     cursor = 0;
     capped = false;
+    capacityMigrationPending = false;
     seen.clear();
     // Keep the last snapshot visible until the replacement finishes.
   }
@@ -212,7 +226,7 @@ class AddonCatalogSession extends ChangeNotifier {
         if (catalog == null || row['items'] is! List) continue;
         final state = _Browse(catalog);
         var decoded = 0;
-        for (final rawTitle in (row['items'] as List).take(AddonCatalogCache.maxTitles)) {
+        for (final rawTitle in (row['items'] as List).take(AddonCatalogCache.restoreLimitFor(type))) {
           final title = decodeCachedTitle(rawTitle, type);
           if (title != null) {
             final key = _identity(title);
@@ -234,11 +248,24 @@ class AddonCatalogSession extends ChangeNotifier {
         // V1 did not distinguish a hard cap from a completed traversal.
         // Infer it conservatively only for an old full-limit snapshot.
         state.capped = row['capped'] == true || (!row.containsKey('capped') &&
-            state.cursor == null && state.items.length >= AddonCatalogCache.maxTitles);
+            state.cursor == null && state.items.length >= AddonCatalogCache.legacyMaxTitles);
+        final storedLimit = row['limit'] is int ? row['limit'] as int : AddonCatalogCache.legacyMaxTitles;
+        // Previous releases stopped movies at 20k and discarded the cursor.
+        // One new verified scan starts from the declared first page, retaining
+        // the old titles. Subsequent checkpoints carry the new limit/cursor.
+        state.capacityMigrationPending = type == 'movie' && state.capped &&
+            storedLimit < AddonCatalogCache.maxMovies && catalog.skip;
+        // A lowered series limit never discards previously loaded metadata.
+        // Do not continue a partially loaded snapshot beyond the new limit.
+        if (type == 'series' && (state.items.length > AddonCatalogCache.maxSeries ||
+            (state.items.length == AddonCatalogCache.maxSeries && state.cursor != null))) {
+          state.capped = true;
+          state.cursor = null;
+        }
         if (state.capped) errors[type] = _capMessage;
         if (row['seen'] is List) {
           state.seen.addAll((row['seen'] as List).whereType<String>()
-              .where(state.items.containsKey).take(AddonCatalogCache.maxTitles));
+              .where(state.items.containsKey).take(AddonCatalogCache.restoreLimitFor(type)));
         }
         _browse[type] = state;
         selected[type] = catalog;
@@ -266,6 +293,7 @@ class AddonCatalogSession extends ChangeNotifier {
         'cursor': state.cursor,
         'completedAt': state.completedAt,
         'capped': state.capped,
+        'limit': AddonCatalogCache.maxTitlesFor(type),
         'seen': state.seen.where(state.cached.containsKey).toList(growable:false),
       });
       if (!_current(generation)) return;
@@ -385,7 +413,9 @@ class AddonCatalogSession extends ChangeNotifier {
           searches.remove(type);
           _searchKnown.remove(type);
         } else if (state != null) {
-          if (!state.capped && (state.catalog.skip != catalog.skip ||
+          if (state.capacityMigrationPending && !catalog.skip) {
+            state.capacityMigrationPending = false;
+          } else if ((!state.capped || state.capacityMigrationPending) && (state.catalog.skip != catalog.skip ||
               state.catalog.skipRequired != catalog.skipRequired ||
               !listEquals(state.catalog.skipOptions, catalog.skipOptions))) state.restart();
           state.catalog = catalog;
@@ -477,6 +507,9 @@ class AddonCatalogSession extends ChangeNotifier {
       // A routine refresh or explicit retry must not replay a fresh,
       // finished catalog. Only age expiry starts a new traversal, and a
       // capped state stays bounded instead of repeatedly hitting the cap.
+      if (state.capacityMigrationPending && catalog.skip) {
+        state.expandCapacity();
+      }
       if (state.cursor == null && !state.capped &&
           now - state.completedAt >= _refreshAfter.inMilliseconds) {
         state.restart();
@@ -541,7 +574,7 @@ class AddonCatalogSession extends ChangeNotifier {
       for (final item in page.titles) {
         final key = _identity(item);
         final previous = state.items[key];
-        if (previous == null && state.items.length >= AddonCatalogCache.maxTitles) {
+        if (previous == null && state.items.length >= AddonCatalogCache.maxTitlesFor(type)) {
           capHit = true;
           break;
         }
@@ -559,7 +592,7 @@ class AddonCatalogSession extends ChangeNotifier {
       }
       final stalled = page.nextSkip != null &&
           (page.nextSkip! <= cursor || state.seen.length == before);
-      final capped = capHit || (state.items.length >= AddonCatalogCache.maxTitles &&
+      final capped = capHit || (state.items.length >= AddonCatalogCache.maxTitlesFor(type) &&
           page.nextSkip != null);
       if (page.nextSkip == null || stalled || capped) {
         if (page.nextSkip == null && !capped) {
@@ -683,6 +716,7 @@ class AddonCatalogSession extends ChangeNotifier {
     final state = _browse.putIfAbsent(type, () => _Browse(catalog));
     searches[type] = '';
     _searchSources.remove(type);
+    if (!append && state.capacityMigrationPending && catalog.skip) state.expandCapacity();
     if (!append && state.cursor == null) {
       final fresh = DateTime.now().millisecondsSinceEpoch -
           state.completedAt < _refreshAfter.inMilliseconds;
@@ -718,7 +752,7 @@ class AddonCatalogSession extends ChangeNotifier {
       var contentChanged = false;
       for (final item in page.titles) {
         final key = _identity(item);
-        if (!known.containsKey(key) && known.length >= AddonCatalogCache.maxTitles) {
+        if (!known.containsKey(key) && known.length >= AddonCatalogCache.maxTitlesFor(type)) {
           known.remove(known.keys.first);
         }
         final previous = known[key];

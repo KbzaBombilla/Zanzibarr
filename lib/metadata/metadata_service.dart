@@ -545,6 +545,33 @@ class MetadataService {
       data.tmdbId == '$id' &&
       (data.title?.trim().isNotEmpty ?? false);
 
+  /// Existing exact-ID metadata, with no I/O or network. Call ensureReady
+  /// once before bulk projection and use ordinary lookups only for visible
+  /// titles. No title-only matching is introduced for external catalogs.
+  MediaMetadata? cachedExactTitle({
+    int? tmdbId,
+    String? imdbId,
+    String mediaType = 'movie',
+    String language = 'en-US',
+  }) {
+    if (!_settings.isActive) return null;
+    if (language.toLowerCase() == 'es') language = 'es-ES';
+    final type = mediaType == 'tv' ? 'tv' : 'movie';
+    final String key;
+    if (tmdbId != null && tmdbId > 0) {
+      key = 'id|$type|$tmdbId|$language';
+    } else if (imdbId != null && RegExp(r'^tt[0-9]+$').hasMatch(imdbId)) {
+      key = 'imdb|$type|$imdbId|$language';
+    } else {
+      return null;
+    }
+    final entry = _memory[key];
+    final data = entry == null || entry.isStale ? null : entry.data;
+    if (data == null || (imdbId != null && data.imdbId != null &&
+        data.imdbId != imdbId)) return null;
+    return data;
+  }
+
   /// Read already cached exact-ID details without requesting the network.
   /// Call ensureReady first; locale and movie identity are part of the key.
   MediaMetadata? cachedSagaMovie(int id, {required String language}) {

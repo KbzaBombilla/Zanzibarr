@@ -37,6 +37,7 @@ import 'tv_platform.dart';
 import '../display_title.dart';
 import '../now_watching_banner.dart';
 import 'tv_player_controls.dart';
+import 'tv_next_episode.dart';
 import 'tv_stream_backend.dart';
 
 /// Native Tizen/webOS player backed by Flutter's video_player plugin.
@@ -123,9 +124,22 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   bool _lowMemoryMode = false;
   Duration _seekStep = const Duration(seconds: 10);
   List<PlayableEntryDto> _queue = const [];
+  List<PlayableEntryDto> _packEntries = const [];
   PlayableEntryDto? _upNext;
   String? _libraryUpNext;
   bool get _hasUpNext => _upNext != null || _libraryUpNext != null;
+  PlayableEntryDto? get _manualPackNext {
+    final next = _queue.firstOrNull;
+    if (next == null) return null;
+    final currentEntry = _packEntries.where((entry) => entry.key == _resolvedEntryKey).firstOrNull;
+    final current = _info?.filename;
+    return (currentEntry != null && isTvNextEpisode(currentEntry.name, next.name)) ||
+        (current != null && isTvNextEpisode(current, next.name)) ? next : null;
+  }
+  String? get _manualLibraryNext => _queue.isEmpty
+      ? LibraryEpisodeRun.nextLabelFor(widget.nzbPath) : null;
+  bool get _canAdvanceEpisode => _ready && !_disposing && !_nextAdvancing &&
+      (_manualPackNext != null || _manualLibraryNext != null);
   bool _nextOffered = false;
   bool _nextAdvancing = false;
   List<VideoAudioTrack> _audioTracks = const [];
@@ -264,7 +278,10 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
         }
       }
       if (!mounted) return;
-      setState(() => _queue = queueAfterEntry(entries, entryKey));
+      setState(() {
+        _packEntries = List.unmodifiable(entries);
+        _queue = queueAfterEntry(entries, entryKey);
+      });
       await _openEntry(entryKey);
     } catch (error) {
       await _fail(error);
@@ -314,7 +331,6 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     _upNext = null;
     _libraryUpNext = null;
     _nextOffered = false;
-    _nextAdvancing = false;
     await _disposeController();
     await _stopSession();
 
@@ -470,8 +486,9 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
 
   void _checkEpisodeEnd() {
     if (!mounted || _disposing || !_ready || _nextAdvancing) return;
-    // Native TV has no reliable chapter metadata: wait for actual EOF.
-    final nearEnd = _completionHandled;
+    // Native TV has no reliable credits marker. This is only a manual offer;
+    // the real completion event still gates the automatic countdown.
+    final nearEnd = _completionHandled || shouldOfferTvNextEpisode(_position, _duration);
     if (!nearEnd) {
       if (_hasUpNext) {
         setState(() {
@@ -479,6 +496,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
           _libraryUpNext = null;
           _nextOffered = false;
         });
+        _keyboardFocusNode.requestFocus();
       }
       return;
     }
@@ -486,8 +504,12 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
         ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
-    final next = _queue.firstOrNull;
-    final library = next == null ? LibraryEpisodeRun.nextLabelFor(widget.nzbPath) : null;
+    // At EOF preserve the existing pack queue behavior. The early offer is
+    // limited to an identifiable next episode, never just another movie file.
+    final next = _completionHandled ? _queue.firstOrNull : _manualPackNext;
+    final library = next == null
+        ? (_completionHandled ? LibraryEpisodeRun.nextLabelFor(widget.nzbPath) : _manualLibraryNext)
+        : null;
     if (next == null && library == null) return;
     _controlsTimer?.cancel();
     setState(() {
@@ -505,9 +527,18 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
   }
 
   Future<void> _playUpNextNow() async {
-    if (!mounted || _disposing || _nextAdvancing || !_hasUpNext) return;
-    final next = _upNext;
-    final library = _libraryUpNext;
+    if (!_hasUpNext) return;
+    await _advanceEpisode(_upNext, _libraryUpNext);
+  }
+
+  Future<void> _playNextFromControls() async {
+    if (!_canAdvanceEpisode) return;
+    await _advanceEpisode(_manualPackNext, _manualLibraryNext);
+  }
+
+  Future<void> _advanceEpisode(PlayableEntryDto? next, String? library) async {
+    if (!mounted || _disposing || _nextAdvancing || !_ready ||
+        (next == null && library == null)) return;
     setState(() {
       _nextAdvancing = true;
       _upNext = null;
@@ -518,14 +549,16 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     // opening the next stream. A slow keychain must not stall playback.
     _historyTimer?.cancel();
     if (!_completionHandled) {
-      unawaited(_saveHistory(finished: true));
+      // A manual advance before EOF preserves the real position and the
+      // existing history completion policy; never force completion.
+      unawaited(_saveHistory());
     }
     if (!mounted || _disposing) return;
     if (next == null) {
       if (library != null && LibraryEpisodeRun.advanceFromPlayer(widget.nzbPath)) {
         await _close(saveHistory: false);
       } else {
-        _nextAdvancing = false;
+        if (mounted) setState(() => _nextAdvancing = false);
       }
       return;
     }
@@ -535,7 +568,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
     } catch (error) {
       await _fail(error);
     } finally {
-      _nextAdvancing = false;
+      if (mounted && !_disposing) setState(() => _nextAdvancing = false);
     }
   }
 
@@ -1208,6 +1241,8 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
                   playButtonFocusNode: _playButtonFocusNode,
                   onClose: () => unawaited(_close()),
                   onTogglePlay: () => unawaited(_togglePlay()),
+                  onNextEpisode: _canAdvanceEpisode
+                      ? () => unawaited(_playNextFromControls()) : null,
                   onSeek: (target) => unawaited(_controller?.seekTo(target)),
                   onSeekRelative: (offset) => unawaited(_seekRelative(offset)),
                   onRate: (value) => unawaited(_setRate(value)),
@@ -1233,6 +1268,7 @@ class _TvPlayerScreenState extends State<TvPlayerScreen>
               if (_hasUpNext && !_subtitlePanelVisible)
                 UpNextOverlay(
                   countdownEnabled: _completionHandled,
+                  waitingForEnd: !_completionHandled,
                   countdown: const Duration(seconds: 30),
                   remoteNextFocusNode: _upNextFocusNode,
                   entryName: _libraryUpNext ?? nowWatchingTitle(playbackTitleFromName(_upNext!.name,

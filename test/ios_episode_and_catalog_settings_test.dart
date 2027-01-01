@@ -79,10 +79,17 @@ void main() {
     addTearDown(tester.view.reset);
     int advanced = 0;
     await tester.pumpWidget(_chrome(() => advanced++));
+    await tester.pumpAndSettle();
     final next = find.byKey(const ValueKey('ios-next-episode-control'));
     expect(next, findsOneWidget);
-    await tester.tap(next);
-    await tester.pump();
+    final button = find.descendant(of: next, matching: find.byType(IconButton));
+    expect(button, findsOneWidget);
+    await tester.tap(button);
+    // The full-screen video surface also recognizes double-taps. Let the
+    // gesture arena resolve the single touch, as it does on the iPhone.
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(advanced, 1);
+    await tester.pump(const Duration(milliseconds: 350));
     expect(advanced, 1);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(_chrome(null));

@@ -53,6 +53,7 @@ import 'subtitle_search_dialog.dart';
 import 'display_title.dart';
 import 'now_watching_banner.dart';
 import 'up_next_overlay.dart';
+import 'ios_next_episode.dart';
 import 'library_episode_run.dart';
 import '../library/local_library.dart';
 
@@ -338,6 +339,22 @@ class PlayerScreenState extends State<PlayerScreen>
   // bölümün akışı yalnızca geçiş anında başlar ve motor yalnız izlenen
   // kareleri çeker — tembel akış kuralı bozulmaz (§4.3).
   List<PlayableEntryDto> _queue = const [];
+  List<PlayableEntryDto> _packEntries = const [];
+  bool get _iosEpisodeControls => defaultTargetPlatform == TargetPlatform.iOS;
+  PlayableEntryDto? get _manualPackNext {
+    final next = _queue.firstOrNull;
+    if (next == null) return null;
+    final entry = _packEntries.where((item) => item.key == _resolvedEntryKey).firstOrNull;
+    final current = _info?.filename;
+    return (entry != null && isIosNextEpisode(entry.name, next.name)) ||
+        (current != null && isIosNextEpisode(current, next.name)) ? next : null;
+  }
+  String? get _manualLibraryNext => _queue.isEmpty
+      ? LibraryEpisodeRun.nextLabelFor(widget.nzbPath) : null;
+  bool get _canAdvanceEpisode => _iosEpisodeControls && _playbackReady &&
+      !_disposing && !_nextAdvancing && !_casting && !_isPictureInPicture &&
+      !_scrubbing && !_canvasEditing && !_subtitleControlsVisible &&
+      (_manualPackNext != null || _manualLibraryNext != null);
   // Bölüm sonunda gösterilen "sıradaki bölüm" kartı; null = kapalı.
   PlayableEntryDto? _upNext;
   String? _libraryUpNext;
@@ -663,6 +680,7 @@ class PlayerScreenState extends State<PlayerScreen>
         if (!mounted) return;
       }
       setState(() {
+        _packEntries = List.unmodifiable(entries);
         _queue = queueAfterEntry(entries, entryKey);
         _upNext = null;
       });
@@ -748,7 +766,6 @@ class PlayerScreenState extends State<PlayerScreen>
       _playbackReady = false;
       _nextOffered = false;
       _nextEof = false;
-      _nextAdvancing = false;
       _upNext = null;
       _libraryUpNext = null;
       _creditsMarkers = const [];
@@ -1096,8 +1113,10 @@ class PlayerScreenState extends State<PlayerScreen>
         _canvasEditing || _subtitleControlsVisible) {
       return;
     }
-    if (_creditsLoading && !_nextEof) return;
-    final nearEnd = _nextEof || reachedEpisodeEnd(_position, _duration, creditsStart: _creditsStart);
+    if (_creditsLoading && !_nextEof && !_iosEpisodeControls) return;
+    final nearEnd = _nextEof ||
+        (_iosEpisodeControls && shouldOfferIosNextEpisode(_position, _duration)) ||
+        reachedEpisodeEnd(_position, _duration, creditsStart: _creditsStart);
     if (!nearEnd) {
       if (_hasUpNext) {
         setState(() {
@@ -1112,8 +1131,10 @@ class PlayerScreenState extends State<PlayerScreen>
         ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
-    final next = _queue.firstOrNull;
-    final library = next == null ? LibraryEpisodeRun.nextLabelFor(widget.nzbPath) : null;
+    final identifiedOnly = _iosEpisodeControls && !_nextEof;
+    final next = identifiedOnly ? _manualPackNext : _queue.firstOrNull;
+    final library = next == null ? (identifiedOnly
+        ? _manualLibraryNext : LibraryEpisodeRun.nextLabelFor(widget.nzbPath)) : null;
     if (next == null && library == null) return;
     _controlsTimer?.cancel();
     setState(() {
@@ -1138,9 +1159,18 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _playUpNextNow() async {
-    if (!mounted || _nextAdvancing || !_hasUpNext) return;
-    final next = _upNext;
-    final library = _libraryUpNext;
+    if (!_hasUpNext) return;
+    await _advanceEpisode(_upNext, _libraryUpNext);
+  }
+
+  Future<void> _playNextFromControls() async {
+    if (!_canAdvanceEpisode) return;
+    await _advanceEpisode(_manualPackNext, _manualLibraryNext);
+  }
+
+  Future<void> _advanceEpisode(PlayableEntryDto? next, String? library) async {
+    if (!mounted || _disposing || _nextAdvancing || !_playbackReady ||
+        (next == null && library == null)) return;
     setState(() {
       _nextAdvancing = true;
       _upNext = null;
@@ -1150,14 +1180,15 @@ class PlayerScreenState extends State<PlayerScreen>
     // best-effort and must not block a transition on a slow secure store.
     _historySaveTimer?.cancel();
     if (!_nextEof) {
-      unawaited(_saveHistoryPosition(finished: true));
+      // A manual advance preserves true progress, not forced completion.
+      unawaited(_saveHistoryPosition(finished: !_iosEpisodeControls));
     }
     if (!mounted || _disposing) return;
     if (next == null) {
       if (library != null && LibraryEpisodeRun.advanceFromPlayer(widget.nzbPath)) {
         await _closePlayer(saveHistory: false);
-      } else {
-        _nextAdvancing = false;
+      } else if (mounted) {
+        setState(() => _nextAdvancing = false);
       }
       return;
     }
@@ -1172,7 +1203,7 @@ class PlayerScreenState extends State<PlayerScreen>
     } catch (error) {
       await _handleStreamStartupError(error);
     } finally {
-      _nextAdvancing = false;
+      if (mounted && !_disposing) setState(() => _nextAdvancing = false);
     }
   }
 
@@ -4350,6 +4381,8 @@ class PlayerScreenState extends State<PlayerScreen>
                         ? _toggleControlsVisibility
                         : () => unawaited(_togglePlay()),
                     onTogglePlay: () => unawaited(_togglePlay()),
+                    onNextEpisode: _canAdvanceEpisode
+                        ? () => unawaited(_playNextFromControls()) : null,
                     onClose: () => unawaited(_closePlayer()),
                     onToggleFullscreen: () => unawaited(_toggleFullscreen()),
                     onTogglePictureInPicture: () =>
@@ -4404,6 +4437,8 @@ class PlayerScreenState extends State<PlayerScreen>
                   if (_hasUpNext && !_casting && !_isPictureInPicture && !_canvasEditing && !_subtitleControlsVisible)
                     UpNextOverlay(
                       countdownEnabled: _nextEof && !_scrubbing,
+                      countdown: _iosEpisodeControls
+                          ? const Duration(seconds: 30) : upNextCountdown,
                       waitingForEnd: !_nextEof,
                       entryName: _libraryUpNext ?? nowWatchingTitle(playbackTitleFromName(_upNext!.name,
                           languageCode: Localizations.localeOf(context).languageCode),

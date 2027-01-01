@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../theme/marea_theme.dart';
 import 'addon_catalog_client.dart';
 import 'addon_catalog_session.dart';
+import 'addon_catalog_preference.dart';
 import 'addon_vps_catalog.dart';
 import 'addon_title_details.dart';
 
@@ -48,6 +49,7 @@ class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
   Future<void> _restore() async {
     final generation = _generation;
     try {
+      if (!await AddonCatalogPreference.read(_storage)) return;
       final saved = await _storage.read(key: _key);
       if (mounted && generation == _generation && saved != null && saved.isNotEmpty) {
         await _connect(saved, persist: false);

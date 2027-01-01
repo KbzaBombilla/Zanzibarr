@@ -102,7 +102,10 @@ Release pipeline (v1.4+):
 
 Debug hooks (developer-only, env vars): `ZANZIBARR_DEBUG_NZB=/path/to.nzb` (open NZB directly at startup), `ZANZIBARR_DEBUG_PROBE=1` (dump video params + audio tracks to stdout).
 
-## 6. Current state (updated 2026-12-22)
+## 6. Current state (updated 2027-01-01)
+
+**2027-01-01 — `dev/ios-episode-catalog-switch` (iOS review branch):** Candidate based on the latest optional VPS catalog IPA source `fc4c78f6`. The library player adds a next-episode control only for an identified contiguous episode or a verified library continuation, offers manual advance in the final 40 seconds, and starts the 30-second auto countdown at actual EOF. Early advance preserves real position. A device-local catalog switch stops addon requests and clears the in-memory fusion without forgetting the configured URL or disk snapshot. Dedicated synthetic regression tests run before unsigned IPA packaging. No release publication or TV branch changes.
+
 
 - iOS IPA uses the explicit macOS 26 Intel runner; the duplicate Linux preflight was removed at the owner's request. Native regression gates remain.
 
@@ -295,6 +298,9 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- 2027-01-01: The direct external video widget receives only a video URI and label; it cannot safely offer a subsequent episode. The new next-episode control targets the own-library player. Physical iPhone verification of this candidate remains pending.
+
+
 - Repeated macOS jobs wait without starting; runner capacity is suspected, not proven. Intel image retry pending, and physical iPhone test still required.
 
 - macOS runner allocation failure is suspected, not confirmed; no build logs were available. Check runner startup and IPA packaging before device testing.
@@ -378,6 +384,9 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 - Version/audio facts come only from release names; untagged releases show «Idioma no indicado» and no size. Trailers open YouTube outside the app on iOS/TV (no embedded player dependency added; owner chose C1). None of A2/B1/C1 verified on a device yet.
 
 ## 8. Roadmap (priority order, status)
+
+- 2027-01-01: Verify the new iOS next-episode controls and source switch on a real device before any promotion; investigate separate direct-player episode context independently if requested.
+
 
 - Try explicit macOS 26 Intel hosted runner for the unsigned device IPA. If unavailable, use a dedicated trusted Mac runner or local build.
 
@@ -663,6 +672,8 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 - **2026-12-22 — iOS build retry:** switched the unsigned IPA job from macOS 26 to macOS 15 after two pre-start cancellations. Linux gate passed; no app source or release changes.
 
 - **2026-12-22 — iOS direct build retry:** explicit macos-26-intel label, no separate Linux preflight; retained full native analysis, Flutter and Worker tests. No application changes or release deployment.
+
+- **2027-01-01 — iOS candidate:** add manual next-episode control and final-40-second offer with EOF-only 30-second countdown; persist an addon catalog disable switch while retaining configuration and local snapshot. Synthetic toggle, in-flight response, cache, timing and player-control tests added to CI. Native device testing pending; no TV/production branch changes.
 
 ## 10. Onboarding order for a fresh agent
 

@@ -31,6 +31,7 @@ class GyuniPlayerChrome extends StatelessWidget {
     required this.onActivity,
     required this.onVideoTap,
     required this.onTogglePlay,
+    this.onNextEpisode,
     required this.onClose,
     required this.onToggleFullscreen,
     required this.onTogglePictureInPicture,
@@ -113,6 +114,7 @@ class GyuniPlayerChrome extends StatelessWidget {
   final VoidCallback onActivity;
   final VoidCallback onVideoTap;
   final VoidCallback onTogglePlay;
+  final VoidCallback? onNextEpisode;
   final VoidCallback onClose;
   final VoidCallback onToggleFullscreen;
   final VoidCallback onTogglePictureInPicture;
@@ -274,6 +276,7 @@ class GyuniPlayerChrome extends StatelessWidget {
                           volume: volume,
                           playButtonFocusNode: playButtonFocusNode,
                           onTogglePlay: onTogglePlay,
+                          onNextEpisode: onNextEpisode,
                           onToggleMute: onToggleMute,
                           onVolumeChanged: onVolumeChanged,
                           onFrameBackward: onFrameBackward,
@@ -589,6 +592,7 @@ class _BottomControls extends StatelessWidget {
     required this.previewPosition,
     required this.volume,
     required this.onTogglePlay,
+    this.onNextEpisode,
     required this.onToggleMute,
     required this.onVolumeChanged,
     required this.onFrameBackward,
@@ -617,6 +621,7 @@ class _BottomControls extends StatelessWidget {
   final Duration? previewPosition;
   final double volume;
   final VoidCallback onTogglePlay;
+  final VoidCallback? onNextEpisode;
   final VoidCallback onToggleMute;
   final ValueChanged<double> onVolumeChanged;
   final VoidCallback onFrameBackward;
@@ -736,6 +741,14 @@ class _BottomControls extends StatelessWidget {
                           focusNode: playButtonFocusNode,
                           onPressed: ready ? onTogglePlay : null,
                         ),
+                        if (onNextEpisode != null)
+                          _CompactIconButton(
+                            key: const ValueKey('ios-next-episode-control'),
+                            icon: Icons.skip_next_rounded,
+                            tooltip: Localizations.localeOf(context).languageCode == 'es'
+                                ? 'Siguiente capítulo' : 'Next episode',
+                            onPressed: ready ? onNextEpisode : null,
+                          ),
                         if (showFrameControls) ...[
                           _CompactIconButton(
                             icon: Icons.skip_previous_rounded,
@@ -743,7 +756,8 @@ class _BottomControls extends StatelessWidget {
                             onPressed: ready ? onFrameBackward : null,
                           ),
                           _CompactIconButton(
-                            icon: Icons.skip_next_rounded,
+                            icon: onNextEpisode == null ? Icons.skip_next_rounded
+                                : Icons.arrow_right_rounded,
                             tooltip: l10n.nextFrame,
                             onPressed: ready ? onFrameForward : null,
                           ),
@@ -1087,6 +1101,7 @@ class _ToolbarGroup extends StatelessWidget {
 
 class _CompactIconButton extends StatelessWidget {
   const _CompactIconButton({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.onPressed,

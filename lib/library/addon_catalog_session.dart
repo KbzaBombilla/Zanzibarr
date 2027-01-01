@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'addon_catalog_cache.dart';
+import 'addon_catalog_preference.dart';
 import 'addon_catalog_client.dart';
 import 'addon_vps_catalog.dart';
 
@@ -64,7 +65,9 @@ class AddonCatalogSession extends ChangeNotifier {
        _vpsClient = vpsClient ?? AddonVpsCatalogClient(),
        _ownsVpsClient = vpsClient == null,
        _pageInterval = pageInterval, _refreshAfter = refreshAfter,
-       _maxPagesPerSync = maxPagesPerSync;
+       _maxPagesPerSync = maxPagesPerSync {
+    AddonCatalogPreference.changes.addListener(_preferenceChanged);
+  }
 
   final AddonCatalogClient client;
   final bool _ownsClient;
@@ -90,6 +93,9 @@ class AddonCatalogSession extends ChangeNotifier {
   String? _scope;
   String? get scopeKey => _scope;
   bool _verified = false;
+  bool _enabled = true;
+  bool get enabled => _enabled;
+  Future<void>? _reenableTask;
   bool _accessDenied = false;
   bool _paused = false;
   int _notBefore = 0;
@@ -153,6 +159,35 @@ class AddonCatalogSession extends ChangeNotifier {
     if (value == null || value.isEmpty) return (null, null);
     final parsed = AddonCatalogClient.parseManifestUrl(value);
     return (parsed, await addonLocalScope(parsed, _storage));
+  }
+
+  // Stop future requests and ignore any in-flight response. Keep the saved
+  // URL and on-disk catalog; reenabling restores the existing checkpoint.
+  void _disableCatalog() {
+    _enabled = false;
+    _generation++;
+    _paused = true;
+    connecting = false;
+    connectionError = null;
+    _clear();
+    _changed();
+  }
+
+  void _preferenceChanged() {
+    if (_disposed) return;
+    if (AddonCatalogPreference.changes.value == false) {
+      _disableCatalog();
+    } else if (AddonCatalogPreference.changes.value == true && !_enabled) {
+      // A settings sheet can be dismissed while its secure write completes.
+      // Resume even then, without requiring the user to reopen Settings.
+      final task = restore();
+      _reenableTask = task;
+      unawaited(() async {
+        await task;
+        if (identical(_reenableTask, task)) _reenableTask = null;
+        if (!_disposed && _enabled) await syncCatalogs();
+      }());
+    }
   }
 
   void _clear() {
@@ -385,6 +420,13 @@ class AddonCatalogSession extends ChangeNotifier {
     busy.clear();
     _changed();
     try {
+      final enabled = await AddonCatalogPreference.read(_storage);
+      if (!_current(generation)) return;
+      if (!enabled) {
+        _disableCatalog();
+        return;
+      }
+      _enabled = true;
       final (parsed, scope) = await _configuredSource();
       if (!_current(generation)) return;
       if (scope != _scope || parsed == null) {
@@ -477,24 +519,37 @@ class AddonCatalogSession extends ChangeNotifier {
   }
 
   Future<void> restoreIfChanged() async {
+    // The preference listener may already be restoring. Recheck the account
+    // scope after it finishes rather than issuing a duplicate manifest call.
+    await _reenableTask;
+    final generation = _generation;
     try {
+      final enabled = await AddonCatalogPreference.read(_storage);
+      if (!_current(generation)) return;
+      if (!enabled) {
+        if (_enabled) _disableCatalog();
+        return;
+      }
+      if (!_enabled) {
+        await restore();
+        return;
+      }
       final (_, scope) = await _configuredSource();
-      if (_disposed) return;
+      if (!_current(generation)) return;
       AddonVpsConfig? config;
       try {
         if (scope != null) config = await AddonVpsConfig.read(_storage, scope);
       } catch (_) {
         config = _vpsConfig;
       }
-      if (_disposed) return;
+      if (!_current(generation)) return;
       if (scope != _scope || config?.fingerprint != _vpsConfig?.fingerprint ||
           (connectionError != null && !_limited && !_accessDenied)) {
         await restore();
       }
     } catch (_) {
-      if (!_disposed) {
-        _generation++;
-        _clear();
+      if (_current(generation)) {
+        _disableCatalog();
         connectionError = 'No se pudo restaurar el addon.';
         _changed();
       }
@@ -655,6 +710,7 @@ class AddonCatalogSession extends ChangeNotifier {
   /// Continue from the persisted cursor, or refresh an older complete snapshot
   /// without replacing it until a valid traversal reaches its declared end.
   Future<void> syncCatalogs({bool refresh = false}) async {
+    if (!_enabled || _disposed) return;
     _paused = false;
     if (searching) {
       _resumeAfterSearch = true;
@@ -968,6 +1024,7 @@ class AddonCatalogSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    AddonCatalogPreference.changes.removeListener(_preferenceChanged);
     _disposed = true;
     _generation++;
     _searchEpoch++;

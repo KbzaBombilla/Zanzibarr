@@ -455,6 +455,11 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       var videoId = title.id;
       if (title.type == 'series') {
         final episodes = await session.client.episodes(uri, manifest, title);
+        if (!pageContext.mounted) return;
+        if (!session.enabled) {
+          await playLocal(local);
+          return;
+        }
         final episode = episodes.where((e) => e.season == local.season &&
             e.episode == local.episode).firstOrNull;
         if (episode == null) {
@@ -465,6 +470,10 @@ class _LocalLibraryScreenState extends State<LocalLibraryScreen>
       }
       final streams = await session.client.streams(uri, manifest, title.type, videoId);
       if (!pageContext.mounted) return;
+      if (!session.enabled) {
+        await playLocal(local);
+        return;
+      }
       final rank = versionInfoFor(local).rank.clamp(0, 4).toInt();
       final resolution = const [0, 480, 720, 1080, 2160][rank];
       final best = higherResolutionAddon(streams, resolution);

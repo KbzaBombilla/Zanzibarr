@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:zanzibarr/library/addon_catalog_cache.dart';
 import 'package:zanzibarr/library/addon_catalog_client.dart';
 import 'package:zanzibarr/library/addon_catalog_session.dart';
+import 'package:zanzibarr/library/addon_vps_catalog.dart';
 
 const _manifestUrl = 'https://catalog.example/private-fixture-token/manifest.json';
 const _storage = FlutterSecureStorage();
@@ -37,6 +38,86 @@ Map<String, dynamic> _page(List<Map<String, dynamic>> values) => {'metas': value
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('private server snapshot survives reopen/304 and failures without browse traffic', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});
+    final uri = Uri.parse(_manifestUrl);
+    final scope = await addonLocalScope(uri, _storage);
+    await AddonVpsConfig('https://vps.example', 'fixture_token').save(_storage, scope);
+    final dir = Directory.systemTemp.createTempSync('marea_vps_cache_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cache = AddonCatalogCache(directory: dir);
+    var providerPages = 0;
+    final provider = AddonCatalogClient(client: MockClient((req) async {
+      if (req.url.path.endsWith('manifest.json')) {
+        return _json({
+          'name': 'Fixture',
+          'resources': ['catalog', 'stream'],
+          'catalogs': [
+            {'id': 'all', 'type': 'movie', 'name': 'All', 'extra': [{'name': 'skip'}]},
+            {'id': 'subset', 'type': 'movie', 'name': 'Subset'},
+            {'id': 'all', 'type': 'series', 'name': 'All', 'extra': [{'name': 'skip'}]},
+          ],
+        });
+      }
+      providerPages++;
+      return _json(_page([]));
+    }));
+    final source = AddonVpsCatalogClient.sourceKey(uri);
+    var mode = 0;
+    var requests = 0;
+    final server = AddonVpsCatalogClient(client: MockClient((req) async {
+      requests++;
+      expect(req.url.path, '/v1/catalog/$source/snapshot');
+      expect(req.headers['Authorization'], 'Bearer fixture_token');
+      if (mode == 1) {
+        expect(req.headers['If-None-Match'], '"v1"');
+        return http.Response('', 304);
+      }
+      if (mode == 2) return http.Response('', 401);
+      if (mode == 5) throw const SocketException('offline');
+      return _json({
+        'sourceKey': mode == 3 ? 'wrong' : source,
+        'version': 'v1',
+        'updatedAt': '2026-12-30T00:00:00Z',
+        'complete': {'movies': true, 'series': mode != 4},
+        'catalogIds': {'movies': mode == 6 ? 'wrong' : 'all', 'series': 'all'},
+        'movies': [_meta('1')],
+        'series': [{'id': 'fixture:series', 'type': 'series', 'name': 'Series'}],
+      }, headers: {'etag': '"v1"'});
+    }));
+    final a = AddonCatalogSession(client: provider, cache: cache, vpsClient: server,
+      pageInterval: Duration.zero);
+    await a.restore();
+    await a.syncCatalogs();
+    expect(a.knownTitles('movie').single.id, 'fixture:1');
+    expect(a.knownTitles('series').single.id, 'fixture:series');
+    a.dispose();
+    final b = AddonCatalogSession(client: provider, cache: cache, vpsClient: server,
+      pageInterval: Duration.zero);
+    addTearDown(b.dispose);
+    await b.restore();
+    expect(b.knownTitles('movie').single.id, 'fixture:1');
+    mode = 1;
+    await b.syncCatalogs();
+    for (mode = 2; mode <= 6; mode++) {
+      await b.syncCatalogs(refresh: true);
+      expect(b.knownTitles('movie').single.id, 'fixture:1');
+      expect(b.knownTitles('series').single.id, 'fixture:series');
+    }
+    expect(requests, 7);
+    expect(providerPages, 0);
+    final subset = b.manifest!.catalogs.firstWhere((c) => c.id == 'subset');
+    await b.select('movie', subset);
+    expect(providerPages, 1);
+    expect(b.selected['movie']?.id, 'subset');
+    expect(b.knownTitles('movie'), isEmpty);
+    mode = 0;
+    await b.syncCatalogs(refresh: true);
+    expect(b.selected['movie']?.id, 'subset');
+    expect(b.knownTitles('movie'), isEmpty);
+    expect(b.knownTitles('series').single.id, 'fixture:series');
+  });
 
   test('automatically advances declared pages and persists the cursor, never stream/search resources', () async {
     FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});

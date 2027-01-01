@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../theme/marea_theme.dart';
 import 'addon_catalog_client.dart';
 import 'addon_catalog_session.dart';
+import 'addon_vps_catalog.dart';
 import 'addon_title_details.dart';
 
 /// Enabled in the experimental addons build only, not in stable Marea.
@@ -153,6 +154,7 @@ class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
 
   Future<void> _forget() async {
     final generation = ++_generation;
+    final oldManifest = _manifestUrl;
     setState(() {
       _manifestUrl = null;
       _manifest = null;
@@ -164,10 +166,67 @@ class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
     });
     try {
       await _storage.delete(key: _key);
+      if (oldManifest != null) {
+        final scope = await addonLocalScope(oldManifest, _storage);
+        await _storage.delete(key: AddonVpsConfig.storageKey(scope));
+      }
     } catch (_) {
       if (mounted && generation == _generation) setState(() {
         _error = 'No se pudo borrar la URL del almacén seguro.';
       });
+    }
+  }
+
+  Future<void> _configureVps() async {
+    final manifest = _manifestUrl;
+    if (manifest == null) return;
+    try {
+      final scope = await addonLocalScope(manifest, _storage);
+      final previous = await AddonVpsConfig.read(_storage, scope);
+      if (!mounted) return;
+      final address = TextEditingController(text: previous?.base.toString() ?? '');
+      final token = TextEditingController();
+      try {
+        final choice = await showDialog<String>(context: context, builder: (context) =>
+          AlertDialog(title: const Text('Servidor privado de catálogo'),
+            content: SingleChildScrollView(child: Column(
+              mainAxisSize: MainAxisSize.min, children: [
+                const Text('Opcional. Marea reutiliza el catálogo guardado en tu servidor sin volver a escanearlo. La reproducción sigue utilizando el addon. Si lo desactivas, Marea vuelve al modo directo.'),
+                TextField(controller: address, keyboardType: TextInputType.url,
+                  autocorrect: false, decoration: const InputDecoration(labelText: 'Dirección HTTPS del servidor')),
+                TextField(controller: token, obscureText: true,
+                  enableSuggestions: false, autocorrect: false,
+                  decoration: InputDecoration(labelText: 'Token privado',
+                    hintText: previous == null ? null : 'Vacío: conservar si no cambia la dirección')),
+              ],
+            )),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+              if (previous != null) TextButton(onPressed: () => Navigator.pop(context, 'remove'),
+                child: const Text('Desactivar')),
+              FilledButton(onPressed: () => Navigator.pop(context, 'save'), child: const Text('Guardar')),
+            ],
+          ));
+        if (!mounted || choice == null) return;
+        if (choice == 'remove') {
+          await _storage.delete(key: AddonVpsConfig.storageKey(scope));
+        } else {
+          var value = token.text;
+          if (value.trim().isEmpty && previous != null &&
+              (address.text.trim() == previous.base.toString() ||
+                  address.text.trim() == '${previous.base}/')) value = previous.token;
+          await AddonVpsConfig(address.text, value).save(_storage, scope);
+        }
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(choice == 'remove' ? 'Servidor desactivado.' :
+              'Servidor guardado. Se comprobará al volver al catálogo.')));
+      } finally {
+        address.dispose();
+        token.dispose();
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('No se pudo guardar. Revisa la dirección HTTPS y el token.')));
     }
   }
 
@@ -246,6 +305,9 @@ class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
                         label: const Text('Conectar'),
                       ),
                     ] else ...[
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(onPressed: _busy ? null : _configureVps,
+                        icon: const Icon(Icons.storage), label: const Text('Servidor privado de catálogo')),
                       const SizedBox(height: 16),
                       DropdownButtonFormField<AddonCatalog>(
                         key: ValueKey(catalog?.id),

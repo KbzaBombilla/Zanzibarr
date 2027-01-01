@@ -1,13 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../accounts/account_service.dart';
 import 'addon_catalog_cache.dart';
 import 'addon_catalog_client.dart';
+import 'addon_vps_catalog.dart';
 
 const addonManifestStorageKey = 'marea.addons.private_manifest.v1';
 
@@ -23,6 +20,8 @@ class _Browse {
   int completedAt = 0;
   bool capped = false;
   bool capacityMigrationPending = false;
+  String? serverVersion;
+  String? serverFingerprint;
 
   void expandCapacity() {
     // Older builds normally persisted a null cursor at the cap. A retained
@@ -38,6 +37,8 @@ class _Browse {
 
   void restart() {
     cursor = 0;
+    serverVersion = null;
+    serverFingerprint = null;
     capped = false;
     capacityMigrationPending = false;
     seen.clear();
@@ -52,6 +53,7 @@ class AddonCatalogSession extends ChangeNotifier {
     AddonCatalogClient? client,
     FlutterSecureStorage? storage,
     AddonCatalogCache? cache,
+    AddonVpsCatalogClient? vpsClient,
     Duration pageInterval = const Duration(milliseconds: 750),
     Duration refreshAfter = const Duration(hours: 12),
     int maxPagesPerSync = 200,
@@ -59,6 +61,8 @@ class AddonCatalogSession extends ChangeNotifier {
        _ownsClient = client == null,
        _storage = storage ?? const FlutterSecureStorage(),
        _cache = cache ?? AddonCatalogCache(),
+       _vpsClient = vpsClient ?? AddonVpsCatalogClient(),
+       _ownsVpsClient = vpsClient == null,
        _pageInterval = pageInterval, _refreshAfter = refreshAfter,
        _maxPagesPerSync = maxPagesPerSync;
 
@@ -66,6 +70,13 @@ class AddonCatalogSession extends ChangeNotifier {
   final bool _ownsClient;
   final FlutterSecureStorage _storage;
   final AddonCatalogCache _cache;
+  final AddonVpsCatalogClient _vpsClient;
+  final bool _ownsVpsClient;
+  bool _checkingVps = false;
+  bool _vpsConfigured = false;
+  AddonVpsConfig? _vpsConfig;
+  DateTime? _lastVpsCheck;
+  String? _lastVpsFingerprint;
   final Duration _pageInterval, _refreshAfter;
   final int _maxPagesPerSync;
 
@@ -141,17 +152,16 @@ class AddonCatalogSession extends ChangeNotifier {
     final value = await _storage.read(key: addonManifestStorageKey);
     if (value == null || value.isEmpty) return (null, null);
     final parsed = AddonCatalogClient.parseManifestUrl(value);
-    // Session ID changes on another account/login; never include the token
-    // itself in storage. Profiles within one account share the same catalog.
-    final account = await AccountService(storage: _storage).session();
-    final digest = sha256.convert(utf8.encode(jsonEncode([
-      parsed.toString(), account?.endpoint.origin, account?.sessionId,
-    ]))).toString();
-    return (parsed, digest);
+    return (parsed, await addonLocalScope(parsed, _storage));
   }
 
   void _clear() {
     uri = null;
+    _checkingVps = false;
+    _vpsConfigured = false;
+    _vpsConfig = null;
+    _lastVpsCheck = null;
+    _lastVpsFingerprint = null;
     manifest = null;
     _verified = false;
     _accessDenied = false;
@@ -262,6 +272,12 @@ class AddonCatalogSession extends ChangeNotifier {
           state.capped = true;
           state.cursor = null;
         }
+        if (AddonVpsCatalogClient.validVersion(row['serverVersion']) &&
+            row['serverFingerprint'] is String &&
+            RegExp(r'^[a-f0-9]{64}$').hasMatch(row['serverFingerprint'] as String)) {
+          state.serverVersion = row['serverVersion'] as String;
+          state.serverFingerprint = row['serverFingerprint'] as String;
+        }
         if (state.capped) errors[type] = _capMessage;
         if (row['seen'] is List) {
           state.seen.addAll((row['seen'] as List).whereType<String>()
@@ -295,6 +311,8 @@ class AddonCatalogSession extends ChangeNotifier {
         'capped': state.capped,
         'limit': AddonCatalogCache.maxTitlesFor(type),
         'seen': state.seen.where(state.cached.containsKey).toList(growable:false),
+        if (state.serverVersion != null) 'serverVersion': state.serverVersion,
+        if (state.serverFingerprint != null) 'serverFingerprint': state.serverFingerprint,
       });
       if (!_current(generation)) return;
       if (!_rateCheckpointed) {
@@ -350,6 +368,7 @@ class AddonCatalogSession extends ChangeNotifier {
   /// catalog resources. A transient/offline error does not erase the cache.
   Future<void> restore() async {
     final generation = ++_generation;
+    _checkingVps = false;
     connecting = true;
     syncing = false;
     searching = false;
@@ -376,6 +395,22 @@ class AddonCatalogSession extends ChangeNotifier {
         if (scope != null) await _hydrate(scope, generation);
       }
       if (!_current(generation) || parsed == null) return;
+      if (scope != null) {
+        try {
+          final config = await AddonVpsConfig.read(_storage, scope);
+          if (!_current(generation)) return;
+          _vpsConfig = config;
+          _vpsConfigured = config != null;
+          if (config == null) {
+            for (final state in _browse.values) {
+              if (state.serverVersion != null) state.restart();
+            }
+          }
+        } catch (_) {
+          if (!_current(generation)) return;
+          cacheWarning = 'No se pudo leer la configuración del servidor.';
+        }
+      }
       if (_limited) {
         connectionError = 'El addon ha alcanzado su límite de solicitudes. Inténtalo más tarde.';
         return;
@@ -445,7 +480,15 @@ class AddonCatalogSession extends ChangeNotifier {
     try {
       final (_, scope) = await _configuredSource();
       if (_disposed) return;
-      if (scope != _scope || (connectionError != null && !_limited && !_accessDenied)) {
+      AddonVpsConfig? config;
+      try {
+        if (scope != null) config = await AddonVpsConfig.read(_storage, scope);
+      } catch (_) {
+        config = _vpsConfig;
+      }
+      if (_disposed) return;
+      if (scope != _scope || config?.fingerprint != _vpsConfig?.fingerprint ||
+          (connectionError != null && !_limited && !_accessDenied)) {
         await restore();
       }
     } catch (_) {
@@ -481,6 +524,134 @@ class AddonCatalogSession extends ChangeNotifier {
     _wakeIdle();
   }
 
+  Set<String> _vpsEligibleTypes() {
+    final result = <String>{};
+    for (final type in ['movie', 'series']) {
+      final choices = manifest?.catalogs.where((c) => c.type == type && !c.searchRequired).toList();
+      if (choices == null || choices.isEmpty) continue;
+      final primary = choices.where((c) => RegExp(r'complet|full|^all$',
+          caseSensitive: false).hasMatch(c.name)).firstOrNull ?? choices.first;
+      if (selected[type]?.id == primary.id) result.add(type);
+    }
+    return result;
+  }
+
+  /// A private shared snapshot is optional. Failed or incomplete responses
+  /// never replace usable local data; only a verified complete snapshot
+  /// suppresses a fresh traversal when no local catalog is available.
+  Future<Set<String>> _syncVps(int generation, {bool refresh = false}) async {
+    final scope = _scope;
+    final source = uri;
+    if (scope == null || source == null || !_current(generation)) return {};
+    final eligible = _vpsEligibleTypes();
+    if (eligible.isEmpty) return {};
+    if (_checkingVps) return eligible;
+    Set<String> usable() => eligible.where((type) =>
+        (_browse[type]?.items.isNotEmpty ?? false) ||
+        _browse[type]?.serverVersion != null).toSet();
+    _checkingVps = true;
+    try {
+      final config = _vpsConfig;
+      if (!_current(generation)) return eligible;
+      _vpsConfigured = config != null;
+      if (config == null) {
+        _lastVpsCheck = null;
+        _lastVpsFingerprint = null;
+        return {};
+      }
+      final fingerprint = config.fingerprint;
+      if (_lastVpsFingerprint == fingerprint && _lastVpsCheck != null &&
+          !refresh && DateTime.now().difference(_lastVpsCheck!) < const Duration(minutes: 5)) {
+        return usable();
+      }
+      _lastVpsCheck = DateTime.now();
+      _lastVpsFingerprint = fingerprint;
+      String? version;
+      final movies = _browse['movie'], series = _browse['series'];
+      if (eligible.length == 2 && movies != null && series != null &&
+          movies.serverFingerprint == fingerprint &&
+          series.serverFingerprint == fingerprint && movies.serverVersion == series.serverVersion &&
+          _dirtyCache.isEmpty) version = movies.serverVersion;
+      final snapshot = await _vpsClient.fetch(config, source, version: version);
+      if (!_current(generation)) return eligible;
+      if (snapshot == null) {
+        if (cacheWarning == 'Servidor de catálogo no disponible. Se conserva el catálogo local.') {
+          cacheWarning = null;
+        }
+        return eligible;
+      }
+      final replacement = <String, _Browse>{};
+      for (final type in eligible) {
+        final catalog = selected[type];
+        final incoming = snapshot.titles[type]!;
+        if (catalog == null || catalog.searchRequired ||
+            catalog.id != snapshot.catalogIds[type]) {
+          continue;
+        }
+        final state = _Browse(catalog);
+        final old = _browse[type];
+        // Never discard the extra titles retained from the old 20k series limit.
+        if (type == 'series' && old != null &&
+            old.items.length > AddonCatalogCache.maxSeries) {
+          state.items.addAll(old.items);
+          state.cached.addAll(old.cached);
+        }
+        var decoded = 0;
+        for (final item in incoming) {
+          if (++decoded % 512 == 0) {
+            await Future<void>.delayed(Duration.zero);
+            if (!_current(generation)) return eligible;
+            if (searching || busy.isNotEmpty || _paused) {
+              _lastVpsCheck = null;
+              return eligible;
+            }
+          }
+          final key = _identity(item);
+          if (!state.items.containsKey(key) &&
+              state.items.length >= AddonCatalogCache.maxTitlesFor(type)) continue;
+          state.items[key] = item;
+          final safe = encodeCachedTitle(item);
+          if (safe == null) throw const FormatException('Ficha del servidor no válida.');
+          state.cached[key] = safe;
+        }
+        state.cursor = null;
+        state.completedAt = DateTime.now().millisecondsSinceEpoch;
+        state.capped = state.items.length >= AddonCatalogCache.maxTitlesFor(type);
+        state.serverVersion = snapshot.version;
+        state.serverFingerprint = fingerprint;
+        replacement[type] = state;
+      }
+      if (!_current(generation)) return eligible;
+      if (searching || busy.isNotEmpty || _paused ||
+          replacement.entries.any((entry) => selected[entry.key] != entry.value.catalog)) {
+        _lastVpsCheck = null;
+        return eligible;
+      }
+      for (final entry in replacement.entries) {
+        _browse[entry.key] = entry.value;
+        errors.remove(entry.key);
+        if (entry.value.capped) errors[entry.key] = _capMessage;
+        _publish(entry.key);
+      }
+      _changed();
+      for (final type in replacement.keys) {
+        if (!_current(generation)) return eligible;
+        await _persistType(type, generation);
+      }
+      return {...replacement.keys, ...usable()};
+    } catch (_) {
+      if (_current(generation)) {
+        cacheWarning = 'Servidor de catálogo no disponible. Se conserva el catálogo local.';
+      }
+      return !_current(generation) ? eligible : usable();
+    } finally {
+      if (_current(generation)) {
+        _checkingVps = false;
+        _changed();
+      }
+    }
+  }
+
   /// Continue from the persisted cursor, or refresh an older complete snapshot
   /// without replacing it until a valid traversal reaches its declared end.
   Future<void> syncCatalogs({bool refresh = false}) async {
@@ -489,8 +660,12 @@ class AddonCatalogSession extends ChangeNotifier {
       _resumeAfterSearch = true;
       return;
     }
-    if (_disposed || !_verified || connecting || syncing || busy.isNotEmpty || _limited) return;
+    if (_disposed || !_verified || connecting || syncing || busy.isNotEmpty || _checkingVps ||
+        (_limited && !_vpsConfigured)) return;
     final generation = _generation;
+    final serverTypes = _vpsConfigured
+        ? await _syncVps(generation, refresh: refresh) : <String>{};
+    if (!_current(generation) || _limited || searching || busy.isNotEmpty || syncing || _paused) return;
     if (refresh && _dirtyCache.isNotEmpty) {
       // Retrying a failed local save needs no provider traffic.
       for (final type in _dirtyCache.toList(growable:false)) {
@@ -501,6 +676,7 @@ class AddonCatalogSession extends ChangeNotifier {
     if (!_current(generation) || searching || syncing || busy.isNotEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     for (final type in ['movie', 'series']) {
+      if (serverTypes.contains(type)) continue;
       final catalog = selected[type];
       if (catalog == null || catalog.searchRequired) continue;
       final state = _browse.putIfAbsent(type, () => _Browse(catalog));
@@ -516,7 +692,8 @@ class AddonCatalogSession extends ChangeNotifier {
       }
       if (refresh && state.cursor != null) errors.remove(type);
     }
-    if (!_browse.values.any((state) => state.cursor != null)) return;
+    if (!_browse.entries.any((entry) => !serverTypes.contains(entry.key) &&
+        entry.value.cursor != null)) return;
     syncing = true;
     _changed();
     var count = 0;
@@ -524,6 +701,7 @@ class AddonCatalogSession extends ChangeNotifier {
       while (_current(generation) && !_paused && !_limited && !searching && count < _maxPagesPerSync) {
         var advanced = false;
         for (final type in ['movie', 'series']) {
+          if (serverTypes.contains(type)) continue;
           if (!_current(generation) || _paused || _limited || searching ||
               count >= _maxPagesPerSync || busy.isNotEmpty) return;
           final state = _browse[type];
@@ -562,6 +740,8 @@ class AddonCatalogSession extends ChangeNotifier {
       return const AddonCatalogException('Catálogo no disponible');
     }
     final cursor = state.cursor!;
+    state.serverVersion = null;
+    state.serverFingerprint = null;
     busy.add(type);
     errors.remove(type);
     _changed();
@@ -713,6 +893,9 @@ class AddonCatalogSession extends ChangeNotifier {
     if (catalog == null || uri == null || !_verified || searching || busy.isNotEmpty ||
         _limited || (append && next[type] == null) || catalog.searchRequired) return;
     final generation = _generation;
+    if (_vpsConfigured && _vpsEligibleTypes().contains(type) &&
+        (_checkingVps || _browse[type]?.serverVersion != null ||
+            (_browse[type]?.items.isNotEmpty ?? false))) return;
     final state = _browse.putIfAbsent(type, () => _Browse(catalog));
     searches[type] = '';
     _searchSources.remove(type);
@@ -790,6 +973,7 @@ class AddonCatalogSession extends ChangeNotifier {
     _searchEpoch++;
     _wakeIdle();
     if (_ownsClient) client.close();
+    if (_ownsVpsClient) _vpsClient.close();
     super.dispose();
   }
 }

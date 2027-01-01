@@ -28,6 +28,7 @@ class TvPlayerControls extends StatelessWidget {
     required this.playButtonFocusNode,
     required this.onClose,
     required this.onTogglePlay,
+    this.onNextEpisode,
     required this.onSeek,
     required this.onSeekRelative,
     required this.onRate,
@@ -55,6 +56,7 @@ class TvPlayerControls extends StatelessWidget {
   final FocusNode playButtonFocusNode;
   final VoidCallback onClose;
   final VoidCallback onTogglePlay;
+  final VoidCallback? onNextEpisode;
   final ValueChanged<Duration> onSeek;
   final ValueChanged<Duration> onSeekRelative;
   final ValueChanged<double> onRate;
@@ -228,6 +230,13 @@ class TvPlayerControls extends StatelessWidget {
                           : null,
                       icon: const Icon(Icons.forward_10_rounded),
                     ),
+                    if (onNextEpisode != null)
+                      IconButton(
+                        tooltip: Localizations.localeOf(context).languageCode == 'es'
+                            ? 'Siguiente capítulo' : l10n.upNextTitle,
+                        onPressed: ready ? onNextEpisode : null,
+                        icon: const Icon(Icons.skip_next_rounded),
+                      ),
                     PopupMenuButton<double>(
                       tooltip: l10n.playbackSpeedTooltip,
                       initialValue: rate,

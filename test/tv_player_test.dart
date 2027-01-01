@@ -11,6 +11,8 @@ import 'package:zanzibarr/player/playback_history.dart';
 import 'package:zanzibarr/player/player_launcher.dart';
 import 'package:zanzibarr/player/player_keyboard_controls.dart';
 import 'package:zanzibarr/player/up_next_overlay.dart';
+import 'package:zanzibarr/player/library_episode_run.dart';
+import 'package:zanzibarr/player/tv/tv_next_episode.dart';
 import 'package:zanzibarr/player/tv/tv_audio_tracks.dart';
 import 'package:zanzibarr/player/tv/tv_platform.dart';
 import 'package:zanzibarr/player/tv/tv_player_controls.dart';
@@ -25,6 +27,19 @@ import 'l10n_test_helper.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('TV early offer is 40 seconds remaining and excludes short clips', () {
+    const duration = Duration(minutes: 40);
+    expect(shouldOfferTvNextEpisode(const Duration(seconds: 2359), duration), isFalse);
+    expect(shouldOfferTvNextEpisode(const Duration(seconds: 2360), duration), isTrue);
+    expect(shouldOfferTvNextEpisode(const Duration(seconds: 59), const Duration(minutes: 1)), isFalse);
+    expect(shouldOfferTvNextEpisode(Duration.zero, Duration.zero), isFalse);
+    expect(isTvNextEpisode('Show.S01E01.mkv', 'Show.S01E02.mkv'), isTrue);
+    expect(isTvNextEpisode('e01.mkv', 'e02.mkv'), isTrue);
+    expect(isTvNextEpisode('Show.S01E01.mkv', 'Show.S01E03.mkv'), isFalse);
+    expect(isTvNextEpisode('Film One.mkv', 'Film Two.mkv'), isFalse);
+    expect(isTvNextEpisode('Show.S01E01.mkv', 'Other.S01E02.mkv'), isFalse);
+  });
 
   group('TV audio language preference', () {
     const tracks = [
@@ -296,6 +311,121 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
 
+    testWidgets('manual next from controls preserves pack progress and cannot repeat', (tester) async {
+      stream.numberedEpisodes = true;
+      video.duration = const Duration(minutes: 40);
+      await pumpPlayer(tester, entryKey: 'direct:e1', platform: TvPlatform.webos);
+      video.position = const Duration(minutes: 10);
+      await tester.pump(const Duration(milliseconds: 800));
+      final button = find.byIcon(Icons.skip_next_rounded);
+      expect(button, findsOneWidget);
+      // Use the physical remote path: expose controls, traverse from play
+      // past two seek buttons to the new next-episode icon, and activate.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(stream.beganKeys, ['direct:e1', 'direct:e2']);
+      expect(await WatchedEpisodeStore(storage: watched).watchedKeys('/tmp/show.nzb'), isEmpty);
+      final entry = await PlaybackHistoryStore(storage: history).entryFor('/tmp/show.nzb', entryKey: 'direct:e1');
+      expect(entry?.positionSeconds, 600);
+      expect(find.byIcon(Icons.skip_next_rounded), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('early offer is manual until EOF and resets when seeking back', (tester) async {
+      stream.numberedEpisodes = true;
+      video.duration = const Duration(minutes: 40);
+      await pumpPlayer(tester, entryKey: 'direct:e1', platform: TvPlatform.webos);
+      video.position = const Duration(seconds: 2360);
+      await tester.pump(const Duration(milliseconds: 800));
+      UpNextOverlay overlay() => tester.widget<UpNextOverlay>(find.byType(UpNextOverlay));
+      expect(overlay().waitingForEnd, isTrue);
+      expect(overlay().countdownEnabled, isFalse);
+      await tester.pump(const Duration(seconds: 35));
+      expect(stream.beganKeys, ['direct:e1']);
+      video.position = const Duration(minutes: 20);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.byType(UpNextOverlay), findsNothing);
+      video.position = const Duration(seconds: 2361);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(overlay().waitingForEnd, isTrue);
+      video.complete(1);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(overlay().waitingForEnd, isFalse);
+      expect(overlay().countdownEnabled, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('early cancel suppresses EOF offer even after a pause', (tester) async {
+      stream.numberedEpisodes = true;
+      video.duration = const Duration(minutes: 40);
+      await pumpPlayer(tester, entryKey: 'direct:e1', platform: TvPlatform.webos);
+      video.position = const Duration(seconds: 2360);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.byType(UpNextOverlay), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(find.byType(UpNextOverlay), findsNothing);
+      await video.pause(1);
+      await tester.pump();
+      expect(find.byType(UpNextOverlay), findsNothing);
+      await video.play(1);
+      await tester.pump();
+      video.position = const Duration(seconds: 2365);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.byType(UpNextOverlay), findsNothing);
+      video.complete(1);
+      await tester.pump(const Duration(seconds: 31));
+      expect(stream.beganKeys, ['direct:e1']);
+      expect(find.byType(UpNextOverlay), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('movie files never get a manual next-episode icon or early offer', (tester) async {
+      stream.movieFiles = true;
+      video.duration = const Duration(minutes: 40);
+      await pumpPlayer(tester, entryKey: 'direct:e1', platform: TvPlatform.webos);
+      expect(find.byIcon(Icons.skip_next_rounded), findsNothing);
+      video.position = const Duration(seconds: 2360);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.byType(UpNextOverlay), findsNothing);
+      expect(stream.beganKeys, ['direct:e1']);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('manual next in separate library run requests only one advance', (tester) async {
+      final run = LibraryEpisodeRun('/tmp/show.nzb', 'Episode 2');
+      LibraryEpisodeRun.active = run;
+      addTearDown(() => LibraryEpisodeRun.active = null);
+      stream.singleEntry = true;
+      video.duration = const Duration(minutes: 40);
+      await pumpPlayer(tester, platform: TvPlatform.webos);
+      video.position = const Duration(minutes: 10);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.skip_next_rounded));
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(run.advance, isTrue);
+      expect(stream.beganKeys, [null]);
+      expect(await WatchedEpisodeStore(storage: watched).watchedKeys('/tmp/show.nzb'), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
     testWidgets('native TV waits thirty full seconds after EOF', (tester) async {
       await pumpPlayer(tester, entryKey: 'direct:e1');
       video.complete(1);
@@ -451,19 +581,22 @@ class _FakeStreamBackend implements TvStreamBackend {
   final configs = <ProviderConfigDto>[];
   final stoppedIds = <BigInt>[];
   var _nextSession = 1;
+  bool numberedEpisodes = false;
+  bool movieFiles = false;
+  bool singleEntry = false;
 
   @override
   Future<List<PlayableEntryDto>> listEntries(String nzbPath) async => [
     PlayableEntryDto(
       key: 'direct:e1',
-      name: 'Episode.One.mkv',
+      name: numberedEpisodes ? 'Show.S01E01.mkv' : (movieFiles ? 'Film One.2020.mkv' : 'Episode.One.mkv'),
       kind: 'direct',
       encodedBytes: BigInt.from(1000),
       partCount: 1,
     ),
-    PlayableEntryDto(
+    if (!singleEntry) PlayableEntryDto(
       key: 'direct:e2',
-      name: 'Episode.Two.mkv',
+      name: numberedEpisodes ? 'Show.S01E02.mkv' : (movieFiles ? 'Film Two.2021.mkv' : 'Episode.Two.mkv'),
       kind: 'direct',
       encodedBytes: BigInt.from(1000),
       partCount: 1,
@@ -489,7 +622,9 @@ class _FakeStreamBackend implements TvStreamBackend {
       url: 'http://127.0.0.1/demo.mkv',
       castUrl: '',
       size: BigInt.from(1000000),
-      filename: second ? 'Episode.Two.mkv' : 'Episode.One.mkv',
+      filename: numberedEpisodes
+          ? (second ? 'Show.S01E02.mkv' : 'Show.S01E01.mkv')
+          : (movieFiles ? (second ? 'Film Two.2021.mkv' : 'Film One.2020.mkv') : (second ? 'Episode.Two.mkv' : 'Episode.One.mkv')),
       segmentCount: 1,
       compressed: false,
     );
@@ -507,6 +642,7 @@ class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
   int playCalls = 0;
   int pauseCalls = 0;
   Duration position = Duration.zero;
+  Duration duration = const Duration(minutes: 1);
   final selectedAudioTrackIds = <int, String>{};
   final seekTargets = <Duration>[];
   final _events = <int, StreamController<platform_interface.VideoEvent>>{};
@@ -529,7 +665,7 @@ class _FakeVideoPlatform extends platform_interface.VideoPlayerPlatform {
       controller.add(
         platform_interface.VideoEvent(
           eventType: platform_interface.VideoEventType.initialized,
-          duration: Duration(minutes: 1),
+          duration: duration,
           size: Size(1280, 720),
         ),
       );

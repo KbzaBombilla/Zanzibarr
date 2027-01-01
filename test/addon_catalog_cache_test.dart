@@ -75,6 +75,7 @@ void main() {
         'sourceKey':mode == 'wrong' ? 'wrong' : vpsSourceKey(manifestUri),
         'version':'v1','updatedAt':'2026-12-30T00:00:00Z',
         'complete':{'movies':true,'series':mode != 'partial'},
+        'catalogIds':{'movies':'all','series':'all'},
         'movies':[_meta('one')],
         'series':[{'id':'tt123','type':'series','name':'Fixture series'}],
       },headers:{'etag':'"v1"'});

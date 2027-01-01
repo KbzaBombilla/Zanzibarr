@@ -48,9 +48,10 @@ class VpsCatalogConfig {
 }
 
 class VpsCatalogSnapshot {
-  const VpsCatalogSnapshot(this.etag, this.titles);
+  const VpsCatalogSnapshot(this.etag, this.titles, this.catalogIds);
   final String etag;
   final Map<String,List<AddonTitle>> titles;
+  final Map<String,String?> catalogIds;
 }
 
 class VpsCatalogClient {
@@ -98,9 +99,18 @@ VpsCatalogSnapshot _decode(({Uint8List bytes,String key,String etag}) input) {
       raw['updatedAt'] is! String || DateTime.tryParse(raw['updatedAt'] as String) == null ||
       raw['complete'] is! Map || raw['complete']['movies'] != true ||
       raw['complete']['series'] != true) throw const FormatException('Catálogo incompleto.');
+  final rawIds = raw['catalogIds'];
+  if (rawIds is! Map) throw const FormatException('Identificadores VPS no válidos.');
+  final ids = <String,String?>{};
   final titles = <String,List<AddonTitle>>{};
   for (final type in ['movie','series']) {
-    final values = raw[type == 'movie' ? 'movies' : 'series'];
+    final plural = type == 'movie' ? 'movies' : 'series';
+    final id = rawIds[plural];
+    if (!rawIds.containsKey(plural) || (id != null && id is! String)) {
+      throw const FormatException('Identificador VPS no válido.');
+    }
+    ids[type] = id as String?;
+    final values = raw[plural];
     if (values is! List || values.length > AddonCatalogCache.maxTitlesFor(type)) {
       throw const FormatException('Límite VPS no válido.');
     }
@@ -117,5 +127,5 @@ VpsCatalogSnapshot _decode(({Uint8List bytes,String key,String etag}) input) {
     }
     titles[type] = list;
   }
-  return VpsCatalogSnapshot(input.etag,titles);
+  return VpsCatalogSnapshot(input.etag,titles,ids);
 }

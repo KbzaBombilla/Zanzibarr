@@ -174,7 +174,7 @@ class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
           return StatefulBuilder(builder:(context, update) => AlertDialog(
             title:const Text('Servidor privado del catálogo'),
             content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-              const Text('Usa un servidor HTTPS de Marea autorizado. El token solo se guarda en este dispositivo.'),
+              const Text('Usa un servidor HTTPS de Marea autorizado. El token solo se guarda en este dispositivo. Desactivar vuelve al modo directo del addon.'),
               TextField(controller:address,focusNode:MareaTv.enabled ? addressFocus : null,
                 decoration:const InputDecoration(labelText:'Dirección HTTPS'),
                 autocorrect:false,enableSuggestions:false,keyboardType:TextInputType.url),

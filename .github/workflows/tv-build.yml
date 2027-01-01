@@ -147,7 +147,8 @@ jobs:
 
       - name: Install webOS NDK (owner-approved LG SDK license)
         run: |
-          curl -fsSL https://github.com/lg-flutter-webos/ndk/releases/download/11.2.0/webos-ndk-flutter-starfish-x86_64-ca9v1-11.2.0.sh -o /tmp/webos-ndk.sh
+          curl -fsSL https://github.com/lg-flutter-webos/ndk/releases/download/11.4.0/webos-ndk-flutter-starfish-x86_64-ca9v1-11.4.0.sh -o /tmp/webos-ndk.sh
+          echo 'd64cf51ddea6f2e1ef1d56b163d7bfc03850b2516600555a90e05e1352176ca2  /tmp/webos-ndk.sh' | sha256sum -c -
           chmod +x /tmp/webos-ndk.sh
           sudo --preserve-env=WEBOS_NDK_ACCEPT_EULA /tmp/webos-ndk.sh -y
           rm /tmp/webos-ndk.sh
@@ -156,11 +157,10 @@ jobs:
         run: |
           npm install -g @webos-tools/cli
           ares -V
-          # Pinned: flutter-webos HEAD moved to Flutter 3.47.9 on 2026-12-16, whose
-          # engine LG only publishes for NDK 11.4+. This commit (Flutter 3.38.10,
-          # NDK 11.2) is the one verified on the owner's LG OLED48C4.
+          # LG's official native Back interception is supported on webOS 26 MR4
+          # with Flutter 3.47.9 / NDK 11.4.0.
           git clone https://github.com/lg-flutter-webos/flutter-webos.git "$FLUTTER_WEBOS_HOME"
-          git -C "$FLUTTER_WEBOS_HOME" checkout --quiet 950398131830e9bd5dc91e588c3db8f5c42322be
+          git -C "$FLUTTER_WEBOS_HOME" checkout --quiet 01bbcb349cbb89d3e11c03c57c3c301bc8bbb261
           export PATH="$FLUTTER_WEBOS_HOME/bin:$PATH"
           flutter-webos doctor -v
 
@@ -169,8 +169,15 @@ jobs:
           export PATH="$FLUTTER_WEBOS_HOME/bin:$PATH"
           tools/build_webos.sh
 
-      - name: Verify native engine in IPK
-        run: tools/verify_tv_package.sh webos "dist/webos/zanzibarr-webos26-arm.ipk"
+      - name: Verify native engine and Back configuration in IPK
+        run: |
+          tools/verify_tv_package.sh webos "dist/webos/zanzibarr-webos26-arm.ipk"
+          TMP="$(mktemp -d)"
+          ar p "dist/webos/zanzibarr-webos26-arm.ipk" data.tar.gz > "$TMP/data.tar.gz"
+          APPINFO="$(tar -tzf "$TMP/data.tar.gz" | awk '/(^|\/)appinfo\.json$/{if (!first) first=$0} END {print first}')"
+          test -n "$APPINFO"
+          tar -xOzf "$TMP/data.tar.gz" "$APPINFO" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["type"]=="native" and d["disableBackHistoryAPI"] is True'
+          rm -rf "$TMP"
 
       - uses: actions/upload-artifact@v4
         with:

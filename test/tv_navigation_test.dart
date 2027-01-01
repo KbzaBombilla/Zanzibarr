@@ -249,6 +249,60 @@ void main() {
     expect(navigator.currentState!.canPop(), isFalse);
   });
 
+  testWidgets('TV Back handles root destination before platform and ignores repeats', (tester) async {
+    final navigator = GlobalKey<NavigatorState>();
+    var destination = 'Catalog';
+    var platformBacks = 0;
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: navigator,
+      builder: (_, child) => TvRemoteNavigation(
+        navigatorKey: navigator,
+        onPlatformBack: () async { platformBacks++; },
+        child: child!,
+      ),
+      home: StatefulBuilder(builder: (context, update) =>
+        TvRootBackScope(
+          onBack: () {
+            if (destination == 'Home') return false;
+            update(() => destination = 'Home');
+            return true;
+          },
+          child: Scaffold(body: TextButton(
+            autofocus: true, onPressed: () {}, child: Text(destination),
+          )),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    navigator.currentState!.push<void>(MaterialPageRoute(
+      builder: (_) => const Scaffold(body: Text('Details')),
+    ));
+    await tester.pumpAndSettle();
+    await _sendTvBackKey(tester, LogicalKeyboardKey.goBack);
+    await tester.pumpAndSettle();
+    expect(find.text('Details'), findsNothing);
+    expect(find.text('Catalog'), findsOneWidget);
+    expect(platformBacks, 0);
+    // Pointer navigation may leave the route without a focused button.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await _sendTvBackKey(tester, LogicalKeyboardKey.browserBack);
+    await tester.pumpAndSettle();
+    expect(find.text('Home'), findsOneWidget);
+    expect(platformBacks, 0);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.goBack,
+        platform: 'web', physicalKey: PhysicalKeyboardKey.escape);
+    await tester.pump();
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.goBack,
+        platform: 'web', physicalKey: PhysicalKeyboardKey.escape);
+    await tester.pump();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.goBack,
+        platform: 'web', physicalKey: PhysicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(platformBacks, 1);
+  });
+
   group('Ayarlar ekranı D-pad gezintisi', () {
     testWidgets(
       'açılışta odak dil seçicide başlar ve yukarı geri düğmesine çıkar',

@@ -677,7 +677,13 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
     if (widget.tvLayout ?? isNativeTvBuild()) {
-      return HolidayOverlay(child: _TvHome(
+      // This stable TV home uses actual pushed routes, rather than a
+      // destination shell. Root Back is therefore handed to webOS; directional
+      // input after pointer use can still recover the first home control.
+      return HolidayOverlay(child: TvRootBackScope(
+        onBack: () => false,
+        onRecoverFocus: _tvCatalogFocus.requestFocus,
+        child: _TvHome(
         catalogFocus: _tvCatalogFocus,
         history: _history,
         busyIndexer: _openingIndexer,
@@ -695,7 +701,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onProfiles: ProfilePickerAccess.maybeOf(context),
         onOpen: (entry) => _openPath(entry.nzbPath, entryKey: entry.entryKey),
         onRemove: _removeHistoryEntry,
-      ));
+      )));
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final foreground = isDark ? Colors.white : Colors.black;

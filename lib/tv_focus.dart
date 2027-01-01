@@ -310,10 +310,65 @@ bool isTvBackKey(LogicalKeyboardKey key) =>
     key == LogicalKeyboardKey.browserBack ||
     key == LogicalKeyboardKey.escape;
 
+/// Registers in-page Back with the global remote dispatcher even when the
+/// root route has lost keyboard focus (for example after a pointer click).
+class TvRootBackScope extends StatefulWidget {
+  const TvRootBackScope({
+    super.key,
+    required this.onBack,
+    this.onRecoverFocus,
+    required this.child,
+  });
+
+  final bool Function() onBack;
+  final VoidCallback? onRecoverFocus;
+  final Widget child;
+
+  @override
+  State<TvRootBackScope> createState() => _TvRootBackScopeState();
+}
+
+class _TvRootBackScopeState extends State<TvRootBackScope> {
+  _TvRemoteNavigationState? _dispatcher;
+  ModalRoute<dynamic>? _route;
+
+  bool handleBack() => mounted && (_route?.isCurrent ?? false) && widget.onBack();
+
+  bool recoverFocus() {
+    if (!mounted || !(_route?.isCurrent ?? false) || widget.onRecoverFocus == null) {
+      return false;
+    }
+    widget.onRecoverFocus!();
+    return true;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final dispatcher = context.findAncestorStateOfType<_TvRemoteNavigationState>();
+    if (_dispatcher != dispatcher) {
+      _dispatcher?._rootHandlers.remove(this);
+      _dispatcher = dispatcher;
+      dispatcher?._rootHandlers.add(this);
+    }
+    _route = ModalRoute.of(context);
+  }
+
+  @override
+  void dispose() {
+    _dispatcher?._rootHandlers.remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class TvRemoteNavigation extends StatefulWidget {
-  const TvRemoteNavigation({super.key, required this.child, this.navigatorKey});
+  const TvRemoteNavigation({super.key, required this.child, this.navigatorKey, this.onPlatformBack});
   final Widget child;
   final GlobalKey<NavigatorState>? navigatorKey;
+  final Future<void> Function()? onPlatformBack;
 
   @override
   State<TvRemoteNavigation> createState() => _TvRemoteNavigationState();
@@ -321,21 +376,45 @@ class TvRemoteNavigation extends StatefulWidget {
 
 class _TvRemoteNavigationState extends State<TvRemoteNavigation> {
   bool _backHeld = false;
+  final _rootHandlers = <_TvRootBackScopeState>{};
 
   @override
   void initState() {
     super.initState();
     FocusManager.instance.addEarlyKeyEventHandler(_back);
+    HardwareKeyboard.instance.addHandler(_unfocusedBack);
   }
 
   @override
   void dispose() {
     FocusManager.instance.removeEarlyKeyEventHandler(_back);
+    HardwareKeyboard.instance.removeHandler(_unfocusedBack);
     super.dispose();
   }
 
+  // FocusManager skips early handlers when there is no primary focus.
+  bool _unfocusedBack(KeyEvent event) =>
+      FocusManager.instance.primaryFocus == null &&
+      isTvBackKey(event.logicalKey) &&
+      _back(event) == KeyEventResult.handled;
+
   KeyEventResult _back(KeyEvent event) {
-    if (!isTvBackKey(event.logicalKey)) return KeyEventResult.ignored;
+    if (!isTvBackKey(event.logicalKey)) {
+      // A pointer interaction or a removed shelf can strand focus on the
+      // route's scope instead of a button. Re-enter the header on D-pad input.
+      final primary = FocusManager.instance.primaryFocus;
+      final key = event.logicalKey;
+      final directional = key == LogicalKeyboardKey.arrowUp ||
+          key == LogicalKeyboardKey.arrowDown ||
+          key == LogicalKeyboardKey.arrowLeft ||
+          key == LogicalKeyboardKey.arrowRight;
+      if (event is KeyDownEvent && directional &&
+          (primary == null || primary is FocusScopeNode) &&
+          _rootHandlers.toList().reversed.any((scope) => scope.recoverFocus())) {
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     if (event is KeyUpEvent) {
       final handled = _backHeld;
       _backHeld = false;
@@ -348,11 +427,34 @@ class _TvRemoteNavigationState extends State<TvRemoteNavigation> {
     final focused = FocusManager.instance.primaryFocus?.context;
     final navigator = widget.navigatorKey?.currentState ??
         (focused == null ? null : Navigator.maybeOf(focused));
-    _backHeld = navigator?.canPop() ?? false;
-    if (!_backHeld) return KeyEventResult.ignored;
-    // maybePop honors dialogs and the player's PopScope, including cancel.
-    unawaited(navigator!.maybePop());
+    if (navigator?.canPop() ?? false) {
+      _backHeld = true;
+      // maybePop honors dialogs and the player's PopScope, including cancel.
+      unawaited(navigator!.maybePop());
+      return KeyEventResult.handled;
+    }
+    // A shell destination is not a pushed route. Navigator.canPop is false,
+    // but that must not send Back to the platform until we are on Home.
+    _backHeld = _rootHandlers.toList().reversed.any((scope) => scope.handleBack());
+    if (_backHeld) return KeyEventResult.handled;
+    final platformBack = widget.onPlatformBack ??
+        (_nativeTvOs == 'webos' ? _platformBack : null);
+    if (platformBack == null) return KeyEventResult.ignored;
+    _backHeld = true;
+    unawaited(platformBack());
     return KeyEventResult.handled;
+  }
+
+  // Official webOS 26 MR4 navigation channel. It asks the OS for the exit
+  // confirmation only after all in-app routes and destinations are exhausted.
+  Future<void> _platformBack() async {
+    try {
+      await const MethodChannel('webos/system').invokeMethod<void>('platformBack');
+    } on PlatformException catch (error) {
+      debugPrint('webOS platformBack: $error');
+    } on MissingPluginException catch (error) {
+      debugPrint('webOS platformBack: $error');
+    }
   }
 
   @override
@@ -364,3 +466,4 @@ class _TvRemoteNavigationState extends State<TvRemoteNavigation> {
     child: widget.child,
   );
 }
+

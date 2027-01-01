@@ -22,7 +22,7 @@ jobs:
       - name: Analyze Flutter
         run: flutter analyze --no-fatal-infos lib test
       - name: TV cinematic home, remote navigation and regressions
-        run: flutter test test/tv_cinematic_home_test.dart test/profile_picker_test.dart test/account_gate_test.dart test/welcome_posters_test.dart test/holiday_effects_test.dart test/playback_history_test.dart test/local_library_test.dart test/local_library_screen_test.dart test/marea_home_test.dart test/cinematic_home_test.dart test/saga_discovery_test.dart test/saga_progress_test.dart test/tv_library_navigation_test.dart test/tv_navigation_test.dart test/tv_player_test.dart
+        run: flutter test test/tv_cinematic_home_test.dart test/profile_picker_test.dart test/account_gate_test.dart test/welcome_posters_test.dart test/holiday_effects_test.dart test/playback_history_test.dart test/local_library_test.dart test/local_library_screen_test.dart test/marea_home_test.dart test/cinematic_home_test.dart test/saga_discovery_test.dart test/saga_progress_test.dart test/tv_library_navigation_test.dart test/tv_navigation_test.dart test/tv_player_test.dart test/up_next_overlay_test.dart
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

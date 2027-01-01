@@ -1,0 +1,29 @@
+[Unit]
+Description=Marea private catalog HTTP
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/marea-catalog/catalog_server.py serve --config /etc/marea-catalog/config.json
+Restart=on-failure
+RestartSec=10
+User=marea-catalog
+Group=marea-catalog
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/marea-catalog
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+Nice=10
+CPUQuota=30%
+MemoryMax=350M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,26 @@
+[Unit]
+Description=Marea private authorized metadata sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=8h
+ExecStart=/usr/bin/python3 /opt/marea-catalog/catalog_server.py sync --config /etc/marea-catalog/config.json
+User=marea-catalog
+Group=marea-catalog
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/marea-catalog
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+Nice=10
+CPUQuota=30%
+MemoryMax=350M
+TasksMax=64

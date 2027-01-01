@@ -1,0 +1,10 @@
+# Example only: configure dedicated, DNS-verified hostname; keep AutoHuella intact.
+marea.example.invalid {
+    @snapshot path_regexp snapshot ^/v1/catalog/[a-f0-9]{64}/snapshot$
+    handle @snapshot {
+        reverse_proxy 127.0.0.1:18761
+    }
+    handle {
+        respond 404
+    }
+}

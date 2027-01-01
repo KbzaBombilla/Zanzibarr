@@ -1,0 +1,9 @@
+{
+  "authorized_metadata_cache": false,
+  "manifest_url": "https://provider.example/install/manifest.json",
+  "token": "REPLACE_WITH_RANDOM_PRIVATE_TOKEN",
+  "database": "/var/lib/marea-catalog/catalog.sqlite",
+  "interval_seconds": 43200,
+  "request_spacing_seconds": 10,
+  "image_hosts": []
+}

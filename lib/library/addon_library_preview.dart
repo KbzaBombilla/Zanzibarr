@@ -8,6 +8,7 @@ import '../theme/marea_tv.dart';
 import '../tv_focus.dart';
 import 'addon_catalog_client.dart';
 import 'addon_catalog_session.dart';
+import 'addon_vps_catalog.dart';
 import 'addon_title_details.dart';
 
 /// Enabled in the experimental addons build only, not in stable Marea.
@@ -155,7 +156,70 @@ class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
     if (!catalog.searchRequired) unawaited(_load());
   }
 
+  Future<void> _configureVps() async {
+    final source = _manifestUrl;
+    if (source == null) return;
+    try {
+      final scope = await AddonCatalogSession.catalogScope(_storage, source);
+      final existing = await VpsCatalogConfig.read(_storage, scope);
+      if (!mounted) return;
+      final address = TextEditingController(text:existing?.base.toString() ?? '');
+      final token = TextEditingController();
+      final addressFocus = dpadTraversalFocusNode(address);
+      final tokenFocus = dpadTraversalFocusNode(token);
+      try {
+        await showDialog<void>(context:context, builder:(dialogContext) {
+          String? error;
+          var saving = false;
+          return StatefulBuilder(builder:(context, update) => AlertDialog(
+            title:const Text('Servidor privado del catálogo'),
+            content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+              const Text('Usa un servidor HTTPS de Marea autorizado. El token solo se guarda en este dispositivo.'),
+              TextField(controller:address,focusNode:MareaTv.enabled ? addressFocus : null,
+                decoration:const InputDecoration(labelText:'Dirección HTTPS'),
+                autocorrect:false,enableSuggestions:false,keyboardType:TextInputType.url),
+              TextField(controller:token,focusNode:MareaTv.enabled ? tokenFocus : null,
+                decoration:InputDecoration(labelText:existing == null ? 'Token privado' : 'Token privado (vacío para conservar)'),
+                obscureText:true, autocorrect:false,enableSuggestions:false),
+              if (error != null) Text(error!),
+            ])),
+            actions:[
+              TextButton(onPressed:saving ? null : () => Navigator.pop(dialogContext),child:const Text('Cancelar')),
+              if (existing != null) TextButton(onPressed:saving ? null : () async {
+                update(() { saving = true; });
+                try {
+                  await VpsCatalogConfig.remove(_storage,scope);
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                } catch (_) {
+                  if (dialogContext.mounted) update(() { saving = false; error = 'No se pudo borrar el servidor.'; });
+                }
+              },child:const Text('Desactivar')),
+              FilledButton(onPressed:saving ? null : () async {
+                update(() { saving = true; error = null; });
+                try {
+                  final config = VpsCatalogConfig(address.text, token.text.isEmpty ? existing?.token ?? '' : token.text);
+                  await config.save(_storage,scope);
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                } catch (_) {
+                  if (dialogContext.mounted) update(() { saving = false; error = 'Comprueba la dirección HTTPS y el token privado.'; });
+                }
+              },child:const Text('Guardar')),
+            ],
+          ));
+        });
+      } finally {
+        addressFocus.dispose();
+        tokenFocus.dispose();
+        address.dispose();
+        token.dispose();
+      }
+    } catch (_) {
+      if (mounted) setState(() { _error = 'No se pudo abrir la configuración del servidor privado.'; });
+    }
+  }
+
   Future<void> _forget() async {
+    final source = _manifestUrl;
     final generation = ++_generation;
     setState(() {
       _manifestUrl = null;
@@ -167,6 +231,10 @@ class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
       _error = null;
     });
     try {
+      if (source != null) {
+        final scope = await AddonCatalogSession.catalogScope(_storage,source);
+        await VpsCatalogConfig.remove(_storage,scope);
+      }
       await _storage.delete(key: _key);
     } catch (_) {
       if (mounted && generation == _generation) setState(() {
@@ -255,6 +323,9 @@ class _AddonLibraryPreviewScreenState extends State<AddonLibraryPreviewScreen> {
                       ),
                     ] else ...[
                       const SizedBox(height: 16),
+                      OutlinedButton.icon(onPressed:_busy ? null : _configureVps,
+                        icon:const Icon(Icons.cloud_outlined),label:const Text('Servidor privado del catálogo')),
+                      const SizedBox(height: 12),
                       DropdownButtonFormField<AddonCatalog>(
                         key: ValueKey(catalog?.id),
                         initialValue: catalog,

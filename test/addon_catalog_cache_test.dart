@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:zanzibarr/library/addon_catalog_cache.dart';
 import 'package:zanzibarr/library/addon_catalog_client.dart';
 import 'package:zanzibarr/library/addon_catalog_session.dart';
+import 'package:zanzibarr/library/addon_vps_catalog.dart';
 
 const _manifestUrl = 'https://catalog.example/private-fixture-token/manifest.json';
 const _storage = FlutterSecureStorage();
@@ -37,6 +38,77 @@ Map<String, dynamic> _page(List<Map<String, dynamic>> values) => {'metas': value
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('private VPS checks one version, restores 304 and preserves cache on malformed data or outage', () async {
+    FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey:_manifestUrl});
+    final dir = Directory.systemTemp.createTempSync('marea_vps_catalog_');
+    addTearDown(() => dir.deleteSync(recursive:true));
+    final cache = AddonCatalogCache(directory:dir);
+    final manifestUri = AddonCatalogClient.parseManifestUrl(_manifestUrl);
+    final scope = await AddonCatalogSession.catalogScope(_storage,manifestUri);
+    final config = VpsCatalogConfig('https://vps.example','test-fixture-secret-token');
+    await config.save(_storage,scope);
+    var providerPages = 0;
+    final provider = AddonCatalogClient(client:MockClient((request) async {
+      if (request.url.path.endsWith('manifest.json')) return _json({
+        ..._manifest(),
+        'catalogs':[
+          {'type':'movie','id':'all','name':'All','extra':[{'name':'skip'}]},
+          {'type':'series','id':'all','name':'All','extra':[{'name':'skip'}]},
+        ],
+      });
+      providerPages++;
+      return _json(_page([]));
+    }));
+    var mode = 'ok';
+    final seen = <String?>[];
+    final vps = VpsCatalogClient(client:MockClient((request) async {
+      expect(request.url.host,'vps.example');
+      expect(request.url.path,'/v1/catalog/${vpsSourceKey(manifestUri)}/snapshot');
+      expect(request.headers['authorization'],'Bearer test-fixture-secret-token');
+      expect(request.followRedirects,isFalse);
+      seen.add(request.headers['if-none-match']);
+      if (mode == 'offline') throw http.ClientException('offline');
+      if (mode == 'denied') return _json({},status:401);
+      if (mode == 'notModified') return http.Response('',304);
+      return _json({
+        'sourceKey':mode == 'wrong' ? 'wrong' : vpsSourceKey(manifestUri),
+        'version':'v1','updatedAt':'2026-12-30T00:00:00Z',
+        'complete':{'movies':true,'series':mode != 'partial'},
+        'movies':[_meta('one')],
+        'series':[{'id':'tt123','type':'series','name':'Fixture series'}],
+      },headers:{'etag':'"v1"'});
+    }));
+    AddonCatalogSession session() => AddonCatalogSession(
+      client:provider,vpsClient:vps,cache:cache,pageInterval:Duration.zero);
+    var current = session();
+    await current.restore();
+    await current.syncCatalogs();
+    expect(current.knownTitles('movie').single.id,'fixture:one');
+    expect(current.knownTitles('series').single.id,'tt123');
+    expect(seen,[null]);
+    expect(providerPages,0);
+    current.dispose();
+
+    current = session();
+    addTearDown(current.dispose);
+    await current.restore();
+    expect(current.knownTitles('movie').single.id,'fixture:one');
+    mode = 'notModified';
+    await current.syncCatalogs();
+    expect(seen,[null,'"v1"']);
+    expect(providerPages,0);
+    for (final failure in ['wrong','partial','denied','offline']) {
+      mode = failure;
+      await current.syncCatalogs(refresh:true);
+      expect(current.knownTitles('movie').single.id,'fixture:one');
+      expect(providerPages,0);
+    }
+    final encoded = jsonEncode(await cache.read(scope));
+    expect(encoded,isNot(contains('test-fixture-secret-token')));
+    expect(encoded,isNot(contains(_manifestUrl)));
+    expect(encoded,isNot(contains('https://vps.example')));
+  });
 
   test('automatically advances declared pages and persists the cursor, never stream/search resources', () async {
     FlutterSecureStorage.setMockInitialValues({addonManifestStorageKey: _manifestUrl});

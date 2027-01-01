@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../accounts/account_service.dart';
 import 'addon_catalog_cache.dart';
 import 'addon_catalog_client.dart';
+import 'addon_vps_catalog.dart';
 
 const addonManifestStorageKey = 'marea.addons.private_manifest.v1';
 
@@ -23,6 +24,7 @@ class _Browse {
   int completedAt = 0;
   bool capped = false;
   bool capacityMigrationPending = false;
+  String? vpsTag, vpsBinding;
 
   void expandCapacity() {
     // Older builds normally persisted a null cursor at the cap. A retained
@@ -41,6 +43,8 @@ class _Browse {
     capped = false;
     capacityMigrationPending = false;
     seen.clear();
+    vpsTag = null;
+    vpsBinding = null;
     // Keep the last snapshot visible until the replacement finishes.
   }
 }
@@ -50,6 +54,7 @@ class _Browse {
 class AddonCatalogSession extends ChangeNotifier {
   AddonCatalogSession({
     AddonCatalogClient? client,
+    VpsCatalogClient? vpsClient,
     FlutterSecureStorage? storage,
     AddonCatalogCache? cache,
     Duration pageInterval = const Duration(milliseconds: 750),
@@ -57,6 +62,7 @@ class AddonCatalogSession extends ChangeNotifier {
     int maxPagesPerSync = 200,
   }) : client = client ?? AddonCatalogClient(),
        _ownsClient = client == null,
+       _vps = vpsClient ?? VpsCatalogClient(), _ownsVps = vpsClient == null,
        _storage = storage ?? const FlutterSecureStorage(),
        _cache = cache ?? AddonCatalogCache(),
        _pageInterval = pageInterval, _refreshAfter = refreshAfter,
@@ -64,6 +70,11 @@ class AddonCatalogSession extends ChangeNotifier {
 
   final AddonCatalogClient client;
   final bool _ownsClient;
+  final VpsCatalogClient _vps;
+  final bool _ownsVps;
+  VpsCatalogConfig? _vpsConfig;
+  DateTime? _lastVpsCheck;
+  String? _lastVpsBinding;
   final FlutterSecureStorage _storage;
   final AddonCatalogCache _cache;
   final Duration _pageInterval, _refreshAfter;
@@ -143,11 +154,15 @@ class AddonCatalogSession extends ChangeNotifier {
     final parsed = AddonCatalogClient.parseManifestUrl(value);
     // Session ID changes on another account/login; never include the token
     // itself in storage. Profiles within one account share the same catalog.
-    final account = await AccountService(storage: _storage).session();
+    return (parsed, await catalogScope(_storage, parsed));
+  }
+
+  static Future<String> catalogScope(FlutterSecureStorage storage, Uri parsed) async {
+    final account = await AccountService(storage: storage).session();
     final digest = sha256.convert(utf8.encode(jsonEncode([
       parsed.toString(), account?.endpoint.origin, account?.sessionId,
     ]))).toString();
-    return (parsed, digest);
+    return digest;
   }
 
   void _clear() {
@@ -156,6 +171,9 @@ class AddonCatalogSession extends ChangeNotifier {
     _verified = false;
     _accessDenied = false;
     _scope = null;
+    _vpsConfig = null;
+    _lastVpsCheck = null;
+    _lastVpsBinding = null;
     syncing = false;
     searching = false;
     _resumeAfterSearch = false;
@@ -241,6 +259,11 @@ class AddonCatalogSession extends ChangeNotifier {
             if (!_current(generation)) return;
           }
         }
+        if (VpsCatalogClient.validEtag(row['vpsTag'] is String ? row['vpsTag'] as String : null) &&
+            row['vpsBinding'] is String) {
+          state.vpsTag = row['vpsTag'] as String;
+          state.vpsBinding = row['vpsBinding'] as String;
+        }
         final cursor = row['cursor'];
         state.cursor = cursor is int && cursor >= 0 && (catalog.skip || cursor == 0) ? cursor : null;
         final completed = row['completedAt'];
@@ -295,6 +318,8 @@ class AddonCatalogSession extends ChangeNotifier {
         'capped': state.capped,
         'limit': AddonCatalogCache.maxTitlesFor(type),
         'seen': state.seen.where(state.cached.containsKey).toList(growable:false),
+        if (state.vpsTag != null) 'vpsTag': state.vpsTag,
+        if (state.vpsBinding != null) 'vpsBinding': state.vpsBinding,
       });
       if (!_current(generation)) return;
       if (!_rateCheckpointed) {
@@ -376,6 +401,8 @@ class AddonCatalogSession extends ChangeNotifier {
         if (scope != null) await _hydrate(scope, generation);
       }
       if (!_current(generation) || parsed == null) return;
+      await _readVpsConfig(generation);
+      if (!_current(generation)) return;
       if (_limited) {
         connectionError = 'El addon ha alcanzado su límite de solicitudes. Inténtalo más tarde.';
         return;
@@ -462,6 +489,7 @@ class AddonCatalogSession extends ChangeNotifier {
     if (!_verified || searching || busy.isNotEmpty || catalog.type != type ||
         !(manifest?.catalogs.contains(catalog) ?? false)) return;
     selected[type] = catalog;
+    _lastVpsCheck = null;
     _browse.remove(type);
     titles.remove(type);
     _searchKnown.remove(type);
@@ -481,6 +509,104 @@ class AddonCatalogSession extends ChangeNotifier {
     _wakeIdle();
   }
 
+  Future<void> _readVpsConfig(int generation) async {
+    final scope = _scope;
+    if (scope == null) return;
+    try {
+      final config = await VpsCatalogConfig.read(_storage, scope);
+      if (!_current(generation)) return;
+      if (_vpsConfig?.binding != config?.binding) _lastVpsCheck = null;
+      _vpsConfig = config;
+    } catch (_) {
+      if (_current(generation)) cacheWarning = 'No se pudo leer el servidor privado.';
+    }
+  }
+
+  /// A private server is optional. Its conditional snapshot replaces browse
+  /// pages, but never changes the live provider's declared playback resources.
+  Future<bool> _syncVps(int generation, {bool refresh = false}) async {
+    await _readVpsConfig(generation);
+    final config = _vpsConfig;
+    final source = uri;
+    if (!_current(generation) || config == null || source == null) return false;
+    if (connecting || syncing || searching || busy.isNotEmpty) return true;
+    final last = _lastVpsCheck;
+    if (!refresh && _lastVpsBinding == config.binding && last != null &&
+        DateTime.now().difference(last) < const Duration(minutes:5)) return true;
+    final types = ['movie','series'].where((type) =>
+        selected[type] != null && !selected[type]!.searchRequired).toList();
+    if (types.isEmpty) return false;
+    final states = types.map((type) => _browse[type]).toList();
+    final firstTag = states.first?.vpsTag;
+    final etag = firstTag != null && states.every((state) =>
+        state?.vpsTag == firstTag && state?.vpsBinding == config.binding &&
+        state?.cursor == null) ? firstTag : null;
+    syncing = true;
+    _changed();
+    try {
+      final result = await _vps.snapshot(config, source, etag:etag);
+      if (!_current(generation)) return true;
+      if (result != null) {
+        final replacement = <String,_Browse>{};
+        for (final type in types) {
+          final catalog = selected[type]!;
+          final state = _Browse(catalog);
+          var count = 0;
+          for (final title in result.titles[type]!) {
+            final key = _identity(title);
+            state.items[key] = title;
+            final cached = encodeCachedTitle(title);
+            if (cached != null) state.cached[key] = cached;
+            if (++count % 512 == 0) {
+              await Future<void>.delayed(Duration.zero);
+              if (!_current(generation)) return true;
+            }
+          }
+          // Preserve series that were already stored under the earlier cap.
+          final old = _browse[type];
+          if (type == 'series' && old != null &&
+              old.items.length > AddonCatalogCache.maxSeries) {
+            for (final entry in old.items.entries) {
+              if (state.items.length >= old.items.length) break;
+              state.items.putIfAbsent(entry.key, () => entry.value);
+              final cached = old.cached[entry.key];
+              if (cached != null) state.cached.putIfAbsent(entry.key, () => cached);
+            }
+          }
+          state.cursor = null;
+          state.completedAt = DateTime.now().millisecondsSinceEpoch;
+          state.vpsTag = result.etag;
+          state.vpsBinding = config.binding;
+          replacement[type] = state;
+        }
+        if (!_current(generation)) return true;
+        for (final entry in replacement.entries) {
+          _browse[entry.key] = entry.value;
+          errors.remove(entry.key);
+          _publish(entry.key);
+          await _persistType(entry.key,generation);
+          if (!_current(generation)) return true;
+        }
+      }
+      _lastVpsBinding = config.binding;
+      _lastVpsCheck = DateTime.now();
+      return true;
+    } catch (_) {
+      if (_current(generation)) {
+        cacheWarning = 'Servidor privado no disponible. Se conserva el catálogo local.';
+        _lastVpsBinding = config.binding;
+        _lastVpsCheck = DateTime.now();
+      }
+      // Never re-scan a usable already-downloaded catalog due to a VPS outage.
+      return states.any((state) => state != null && (state.items.isNotEmpty || state.vpsTag != null));
+    } finally {
+      if (_current(generation)) {
+        syncing = false;
+        _changed();
+      }
+    }
+  }
+
   /// Continue from the persisted cursor, or refresh an older complete snapshot
   /// without replacing it until a valid traversal reaches its declared end.
   Future<void> syncCatalogs({bool refresh = false}) async {
@@ -491,6 +617,8 @@ class AddonCatalogSession extends ChangeNotifier {
     }
     if (_disposed || !_verified || connecting || syncing || busy.isNotEmpty || _limited) return;
     final generation = _generation;
+    if (await _syncVps(generation, refresh:refresh)) return;
+    if (!_current(generation) || connecting || syncing || busy.isNotEmpty || searching) return;
     if (refresh && _dirtyCache.isNotEmpty) {
       // Retrying a failed local save needs no provider traffic.
       for (final type in _dirtyCache.toList(growable:false)) {
@@ -713,6 +841,8 @@ class AddonCatalogSession extends ChangeNotifier {
     if (catalog == null || uri == null || !_verified || searching || busy.isNotEmpty ||
         _limited || (append && next[type] == null) || catalog.searchRequired) return;
     final generation = _generation;
+    if (await _syncVps(generation)) return;
+    if (!_current(generation) || syncing || busy.isNotEmpty || searching) return;
     final state = _browse.putIfAbsent(type, () => _Browse(catalog));
     searches[type] = '';
     _searchSources.remove(type);
@@ -790,6 +920,7 @@ class AddonCatalogSession extends ChangeNotifier {
     _searchEpoch++;
     _wakeIdle();
     if (_ownsClient) client.close();
+    if (_ownsVps) _vps.close();
     super.dispose();
   }
 }
